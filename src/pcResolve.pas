@@ -29,8 +29,9 @@ function CoreName(const Name: string): string;
   it, or nil when none does.  The order: an entry of Site before other
   sites and a reviewed entry before one that is not; never one whose
   build reports fail with Build while another works; then the entry that
-  is named for the package; then one that works with Build before an
-  untested one; then ratings, interest, installs and stars.  Overrides
+  is named for the package; then the one with the most stars; then one
+  that works with Build before an untested one; then ratings, interest
+  and installs.  Overrides
   holds lines "package=key" that settle it.  Others is how many more
   entries carry it, Reason says what decided. }
 function ChooseProvider(Catalog: TCatalog; const Name, Minimum, Site: string; Build: TBuild; const Widgetset: string; Overrides: TStrings;
@@ -149,6 +150,13 @@ var
     begin
       Why := 'the project is named for the package';
       Exit(A.Named < B.Named);
+    end;
+    // then the copy most people use: big programs that carry a copy
+    // are kept behind by the name above
+    if A.Liked[3] <> B.Liked[3] then
+    begin
+      Why := 'it has the most stars';
+      Exit(A.Liked[3] > B.Liked[3]);
     end;
     if A.Tested <> B.Tested then
     begin
