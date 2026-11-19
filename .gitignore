@@ -1,0 +1,13 @@
+*
+!/.gitignore
+!/LICENSE
+!/README.md
+!/build.sh
+!/src/
+!/src/*.pas
+!/src/*.lpr
+*SPEC*.md
+/tests/
+/tools/
+/bin/
+/lib/

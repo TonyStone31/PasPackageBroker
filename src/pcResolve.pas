@@ -1,0 +1,156 @@
+unit pcResolve;
+{$mode objfpc}{$H+}
+interface
+
+uses Classes, SysUtils, Contnrs, pcIndex, pcBuilds;
+
+type
+  TInstallPlan = class
+  public
+    Packages, Entries: TFPList;
+    constructor Create;
+    destructor Destroy; override;
+  end;
+
+{ What to fetch and link for Wanted, in dependency order.  Only names one
+  package of the entry; without it every package is tried and those whose
+  needs cannot be met are left out and named in Skipped.  CompilerOnly:
+  no Lazarus, so only what comes with the compiler counts as present. }
+function Resolve(Catalog: TCatalog; Wanted: TCatalogEntry; Known: TObjectList; const Only: string = ''; Skipped: TStrings = nil; CompilerOnly: boolean = False): TInstallPlan;
+
+implementation
+
+uses pcCommon;
+
+constructor TInstallPlan.Create;
+begin
+  inherited Create;
+  Packages := TFPList.Create;
+  Entries := TFPList.Create;
+end;
+
+destructor TInstallPlan.Destroy;
+begin
+  Packages.Free;
+  Entries.Free;
+  inherited Destroy;
+end;
+
+function Resolve(Catalog: TCatalog; Wanted: TCatalogEntry; Known: TObjectList; const Only: string = ''; Skipped: TStrings = nil; CompilerOnly: boolean = False): TInstallPlan;
+var
+  Visiting, Done: TFPList;
+  Selected: TStringList;
+  I, Found: integer;
+  First: string;
+  Plan: TInstallPlan;
+
+  function Satisfied(const Name, Minimum: string): boolean;
+  var
+    J: integer;
+    K: TKnownPackage;
+  begin
+    // the compiler's own libraries need no package
+    if CompilerOnly and (SameText(Name, 'FCL') or SameText(Name, 'RTL')) then Exit(True);
+    for J := 0 to Known.Count - 1 do
+    begin
+      K := TKnownPackage(Known[J]);
+      if SameText(K.Name, Name) and ((K.Shipped or K.Linked) and FileExists(K.Filename)) and (CompareVersions(K.Version, Minimum) >= 0) then Exit(True);
+    end;
+    Result := False;
+  end;
+
+  procedure Visit(P: TCatalogPackage);
+  var
+    R: TRequirement;
+    Dep: TCatalogPackage;
+    J: integer;
+    SelectedPackage: TCatalogPackage;
+  begin
+    if Visiting.IndexOf(P) >= 0 then raise EPkgError.Create('Dependency cycle at ' + P.Name);
+    if Done.IndexOf(P) >= 0 then Exit;
+    J := Selected.IndexOf(LowerCase(P.Name));
+    if J >= 0 then
+    begin
+      SelectedPackage := TCatalogPackage(Selected.Objects[J]);
+      if SelectedPackage <> P then raise EPkgError.Create('Conflicting providers for ' + P.Name);
+    end
+    else
+      Selected.AddObject(LowerCase(P.Name), P);
+    Visiting.Add(P);
+    for R in P.Requires do
+    begin
+      if Satisfied(R.Name, R.Minimum) then Continue;
+      Dep := Catalog.FindPackage(R.Name, R.Minimum);
+      if Dep = nil then raise EPkgError.Create('Missing dependency: ' + R.Name + ' (minimum ' + R.Minimum + ')');
+      Visit(Dep);
+    end;
+    Visiting.Remove(P);
+    Done.Add(P);
+    Result.Packages.Add(P);
+    if Result.Entries.IndexOf(P.Entry) < 0 then Result.Entries.Add(P.Entry);
+  end;
+
+  { One package of several: what it added is taken back when it cannot be met. }
+  function TryVisit(P: TCatalogPackage): boolean;
+  var
+    WasDone, WasSelected, WasPackages, WasEntries: integer;
+  begin
+    WasDone := Done.Count;
+    WasSelected := Selected.Count;
+    WasPackages := Plan.Packages.Count;
+    WasEntries := Plan.Entries.Count;
+    try
+      Visit(P);
+      Result := True;
+    except
+      on E: EPkgError do
+      begin
+        TryVisit := False;
+        Visiting.Clear;
+        Done.Count := WasDone;
+        while Selected.Count > WasSelected do Selected.Delete(Selected.Count - 1);
+        Plan.Packages.Count := WasPackages;
+        Plan.Entries.Count := WasEntries;
+        if First = '' then First := E.Message;
+        if Skipped <> nil then Skipped.Add(P.Name + ': ' + E.Message);
+      end;
+    end;
+  end;
+
+begin
+  if Wanted.Packages.Count = 0 then raise EPkgError.Create('Entry has no installable packages: ' + Wanted.Name);
+  Result := TInstallPlan.Create;
+  Plan := Result;
+  Visiting := TFPList.Create;
+  Done := TFPList.Create;
+  Selected := TStringList.Create;
+  try
+    try
+      Found := 0;
+      First := '';
+      for I := 0 to Wanted.Packages.Count - 1 do
+        if Only <> '' then
+        begin
+          if SameText(TCatalogPackage(Wanted.Packages[I]).Name, Only) then
+          begin
+            Visit(TCatalogPackage(Wanted.Packages[I]));
+            Inc(Found);
+          end;
+        end
+        else if TryVisit(TCatalogPackage(Wanted.Packages[I])) then Inc(Found);
+      if Found = 0 then
+        if First <> '' then raise EPkgError.Create(First)
+        else
+          raise EPkgError.Create('Package not found: ' + Only);
+    except
+      Result.Free;
+      raise;
+    end;
+  finally
+    Visiting.Free;
+    Done.Free;
+    Selected.Free;
+  end;
+end;
+
+end.
