@@ -238,7 +238,7 @@ var
       begin
         Dep := ChooseProvider(Engine.Catalog, R.Name, R.Minimum, P.Entry.Site, nil, '', nil, Others, Why);
         if (Dep <> nil) and (Others > 0) then
-          Engine.Log('Requirement ' + R.Name + ': recorded from ' + Dep.Entry.Name + ' (' + Dep.Entry.Key + '); ' + IntToStr(Others) + ' other projects carry a copy');
+          Engine.Log('Requirement ' + R.Name + ': recorded from ' + Dep.Entry.Name + ' (' + Dep.Entry.Key + '); ' + OthersText(Others));
       end;
       if Dep <> nil then Need(Dep);
     end;

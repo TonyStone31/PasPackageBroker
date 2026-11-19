@@ -34,6 +34,8 @@ type
     // Filled in by the worker.  The main thread may take the lists.
     Error: string;
     Declined: boolean;
+    // An install left nothing to link: every package stayed as it was.
+    NothingDone: boolean;
     // What was declined: 'commands' or 'sources'.
     DeclinedWhat: string;
     Notes: TStringList;
@@ -398,6 +400,7 @@ begin
     Engine := TBroker.Create(DataRoot, Fetcher);
     try
       Engine.OnLog := @Log;
+      Engine.Hints := False;
       Engine.OnConfirmCommands := @Confirm;
       Engine.OnConfirmSources := @ConfirmSources;
       Engine.OnConfirmReplace := @ConfirmReplace;
@@ -493,6 +496,7 @@ begin
       except
         on E: Exception do Job.Error := E.Message;
       end;
+      Job.NothingDone := Engine.NothingDone;
     finally
       Engine.Free;
     end;

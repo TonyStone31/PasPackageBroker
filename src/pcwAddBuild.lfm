@@ -18,6 +18,7 @@ object PcwAddBuildForm: TPcwAddBuildForm
     Top = 38
     Width = 480
     Height = 32
+    AutoSize = False
     Hint = 'The folder that holds lazbuild.'
     OnChange = LazarusChange
     TabOrder = 0
@@ -42,6 +43,7 @@ object PcwAddBuildForm: TPcwAddBuildForm
     Top = 108
     Width = 480
     Height = 32
+    AutoSize = False
     Hint = 'The folder this build keeps its settings in. Package links are added there by its lazbuild.'
     TextHint = 'Empty: the one this build starts with'
     TabOrder = 2
@@ -66,6 +68,7 @@ object PcwAddBuildForm: TPcwAddBuildForm
     Top = 178
     Width = 480
     Height = 32
+    AutoSize = False
     TextHint = 'Empty: named after the folder'
     TabOrder = 4
   end

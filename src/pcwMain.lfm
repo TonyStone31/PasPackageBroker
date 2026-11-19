@@ -4,7 +4,7 @@ object PcwMainForm: TPcwMainForm
   Width = 1100
   Height = 750
   Caption = 'PasPackageBroker'
-  Constraints.MinHeight = 600
+  Constraints.MinHeight = 640
   Constraints.MinWidth = 900
   KeyPreview = True
   Position = poScreenCenter
@@ -62,6 +62,24 @@ object PcwMainForm: TPcwMainForm
       Caption = 'Version'
       Font.Height = -12
       ParentFont = False
+    end
+    object AboutLink: TLabel
+      AnchorSideTop.Control = VersionLabel
+      AnchorSideTop.Side = asrBottom
+      AnchorSideRight.Control = VersionLabel
+      AnchorSideRight.Side = asrBottom
+      Cursor = crHandPoint
+      Left = 1048
+      Top = 36
+      Anchors = [akTop, akRight]
+      BorderSpacing.Top = 4
+      Caption = 'About'
+      Font.Color = clHighlight
+      Font.Height = -12
+      Font.Style = [fsUnderline]
+      Hint = 'The version, the license and where to report a fault (F1)'
+      ParentFont = False
+      OnClick = AboutClick
     end
   end
   object NoticePanel: TPanel
@@ -174,14 +192,14 @@ object PcwMainForm: TPcwMainForm
           Left = 0
           Top = 0
           Width = 1060
-          Height = 52
+          Height = 92
           Align = alTop
           BevelOuter = bvNone
           TabOrder = 0
           object SearchEdit: TEdit
             Left = 12
             Top = 10
-            Width = 312
+            Width = 736
             Height = 32
             Anchors = [akTop, akLeft, akRight]
             AutoSize = False
@@ -192,48 +210,83 @@ object PcwMainForm: TPcwMainForm
             OnKeyDown = SearchKeyDown
           end
           object UnitsCheck: TCheckBox
-            Left = 334
+            Left = 758
             Top = 14
             Width = 86
             Height = 24
             Anchors = [akTop, akRight]
             Caption = 'by unit'
             Hint = 'Search by the name of a unit instead: type a unit name, such as BGRABitmap, to find the packages that contain it. The catalog sites are asked.'
-            TabOrder = 6
+            TabOrder = 1
             OnChange = UnitsChange
           end
-          object TestedCombo: TComboBox
-            Left = 428
+          object RefreshButton: TButton
+            Left = 852
             Top = 10
-            Width = 196
+            Width = 94
             Height = 32
             Anchors = [akTop, akRight]
+            Caption = 'Refresh'
+            Hint = 'Read the catalog again from its sites (F5).'
+            TabOrder = 2
+            OnClick = RefreshClick
+          end
+          object SitesButton: TButton
+            Left = 954
+            Top = 10
+            Width = 94
+            Height = 32
+            Anchors = [akTop, akRight]
+            Caption = 'Sites...'
+            Hint = 'Catalog sites are where the list of packages comes from. Add or remove sites here, enter your token for sending build reports, and check the setup.'
+            TabOrder = 3
+            OnClick = SitesClick
+          end
+          object CategoryCombo: TComboBox
+            Left = 12
+            Top = 50
+            Width = 250
+            Height = 32
+            DropDownCount = 20
+            Hint = 'Show only the packages of one category. The number is how many packages of it the other choices here leave in the list.'
+            ItemHeight = 0
+            Items.Strings = (
+              'All categories'
+            )
+            Style = csDropDownList
+            TabOrder = 4
+            OnChange = CategoryChange
+          end
+          object TestedCombo: TComboBox
+            Left = 272
+            Top = 50
+            Width = 196
+            Height = 32
             Hint = 'Show only the packages that someone reported to build with the Lazarus and FPC you chose, or all of them.'
             ItemHeight = 0
             Items.Strings = (
-              'Works with mine'
+              'Works with yours'
               'All'
-              'Not tested with mine'
-              'Fails with mine'
+              'Not tested with yours'
+              'Fails with yours'
             )
             Style = csDropDownList
-            TabOrder = 1
+            TabOrder = 5
             OnChange = FilterChange
           end
           object TestedHelp: TButton
-            Left = 626
-            Top = 12
+            Left = 472
+            Top = 52
             Width = 28
             Height = 28
-            Anchors = [akTop, akRight]
             Caption = '?'
             Hint = '"Works with yours" means someone reported that the package built with the same Lazarus and FPC versions as the installation you chose. "Fails with yours" means a build was reported to fail there. "Not tested with yours" means nobody has reported either yet, so the package may still build. This is about building. Whether the site has looked at a package is "reviewed": see the ? under the list.'
-            TabOrder = 2
+            TabOrder = 6
             OnClick = HelpClick
           end
           object SortCombo: TComboBox
-            Left = 664
-            Top = 10
+            Left = 872
+            Top = 50
             Width = 176
             Height = 32
             Anchors = [akTop, akRight]
@@ -246,30 +299,8 @@ object PcwMainForm: TPcwMainForm
               'Sort by newest release'
             )
             Style = csDropDownList
-            TabOrder = 3
+            TabOrder = 7
             OnChange = FilterChange
-          end
-          object RefreshButton: TButton
-            Left = 852
-            Top = 10
-            Width = 94
-            Height = 32
-            Anchors = [akTop, akRight]
-            Caption = 'Refresh'
-            Hint = 'Read the catalog again from its sites (F5).'
-            TabOrder = 4
-            OnClick = RefreshClick
-          end
-          object SitesButton: TButton
-            Left = 954
-            Top = 10
-            Width = 94
-            Height = 32
-            Anchors = [akTop, akRight]
-            Caption = 'Sites...'
-            Hint = 'Catalog sites are where the list of packages comes from. Add or remove sites here, enter your token for sending build reports, and check the setup.'
-            TabOrder = 5
-            OnClick = SitesClick
           end
         end
         object EmptyPanel: TPanel
@@ -320,15 +351,25 @@ object PcwMainForm: TPcwMainForm
               Caption = 'Add a catalog site to see the packages it lists.'
             end
             object AddSiteButton: TButton
-              Left = 170
+              Left = 49
               Top = 198
-              Width = 220
+              Width = 250
               Height = 36
-              Caption = 'Add a catalog site...'
+              Caption = 'Add the catalog'
               Font.Style = [fsBold]
-              Hint = 'A catalog site lists packages and where to download them. Add the address of one to begin.'
+              Hint = 'Adds the catalog site this program knows and reads what it lists.'
               ParentFont = False
               TabOrder = 0
+              OnClick = AddDefaultSiteClick
+            end
+            object AnotherSiteButton: TButton
+              Left = 311
+              Top = 198
+              Width = 200
+              Height = 36
+              Caption = 'Add another site...'
+              Hint = 'A catalog site lists packages and where to download them. Type the address of one.'
+              TabOrder = 1
               OnClick = SitesClick
             end
           end
@@ -364,8 +405,9 @@ object PcwMainForm: TPcwMainForm
                 Left = 0
                 Top = 8
                 Caption = 'Show packages not reviewed yet'
+                Hint = 'The same choice as "Also list packages not reviewed yet" under Sites: the sites send these packages too, and the list shows them.'
                 TabOrder = 0
-                OnChange = FilterChange
+                OnChange = UnreviewedChange
               end
               object UnreviewedHelp: TButton
                 AnchorSideLeft.Control = UnreviewedCheck
@@ -594,6 +636,8 @@ object PcwMainForm: TPcwMainForm
                     Top = 0
                     Width = 646
                     Height = 252
+                    OnMouseMove = DetailPaintMouseMove
+                    OnMouseUp = DetailPaintMouseUp
                     OnPaint = DetailPaintPaint
                   end
                   object VersionsButton: TButton
@@ -622,7 +666,7 @@ object PcwMainForm: TPcwMainForm
                     Width = 196
                     Height = 28
                     Caption = 'Add to a portfolio file...'
-                    Hint = 'A portfolio is the list of packages you hold, with their exact versions, in a file that sets up another Lazarus, machine or teammate the same way. This adds this package to one.'
+                    Hint = 'A portfolio is a list of installed packages with their exact versions, in a file that sets up another Lazarus, machine or teammate the same way. This adds this package to one.'
                     TabOrder = 4
                     OnClick = AddPortfolioClick
                   end
@@ -864,7 +908,7 @@ object PcwMainForm: TPcwMainForm
             Height = 44
             Anchors = [akTop, akLeft, akRight]
             AutoSize = False
-            Caption = 'A portfolio is the list of packages you hold, with their exact versions. Save it to set up another Lazarus, another machine or a teammate the same way.'
+            Caption = 'A portfolio is a list of installed packages with their exact versions. Save it to set up another Lazarus, another machine or a teammate the same way.'
             Font.Color = clGrayText
             Layout = tlCenter
             ParentFont = False

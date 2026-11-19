@@ -20,6 +20,13 @@ const
 
 { A color between A and B: T = 0 gives A, T = 1 gives B. }
 function Mix(A, B: TColor; T: double): TColor;
+{ The base of a gray badge: halfway between the window's text and its
+  background, so it reads in a light and a dark theme.  clGrayText is
+  nearly the background in some dark themes. }
+function GrayBase: TColor;
+{ The color of a label that works as a link: the selection color moved
+  toward the text, so it reads on a light and on a dark window. }
+function LinkColor: TColor;
 { Draws a rounded badge at X, Y with height H when it fits before Right,
   and moves X past it.  Owner gives the scale. }
 procedure DrawPill(C: TCanvas; Owner: TControl; var X: integer; Y, H, Right: integer; const Words: string; Base: TColor; Selected: boolean);
@@ -44,6 +51,16 @@ begin
   X := ColorToRGB(A);
   Y := ColorToRGB(B);
   Result := RGBToColor(Round(Red(X) + (Red(Y) - Red(X)) * T), Round(Green(X) + (Green(Y) - Green(X)) * T), Round(Blue(X) + (Blue(Y) - Blue(X)) * T));
+end;
+
+function LinkColor: TColor;
+begin
+  Result := Mix(clHighlight, clWindowText, 0.5);
+end;
+
+function GrayBase: TColor;
+begin
+  Result := Mix(clWindowText, clWindow, 0.5);
 end;
 
 function PillWidth(C: TCanvas; Owner: TControl; const Words: string): integer;

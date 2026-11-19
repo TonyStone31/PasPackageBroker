@@ -7,7 +7,7 @@ unit pcwSites;
 interface
 
 uses
-  Classes, SysUtils, Forms, Controls, Graphics, StdCtrls, Dialogs, LCLType, LCLIntf, pcCommon, pcIndex, pcEngine;
+  Classes, SysUtils, Forms, Controls, Graphics, StdCtrls, Dialogs, LCLType, LCLIntf, pcCommon, pcIndex, pcEngine, pcwLook;
 
 type
   TPcwSite = record
@@ -21,7 +21,7 @@ type
     AddressEdit, TokenEdit: TEdit;
     AllCheck: TCheckBox;
     SiteList: TListBox;
-    AuthorsLink, CountLabel, CountNote, ErrorLabel, SitesLabel, TokenLabel, TokenNote: TLabel;
+    AllNote, AuthorsLink, CountLabel, CountNote, ErrorLabel, SitesLabel, TokenLabel, TokenNote: TLabel;
     procedure AuthorsClick(Sender: TObject);
     procedure FormShow(Sender: TObject);
     procedure AddClick(Sender: TObject);
@@ -93,6 +93,7 @@ end;
 
 procedure TPcwSitesForm.FormShow(Sender: TObject);
 begin
+  AuthorsLink.Font.Color := LinkColor;
   FRemoved := TStringList.Create;
   LoadAll;
   if SiteList.Count > 0 then SiteList.ItemIndex := 0;
@@ -165,7 +166,7 @@ begin
     N := Length(FSites);
     SetLength(FSites, N + 1);
     FSites[N].Address := Address;
-    FSites[N].All := False;
+    FSites[N].All := ListUnreviewedByDefault;
     FSites[N].Token := '';
     SiteList.Items.Add(Address);
   end;

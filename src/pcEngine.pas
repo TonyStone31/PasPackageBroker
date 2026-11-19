@@ -72,7 +72,6 @@ type
     procedure InstallPlanned(Plan: TInstallPlan; Build: TBuild; Known: TObjectList; const Options: TInstallOptions);
     procedure DoUpdate(const Name: string; const Options: TInstallOptions);
     procedure DoRemove(const Name: string; Build: TBuild; FPCOnly, DryRun: boolean);
-    procedure LazCommand(Build: TBuild; const Action, Filename: string; DryRun: boolean; const Widgetset: string);
     procedure RetireUse(const ManifestFile, UserID, PackageName: string; DryRun: boolean);
   public
     Catalog: TCatalog;
@@ -87,6 +86,13 @@ type
     OnConfirmCount: TConfirmCount;
     // Results kept by this object since it was created.
     NewResults: integer;
+    // Off for a program with a window of its own: messages leave out the
+    // command line options and commands that would do the next step.
+    Hints: boolean;
+    // Set by an install whose plan was left with nothing to link.
+    NothingDone: boolean;
+    { Text when Hints is on, else ''. }
+    function Hint(const Text: string): string;
     // The package lock.  Dry runs take none.
     procedure BeginMutation(DryRun: boolean);
     procedure EndMutation(DryRun: boolean);
@@ -127,6 +133,9 @@ type
     function Which(const AUnit: string): TJSONArray;
     // Tells the site of an install when the user said yes to that.
     procedure CountIfAllowed(E: TCatalogEntry);
+    { Runs the build's lazbuild with its folders, the action and the file,
+      the build's compiler folder first on PATH.  Raises on a failure. }
+    procedure LazCommand(Build: TBuild; const Action, Filename: string; DryRun: boolean; const Widgetset: string);
     constructor Create(const PackagesRoot: string; Fetcher: TFetcher);
     destructor Destroy; override;
     procedure Log(const S: string);
@@ -212,6 +221,14 @@ begin
   Store.OnLog := @Log;
   Readmes := TReadmes.Create;
   FAdded := TStringList.Create;
+  Hints := True;
+end;
+
+function TBroker.Hint(const Text: string): string;
+begin
+  if Hints then Result := Text
+  else
+    Result := '';
 end;
 
 destructor TBroker.Destroy;
@@ -269,6 +286,16 @@ begin
   end;
 end;
 
+{ The folder of the compiler a build uses, '' when it has none.  It is
+  put first on PATH for the programs started for that build. }
+function CompilerFolder(Build: TBuild): string;
+begin
+  Result := '';
+  if (Build = nil) or (Build.Compiler = '') then Exit;
+  Result := ExtractFileDir(Build.Compiler);
+  if not DirectoryExists(Result) then Result := '';
+end;
+
 procedure TBroker.LazCommand(Build: TBuild; const Action, Filename: string; DryRun: boolean; const Widgetset: string);
 var
   Args: TStringList;
@@ -295,7 +322,8 @@ begin
     end;
     if not DryRun then
     begin
-      Status := RunCommand(Build.Lazbuild, Args, Output);
+      // lazbuild looks for fpc on PATH (fppkg does), and many installs have none there.
+      Status := RunCommand(Build.Lazbuild, Args, Output, '', 0, CompilerFolder(Build));
       if Status <> 0 then
       begin
         Failure := ELazbuild.CreateFmt('lazbuild failed with exit code %d:%s%s', [Status, LineEnding, Output]);
@@ -564,7 +592,8 @@ begin
   if Commands.Count = 0 then Exit;
   if Build = nil then
   begin
-    if Needed > 0 then Log('The package files name ' + IntToStr(Needed) + ' build command(s). A compiler-only install never runs them.');
+    if Needed = 1 then Log('The package files name 1 build command. A compiler-only install never runs it.')
+    else if Needed > 1 then Log('The package files name ' + IntToStr(Needed) + ' build commands. A compiler-only install never runs them.');
     Exit;
   end;
   for I := 0 to Commands.Count - 1 do
@@ -676,8 +705,8 @@ begin
       // A required package that several projects carry: which one was taken, and why.
       for I := 0 to Choices.Count - 1 do
         Log('Requirement ' + Choices.Objects[I].Get('package', '') + ': taking it from ' + Choices.Objects[I].Get('name', '') + ' (' +
-          Choices.Objects[I].Get('key', '') + '); ' + IntToStr(Choices.Objects[I].Get('others', 0)) + ' other projects carry a copy. Chosen because ' +
-          Choices.Objects[I].Get('reason', '') + '. Name another with --provider ' + Choices.Objects[I].Get('package', '') + '=<key>');
+          Choices.Objects[I].Get('key', '') + '); ' + OthersText(Choices.Objects[I].Get('others', 0)) + '. Chosen because ' +
+          Choices.Objects[I].Get('reason', '') + '.' + Hint(' Name another with --provider ' + Choices.Objects[I].Get('package', '') + '=<key>'));
       if FPlan <> nil then
         for I := 0 to Choices.Count - 1 do FPlan.Arrays['provider_choices'].Add(Choices[I].Clone);
     finally
@@ -739,7 +768,7 @@ begin
           if FPlan <> nil then FPlan.Arrays['replaces_link'].Add(Item.Clone);
           // A dry run shows what a yes would do.
           if not (Options.DryRun or Options.ReplaceLinks) then Leave := not (Assigned(OnConfirmReplace) and OnConfirmReplace(Item));
-          if Leave then Log('Left as it is: ' + P.Name + ' stays linked from ' + Theirs.Filename + '. --replace-links would link the catalog''s copy.');
+          if Leave then Log('Left as it is: ' + P.Name + ' stays linked from ' + Theirs.Filename + '.' + Hint(' --replace-links would link the catalog''s copy.'));
         finally
           Item.Free;
         end;
@@ -786,12 +815,13 @@ begin
       else if Options.DryRun then Log('Refused when run: release ' + Entry.Tag + ' of ' + Entry.Name + ' was withdrawn by its site (' + WithoutStop(Note) + ').')
       else
         raise EPkgError.Create('Release ' + Entry.Tag + ' of ' + Entry.Name + ' was withdrawn by its site: ' + WithStop(Note) +
-          ' Nothing was installed. ' + 'Run refresh and install again for a newer release, or see: ' + CommandName + ' versions ' + Entry.Name);
+          ' Nothing was installed.' + Hint(' Run refresh and install again for a newer release, or see: ' + CommandName + ' versions ' + Entry.Name));
     end;
   end;
   if Plan.Packages.Count = 0 then
   begin
     Log('Nothing to do: every package of the plan stays as it is.');
+    NothingDone := True;
     Exit;
   end;
   Commands := nil;
@@ -802,7 +832,7 @@ begin
     begin
       Entry := TCatalogEntry(Plan.Entries[I]);
       Folder := Store.EntryFolder(Entry);
-      if DirectoryExists(Folder) then Log('Use ' + Entry.Name + ' ' + Entry.Tag + ', which is unpacked in ' + Folder)
+      if DirectoryExists(Folder) then Log('Use ' + Trim(Entry.Name + ' ' + Entry.Tag) + ', which is unpacked in ' + Folder)
       else
         Log('Download ' + Entry.ZipURL + ' (' + IntToStr(Entry.Size) + ' bytes), check its SHA-256 ' + Entry.SHA256 + ', unpack it into ' + Folder);
       if FPlan <> nil then
@@ -1324,7 +1354,7 @@ begin
       if (Name <> '') and not SameText(Name, Row.Get('name', '')) and (Name <> Row.Get('key', '')) and (Name <> Row.Get('site', '') + '|' + Row.Get('key', '')) then Continue;
       if Row.Get('held', False) then
       begin
-        Log(Row.Get('name', '') + ' is held and stays at ' + Row.Get('installed_tag', '') + '. Release it with: ' + CommandName + ' unhold ' + Row.Get('name', ''));
+        Log(Row.Get('name', '') + ' is held and stays at ' + Row.Get('installed_tag', '') + '.' + Hint(' Release it with: ' + CommandName + ' unhold ' + Row.Get('name', '')));
         Continue;
       end;
       Matched := True;
@@ -1523,7 +1553,7 @@ begin
           Found := I;
           Inc(Exact);
         end;
-    if Exact = 0 then raise EPkgError.Create('No release of ' + E.Name + ' has the tag or commit ' + Ref + '. See: ' + CommandName + ' versions ' + E.Name);
+    if Exact = 0 then raise EPkgError.Create('No release of ' + E.Name + ' has the tag or commit ' + Ref + '.' + Hint(' See: ' + CommandName + ' versions ' + E.Name));
     if Exact > 1 then raise EPkgError.Create('More than one release of ' + E.Name + ' fits ' + Ref + '. Give more of the commit.');
     Row := List.Objects[Found];
     // A release the route marks as withdrawn is refused like one the index names.
@@ -1751,6 +1781,8 @@ var
   Found: boolean;
 begin
   Found := False;
+  Site := '';
+  Key := '';
   Files := Store.Manifests;
   try
     for S in Files do
@@ -1892,7 +1924,7 @@ begin
     finally
       Files.Free;
     end;
-    if OldFile = '' then raise EPkgError.Create('No earlier release of ' + Name + ' is kept for this installation. An update keeps one until clean --all-versions.');
+    if OldFile = '' then raise EPkgError.Create('No earlier release of ' + Name + ' is kept for this installation. An update keeps one until it is cleaned up.');
     if (Build <> nil) and not DryRun then AskBuild(Build);
     D := ReadJSON(OldFile);
     try
@@ -1946,7 +1978,9 @@ begin
     end
     else
       Log('Lazarus keeps its link to the newer release too. When it still opens that one, remove the link in Lazarus Package Links.');
-    Log('Run "' + CommandName + ' hold ' + Name + '" to keep update from moving it forward again.');
+    if Hints then Log('Run "' + CommandName + ' hold ' + Name + '" to keep update from moving it forward again.')
+    else
+      Log('Hold it to keep Update all from moving it forward again.');
   finally
     EndMutation(DryRun);
   end;

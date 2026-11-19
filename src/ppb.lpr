@@ -10,6 +10,7 @@ uses
   pcIndex,
   pcBuilds,
   pcReport,
+  pcResolve,
   pcEngine,
   pcPortfolio,
   pcCare;
@@ -23,7 +24,7 @@ type
     Build: TBuild;
     JSONOutput, FPCOnly, Yes, AllEntries, SendReport, Tested: boolean;
     Wanted: TTestedState;
-    BuildName, LazarusDir, ConfigDir, PackagesRoot, GivenName, FpcupdeluxeFile: string;
+    BuildName, LazarusDir, ConfigDir, PackagesRoot, GivenName, FpcupdeluxeFile, Category: string;
     // --from, --file, each --package, --all-versions.
     FromSource, PortfolioFile: string;
     PackageNames: TStringList;
@@ -47,7 +48,7 @@ type
     function ConfirmCommands(Commands: TJSONArray): boolean;
     function ConfirmSources(Items: TJSONArray): boolean;
     function ConfirmReplace(Item: TJSONObject): boolean;
-    function FindOne(const Name: string): TCatalogEntry;
+    function FindOne(const Name: string; Choose: boolean = True): TCatalogEntry;
     procedure Count(Minimum, Maximum: integer);
     procedure SiteCommand;
     procedure BuildsCommand;
@@ -65,12 +66,13 @@ type
 
   procedure TCommandLine.PrintHelp;
   begin
-    WriteLn(ProductName);
+    WriteLn(ProductName, ' ', ProductVersion);
     WriteLn('Usage: ', CommandName, ' <command> [options]');
     WriteLn('  site add <url> [--all] | site list | site remove <url>');
     WriteLn('  site token <url> <token>   (a token of - is read from standard input)');
     WriteLn('  refresh | search <words> | show <name>');
     WriteLn('  search [<words>] --works | --untested | --fails [--build <name> | --fpc]');
+    WriteLn('  search [<words>] --category <name>');
     WriteLn('  builds | builds add --lazarus <dir> [--config <dir>] [--name <text>]');
     WriteLn('  builds add --fpcupdeluxe <ini file> [--name <text>]');
     WriteLn('  builds remove <name>');
@@ -90,7 +92,7 @@ type
     WriteLn('  clean [--all-versions] | doctor | config [count-installs on|off|ask]');
     WriteLn('  report');
     WriteLn('Options: --lazarus <dir> --config <dir> --packages-root <dir>');
-    WriteLn('         --json (reading commands and install --dry-run), --dry-run, --yes, --help');
+    WriteLn('         --json (reading commands and install --dry-run), --dry-run, --yes, --help, --version');
     WriteLn('An ambiguous package can be named as site|key. Quote the value in a shell.');
   end;
 
@@ -138,6 +140,7 @@ type
       else if Key = '--from' then FromSource := TakeValue
       else if Key = '--file' then PortfolioFile := TakeValue
       else if Key = '--package' then PackageNames.Add(TakeValue)
+      else if Key = '--category' then Category := TakeValue
       else if Token = '--all-versions' then AllVersions := True
       else if Token = '--allow-withdrawn' then Options.AllowWithdrawn := True
       else if Token = '--allow-unlisted' then Options.AllowUnlisted := True
@@ -167,6 +170,11 @@ type
       else if Token = '--dry-run' then Options.DryRun := True
       else if Token = '--compile' then Options.Compile := True
       else if Token = '--install-ide' then Options.InstallIDE := True
+      else if Token = '--version' then
+      begin
+        WriteLn(ProductName, ' ', ProductVersion);
+        Halt(0);
+      end
       else if (Token = '--help') or (Token = '-h') then
       begin
         PrintHelp;
@@ -201,6 +209,7 @@ type
     if AllVersions and (Command <> 'clean') then raise EUsage.Create('--all-versions applies to clean');
     if (PortfolioFile <> '') and (Command <> 'portfolio') then raise EUsage.Create('--file applies to portfolio');
     if Tested and (Command <> 'search') then raise EUsage.Create('--works, --untested and --fails apply to search');
+    if (Category <> '') and (Command <> 'search') then raise EUsage.Create('--category applies to search');
     if AllEntries and not ((Command = 'site') and (Args.Count > 1) and (Args[1] = 'add')) then raise EUsage.Create('--all applies to site add');
     if (GivenName <> '') and not (((Command = 'builds') and (Args.Count > 1) and (Args[1] = 'add')) or ((Command = 'install') and (FromSource <> ''))) then
       raise EUsage.Create('--name applies to builds add and to install --from');
@@ -319,11 +328,14 @@ type
   end;
 
   { The entry a name stands for.  When several answer to it they are listed, each with what helps to choose. }
-  function TCommandLine.FindOne(const Name: string): TCatalogEntry;
+  { The entry a name stands for.  When several answer to it and one is
+    clearly meant, Choose takes that one and says so; otherwise they are
+    listed, the one an install would take first. }
+  function TCommandLine.FindOne(const Name: string; Choose: boolean): TCatalogEntry;
   var
-    Text, Line, Widgetset: string;
+    Text, Line, Widgetset, Reason: string;
     I: integer;
-    E: TCatalogEntry;
+    E, Taken: TCatalogEntry;
   begin
     Result := nil;
     try
@@ -339,6 +351,18 @@ type
         end;
         Widgetset := '';
         if (Build <> nil) and (Build.Directory <> '') then Widgetset := Build.DefaultWidgetset;
+        // Mirrors and forks share names: the original is taken when that is clear.
+        Taken := ChooseNamesake(A.Candidates, Name, Build, Widgetset, Reason);
+        if Choose and (Taken <> nil) then
+        begin
+          if A.Candidates.Count = 2 then Line := '1 other project has that name'
+          else
+            Line := IntToStr(A.Candidates.Count - 1) + ' other projects have that name';
+          WriteLn(StdErr, 'Taking ', Printable(Taken.Name), ' from ', Printable(Taken.Key), ' because ', Reason, '; ', Line, ': ',
+            CommandName, ' show ', Name, ' lists them');
+          Exit(Taken);
+        end;
+        if Taken <> nil then A.Candidates.Move(A.Candidates.IndexOf(Taken), 0);
         Text := IntToStr(A.Candidates.Count) + ' entries answer to ' + Name + ':';
         for I := 0 to A.Candidates.Count - 1 do
         begin
@@ -361,6 +385,7 @@ type
             end;
           Text := Text + LineEnding + Line + '  [' + E.Site + ']';
         end;
+        if Taken <> nil then Text := Text + LineEnding + 'An install of ' + Name + ' takes the first, because ' + Reason + '.';
         Text := Text + LineEnding + 'Name the one you mean by its key: ' + CommandName + ' ' + Args[0] + ' ' + TCatalogEntry(A.Candidates[0]).Key;
         for I := 1 to A.Candidates.Count - 1 do
           if TCatalogEntry(A.Candidates[I]).Key = TCatalogEntry(A.Candidates[0]).Key then
@@ -884,6 +909,7 @@ type
     WriteLn(Printable(E.URL));
     WriteLn('Release: ', Printable(E.Tag), ' ', Printable(E.Commit));
     WriteLn('License: ', Printable(E.License));
+    if E.Categories <> '' then WriteLn('Categories: ', Printable(string.Join(', ', E.CategoryNames)));
     for I := 0 to E.Packages.Count - 1 do
     begin
       P := TCatalogPackage(E.Packages[I]);
@@ -987,8 +1013,8 @@ type
         Engine.LoadCatalog;
         if Command = 'search' then
         begin
-          // With a tested filter the words may be left out.
-          if Tested then Count(1, MaxInt)
+          // With a tested filter or a category the words may be left out.
+          if Tested or (Category <> '') then Count(1, MaxInt)
           else
             Count(2, MaxInt);
           S := '';
@@ -1009,6 +1035,7 @@ type
             for I := 0 to List.Count - 1 do
             begin
               E := TCatalogEntry(List[I]);
+              if (Category <> '') and not E.InCategory(Category) then Continue;
               if Tested then
               begin
                 Info := TestedWith(E, Build, Widgetset);
@@ -1024,6 +1051,8 @@ type
               PrintJSON(Data);
               Data := nil;
             end;
+            if (Category <> '') and not Engine.Catalog.HasCategory(Category) then
+              WriteLn(StdErr, 'No entry of the catalog has the category "', Printable(Category), '".');
             if Loose then WriteLn(StdErr, 'Some entries have no report for exactly these versions. Reports with the same major and minor versions were used for them.');
           finally
             Data.Free;
@@ -1033,7 +1062,7 @@ type
         else if Command = 'show' then
         begin
           Count(2, 2);
-          E := FindOne(Args[1]);
+          E := FindOne(Args[1], False);
           if JSONOutput then PrintJSON(E.ToJSON)
           else
             ShowEntry(E);

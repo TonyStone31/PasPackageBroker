@@ -2,7 +2,7 @@ object PcwReportForm: TPcwReportForm
   Left = 10
   Top = 10
   Width = 760
-  Height = 440
+  Height = 480
   Caption = 'Report'
   Constraints.MinHeight = 300
   Constraints.MinWidth = 520
@@ -33,7 +33,7 @@ object PcwReportForm: TPcwReportForm
     Left = 16
     Top = 60
     Width = 728
-    Height = 276
+    Height = 256
     Anchors = [akTop, akLeft, akRight, akBottom]
     HideSelection = False
     ReadOnly = True
@@ -43,9 +43,18 @@ object PcwReportForm: TPcwReportForm
     OnDblClick = RowsDblClick
     OnSelectItem = RowsSelect
   end
+  object DetailLabel: TLabel
+    Left = 16
+    Top = 322
+    Width = 728
+    Height = 56
+    Anchors = [akLeft, akRight, akBottom]
+    AutoSize = False
+    WordWrap = True
+  end
   object NoteLabel: TLabel
     Left = 16
-    Top = 344
+    Top = 384
     Width = 728
     Height = 36
     Anchors = [akLeft, akRight, akBottom]
@@ -56,7 +65,7 @@ object PcwReportForm: TPcwReportForm
   end
   object CopyButton: TButton
     Left = 16
-    Top = 392
+    Top = 432
     Width = 96
     Height = 32
     Anchors = [akLeft, akBottom]
@@ -67,7 +76,7 @@ object PcwReportForm: TPcwReportForm
   end
   object ActionButton: TButton
     Left = 468
-    Top = 392
+    Top = 432
     Width = 172
     Height = 32
     Anchors = [akRight, akBottom]
@@ -77,7 +86,7 @@ object PcwReportForm: TPcwReportForm
   end
   object CloseButton: TButton
     Left = 648
-    Top = 392
+    Top = 432
     Width = 96
     Height = 32
     Anchors = [akRight, akBottom]

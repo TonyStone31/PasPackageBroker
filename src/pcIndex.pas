@@ -43,6 +43,10 @@ type
     constructor Create;
     destructor Destroy; override;
     function Identity: string;
+    { The categories the site gave, one name each, in the site's order. }
+    function CategoryNames: TStringArray;
+    { True when Wanted is one of them, compared without letter case. }
+    function InCategory(const Wanted: string): boolean;
     function Mark: string;
     procedure ResultLines(Lines: TStrings);
     function ToJSON: TJSONObject;
@@ -101,6 +105,8 @@ type
     procedure LoadCache(const Site: string);
     procedure Refresh(const Site: string; Fetcher: TFetcher; AllEntries: boolean = False);
     function Search(const Words: string): TFPList;
+    { True when an entry has the category Name. }
+    function HasCategory(const Name: string): boolean;
     { The entry a name stands for.  A key, or site|key, comes first, then
       an entry's own name, then the name of a package.  Several entries at
       the same step raise EAmbiguous. }
@@ -236,7 +242,8 @@ begin
     Client.VerifySSLCertificate := True;
     Client.AddHeader('User-Agent', CommandName + '/1');
     if ETag <> '' then Client.AddHeader('If-None-Match', ETag);
-    Client.HTTPMethod('GET', URL, Bounded, [200, 304]);
+    // Every answer is passed back: each caller says what its status means.
+    Client.HTTPMethod('GET', URL, Bounded, []);
     Result := Client.ResponseStatusCode;
     NewETag := Client.GetHeader(Client.ResponseHeaders, 'ETag');
   finally
@@ -614,6 +621,31 @@ begin
   Result := Site + '|' + Key;
 end;
 
+function TCatalogEntry.CategoryNames: TStringArray;
+var
+  Part: string;
+  N: integer;
+begin
+  Result := nil;
+  N := 0;
+  for Part in Categories.Split([',']) do
+    if Trim(Part) <> '' then
+    begin
+      SetLength(Result, N + 1);
+      Result[N] := Trim(Part);
+      Inc(N);
+    end;
+end;
+
+function TCatalogEntry.InCategory(const Wanted: string): boolean;
+var
+  Part: string;
+begin
+  Result := False;
+  for Part in CategoryNames do
+    if SameText(Part, Trim(Wanted)) then Exit(True);
+end;
+
 function TCatalogEntry.Mark: string;
 begin
   if Offered then Result := ''
@@ -880,7 +912,8 @@ var
     E.SHA256 := L.Get('sha256', '');
     E.Moved := L.Get('moved', False);
     if not IsHex(E.Commit, 12, 64) then raise EPkgError.Create('The commit is missing or not hexadecimal');
-    if not IsHex(E.SHA256, 64, 64) then raise EPkgError.Create('The SHA-256 is missing or malformed');
+    if E.SHA256 = '' then raise EPkgError.Create('The site has no checksum of its archive yet');
+    if not IsHex(E.SHA256, 64, 64) then raise EPkgError.Create('The SHA-256 is malformed');
     if L.Get('results', TJSONArray(nil)) <> nil then E.Results := TJSONArray(L.Arrays['results'].Clone);
     Packages := L.Get('packages', TJSONArray(nil));
     if Packages = nil then Exit;
@@ -1161,6 +1194,15 @@ begin
     S.Free;
     D.Free;
   end;
+end;
+
+function TCatalog.HasCategory(const Name: string): boolean;
+var
+  I: integer;
+begin
+  Result := False;
+  for I := 0 to Entries.Count - 1 do
+    if TCatalogEntry(Entries[I]).InCategory(Name) then Exit(True);
 end;
 
 function TCatalog.Search(const Words: string): TFPList;

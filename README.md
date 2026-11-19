@@ -31,6 +31,12 @@ The product and command names are defined in `src/pcCommon.pas`.
 
 ## The window
 
+On the first start the window offers "Add the pascal.chat catalog", which
+adds https://pascal.chat, and "Add another site...". A new site also lists
+the packages it has not reviewed yet, because few are reviewed so far.
+"Show packages not reviewed yet" under the list and "Also list packages not
+reviewed yet" in the Sites dialog are the same choice.
+
 The window is a package explorer. The list shows each package with its
 version, summary and rating, and badges that say whether it was reported to
 build with your installation ("works with yours", "fails with yours", "not
@@ -41,12 +47,14 @@ box, the text is a unit name: the sites are asked which packages have that
 unit, and each package found names it ("has unit BGRABitmap"). The filter
 beside it shows
 what works with your installation, everything, what is not tested with it,
-or what fails with it. The list can be sorted by name, rating, stars, or
-newest release.
+or what fails with it. The category box narrows the list to one category
+of the index, each with the number of packages the other choices leave.
+The list can be sorted by name, rating, stars, or newest release.
 
 Select a package to see it. "About" is its front page: one line that says
 whether it builds with your installation, the release with its date, commit
-and download size, the license, the ratings, and a card for each package
+and download size, the license, the categories (a click on one narrows the
+list to it), the ratings, and a card for each package
 file with what it requires. A requirement is marked as present in your
 installation, to be fetched from the catalog, or missing. When a package
 file names a build command or sets compiler options of its own, the card
@@ -112,7 +120,8 @@ its folders, its sites and your installations, each line marked ok, warning
 or problem, with a button that copies the list. Every step and every
 lazbuild command is written to the log at the bottom.
 
-Keys: Ctrl+F puts the cursor in the search box, Escape clears it, and Down
+Keys: F1 or "About" at the top right shows the version, the license and
+where to report a fault. Ctrl+F puts the cursor in the search box, Escape clears it, and Down
 moves from it into the list. F5 reads the catalog again. Enter on a package
 asks to install it. Delete on an installed package asks to remove it. Every
 button is reached with Tab. The window has no letter shortcuts, so a key
@@ -137,6 +146,8 @@ LAZBUILD=/path/to/lazbuild ./build-window.sh --pcp=/path/to/config
 ```
 
 This builds `bin/PasPackageBroker`. `lazbuild paspackagebroker.lpi` builds it as well.
+`RELEASE=1 ./build-window.sh` uses the project's Release build mode:
+optimized, without debug information, and stripped.
 On macOS `./build-macos.sh` builds it for Cocoa and puts it into
 `dist/PasPackageBroker.app`. The program links `paspackagebroker.res`, which
 holds the pictures and the version and is kept in the repository, so FPC
@@ -168,6 +179,7 @@ ppb refresh
 ppb search graphics units
 ppb search --works --build my-build
 ppb search json --untested
+ppb search --category Networking
 ppb show repo
 ppb builds
 ppb builds add --lazarus /path/to/lazarus --config /path/to/config --name "My build"
@@ -294,6 +306,9 @@ with the same Lazarus and FPC versions, and with the same system, processor
 and widgetset where both sides name them. When no report has exactly those
 versions, reports with the same major and minor versions are used and a
 line says so. With one of these the search words may be left out.
+`search --category <name>` lists the entries of one category, letter case
+aside, and can be combined with words and with a tested filter.
+`ppb --version` prints the name and the version.
 
 An entry of the index that cannot be used is left out and named with the
 reason: one with control characters in its key, tag, package names or

@@ -34,6 +34,18 @@ implementation
 
 {$R *.lfm}
 
+{ Where a build was found, with the name of a build in place of its ID:
+  "used by Lazarus 4.0" for a compiler that build uses. }
+function SourceText(const Source: string; Builds: TObjectList): string;
+var
+  I: integer;
+begin
+  Result := Source;
+  if Pos('used by ', Source) <> 1 then Exit;
+  for I := 0 to Builds.Count - 1 do
+    if TBuild(Builds[I]).ID = Copy(Source, 9, MaxInt) then Exit('used by ' + TBuild(Builds[I]).Name);
+end;
+
 procedure TPcwBuildsForm.ShowList(Builds: TObjectList; Busy: boolean);
 var
   I: integer;
@@ -63,7 +75,7 @@ begin
       else
         Item.SubItems.Add(B.Compiler);
       Item.SubItems.Add(B.Config);
-      Item.SubItems.Add(B.Source);
+      Item.SubItems.Add(SourceText(B.Source, Builds));
       if (Keep <> '') and (Item.Caption = Keep) then Item.Selected := True;
     end;
   finally

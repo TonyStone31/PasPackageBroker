@@ -18,6 +18,7 @@ object PcwFromForm: TPcwFromForm
     Top = 38
     Width = 608
     Height = 32
+    AutoSize = False
     TabOrder = 0
     TextHint = 'https://example.org/package.zip'
     OnChange = SourceChange

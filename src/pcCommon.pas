@@ -6,18 +6,30 @@ uses Classes, SysUtils, fpjson, DOM;
 
 const
   ProductName = 'PasPackageBroker';
+  // The release, the same as the file VERSION (a check of the tests holds them equal).
+  ProductVersion = '0.1.0';
   // The short form of the name, for where the long one does not fit.
   ShortName = 'PPB';
   // The command line program.  The state folders carry this name too.
   CommandName = 'ppb';
   // The window program's file.
   WindowName = 'PasPackageBroker';
-  // The catalog site offered on first start. None is built in yet.
-  DefaultSite = '';
+  // Where the source code, the releases and the issues are.
+  ProjectAddress = 'https://github.com/TonyStone31/PasPackageBroker';
+  // The catalog site offered on first start.
+  DefaultSite = 'https://pascal.chat';
+  // Whether a site added in the window also lists packages it has not
+  // reviewed yet, and whether the list shows them.  On while few are reviewed.
+  ListUnreviewedByDefault = True;
   StateName = CommandName;
   ManifestName = '.' + StateName + '.json';
   // The site recorded for a package that came from no catalog.
   UnlistedSite = 'unlisted';
+  {$push}{$warn 5044 off}
+  // The attribute of a link or reparse point.  It is on every system this
+  // program runs on; the compiler calls it not portable.
+  LinkAttribute = faSymLink;
+  {$pop}
   IndexLimit = 32 * 1024 * 1024;
   ArchiveLimit = 512 * 1024 * 1024;
 
@@ -107,7 +119,10 @@ procedure SafeRelative(const S: string; AllowEmpty: boolean = False);
 procedure SafeComponent(const S: string);
 procedure CheckNoLinks(const Path: string);
 procedure DeleteTree(const Path: string);
-function RunCommand(const Exe: string; Args: TStrings; out Output: string; const WorkDir: string = ''; TimeoutMS: integer = 0): integer;
+{ Runs Exe and returns its exit code, with its output and errors in
+  Output.  PathFirst, when given, is put in front of PATH for that program
+  alone: the environment of this program is not changed. }
+function RunCommand(const Exe: string; Args: TStrings; out Output: string; const WorkDir: string = ''; TimeoutMS: integer = 0; const PathFirst: string = ''): integer;
 function CommandText(const Exe: string; Args: TStrings): string;
 function ExeSuffix: string;
 procedure SplitArguments(const Text: string; Args: TStrings);
@@ -471,7 +486,7 @@ begin
   try
     repeat
       if (Rec.Name = '.') or (Rec.Name = '..') then Continue;
-      if (Rec.Attr and faDirectory <> 0) and (Rec.Attr and faSymLink = 0) then Inc(Result, FolderSize(IncludeTrailingPathDelimiter(Path) + Rec.Name))
+      if (Rec.Attr and faDirectory <> 0) and (Rec.Attr and LinkAttribute = 0) then Inc(Result, FolderSize(IncludeTrailingPathDelimiter(Path) + Rec.Name))
       else
         Inc(Result, Rec.Size);
     until FindNext(Rec) <> 0;
@@ -926,7 +941,7 @@ begin
     if (fpLStat(P, Info) = 0) and FPS_ISLNK(Info.st_mode) then
       raise EPkgError.Create('Symbolic link in storage path: ' + P);
     {$else}
-    if (FileGetAttr(P) <> -1) and ((FileGetAttr(P) and faSymLink) <> 0) then
+    if (FileGetAttr(P) <> -1) and ((FileGetAttr(P) and LinkAttribute) <> 0) then
       raise EPkgError.Create('Link in storage path: ' + P);
     {$endif}
     if ExtractFileDir(P) = P then Break;
@@ -963,9 +978,12 @@ begin
   for S in Args do Result := Result + ' ' + AnsiQuotedStr(S, '"');
 end;
 
-function RunCommand(const Exe: string; Args: TStrings; out Output: string; const WorkDir: string; TimeoutMS: integer): integer;
+function RunCommand(const Exe: string; Args: TStrings; out Output: string; const WorkDir: string; TimeoutMS: integer; const PathFirst: string): integer;
 var
   P: TProcess;
+  I: integer;
+  Pair, Old: string;
+  Found: boolean;
   Buffer: array[0..8191] of byte;
   N: longint;
   Chunk: string;
@@ -978,6 +996,25 @@ begin
     P.Parameters.Assign(Args);
     P.Options := [poUsePipes, poStderrToOutPut];
     if WorkDir <> '' then P.CurrentDirectory := WorkDir;
+    if PathFirst <> '' then
+    begin
+      // The whole environment, with the folder first on PATH (Path on Windows, any letter case).
+      Found := False;
+      for I := 1 to GetEnvironmentVariableCount do
+      begin
+        Pair := GetEnvironmentString(I);
+        if SameText(Copy(Pair, 1, 5), 'PATH=') then
+        begin
+          Old := Copy(Pair, 6, MaxInt);
+          if Old = '' then Pair := Copy(Pair, 1, 5) + PathFirst
+          else
+            Pair := Copy(Pair, 1, 5) + PathFirst + PathSeparator + Old;
+          Found := True;
+        end;
+        if Pair <> '' then P.Environment.Add(Pair);
+      end;
+      if not Found then P.Environment.Add('PATH=' + PathFirst);
+    end;
     P.Execute;
     P.CloseInput;
     Started := GetTickCount64;

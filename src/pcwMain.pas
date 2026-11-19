@@ -27,9 +27,10 @@ type
   end;
 
   TPcwMainForm = class(TForm)
+    AboutLink: TLabel;
     AboutTab, CatalogTab, InstalledTab, ReadmeTab, TestedTab: TTabSheet;
-    AddSiteButton, CompileButton, IDEButton, InstalledTarget, PageButton, PrimaryButton, RateButton, RefreshButton, RemoveButton, ReportButton,
-    SitesButton, TargetButton, UpdateAllButton, UpdateButton: TButton;
+    AddSiteButton, AnotherSiteButton, CompileButton, IDEButton, InstalledTarget, PageButton, PrimaryButton, RateButton, RefreshButton,
+    RemoveButton, ReportButton, SitesButton, TargetButton, UpdateAllButton, UpdateButton: TButton;
     Badge, BusyImage, DetailEmptyImage, EmptyImage, InstalledImage: TImage;
     BodyPanel, BottomPanel, ContentPanel, DetailEmpty, DetailEmptyBox, DetailHeader, DetailPanel, EmptyBox, EmptyPanel, FilterPanel,
     HeaderPanel, InstalledButtons, InstalledEmpty, InstalledEmptyBox, InstalledHost, InstalledTop, ListFooter, ListPanel, NoticePanel, ProgressPanel, ReadmeTop: TPanel;
@@ -51,7 +52,7 @@ type
     ReadmePage: TInkPage;
     SearchEdit: TEdit;
     DetailTimer, NoticeTimer, SearchTimer: TTimer;
-    SortCombo, TestedCombo: TComboBox;
+    CategoryCombo, SortCombo, TestedCombo: TComboBox;
     TargetMenu: TPopupMenu;
     PortfolioSave: TSaveDialog;
     AddPortfolioButton, AskButton, CleanButton, HoldButton, InstallPortfolioButton, RollbackButton, SavePortfolioButton, VersionsButton: TButton;
@@ -68,11 +69,17 @@ type
     procedure NoticeAnswer(Sender: TObject; const Key: string; Answer: TModalResult);
     procedure ContentResize(Sender: TObject);
     procedure SitesClick(Sender: TObject);
+    procedure AddDefaultSiteClick(Sender: TObject);
     procedure RefreshClick(Sender: TObject);
     procedure SearchChange(Sender: TObject);
     procedure SearchTimerTimer(Sender: TObject);
     procedure FilterChange(Sender: TObject);
+    procedure CategoryChange(Sender: TObject);
+    procedure UnreviewedChange(Sender: TObject);
+    procedure DetailPaintMouseMove(Sender: TObject; Shift: TShiftState; X, Y: integer);
+    procedure DetailPaintMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: integer);
     procedure HelpClick(Sender: TObject);
+    procedure AboutClick(Sender: TObject);
     procedure CatalogListDrawItem(Control: TWinControl; Index: integer; ARect: TRect; State: TOwnerDrawState);
     procedure CatalogListSelect(Sender: TObject; User: boolean);
     procedure CatalogListMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: integer);
@@ -152,6 +159,19 @@ type
     FVersionsRow: integer;
     FInstallAsk, FRemoveAsk: TPcwAsk;
     FReadmes, FReadmeAsked, FPictures, FPicturesWanted: TStringList;
+    // The category the list is narrowed to ('' for all), and the names behind the items of its box.
+    FCategory: string;
+    FCategoryItems: TStringList;
+    // Entries whose name another entry has too, as identity=owner: their rows name the owner.
+    FSharedNames: TStringList;
+    // The entries left out that the log named last.
+    FSkippedTold: string;
+    // The category links on the About page and where they are drawn.
+    FCategoryLinks: array of string;
+    FCategoryRects: array of TRect;
+    procedure FillCategories(Counts: TStringList);
+    function AnySiteWantsAll(out Known: boolean): boolean;
+    function CategoryAt(X, Y: integer): string;
     function Busy: boolean;
     function SelectedBuild: TBuild;
     function SelectedRow: TJSONObject;
@@ -199,6 +219,10 @@ type
     procedure RowPill(C: TCanvas; var X: integer; Y, H, Right: integer; const Words: string; Base: TColor; Selected: boolean);
     function InstalledRowOf(E: TCatalogEntry): TJSONObject;
     procedure ShowAudit;
+    procedure LogSkipped;
+    {$IFDEF LCLCocoa}
+    procedure MakeApplicationMenu;
+    {$ENDIF}
     procedure CleanFound(Data: TJSONObject);
     function AskPortfolioFile(Save: boolean; const Title: string; out Filename: string): boolean;
     procedure CheckPortfolio(const Filename: string);
@@ -219,7 +243,7 @@ var
 implementation
 
 uses
-  {$IFDEF LCLGTK3}LazGObject2, LazGLib2, LazGdk3, LazGtk3, gtk3widgets,{$ENDIF} LCLIntf, Clipbrd, Math, StrUtils, jsonparser, pcPortfolio, pcwSites, pcwAddBuild, pcwReport, pcwFrom, pcwLook, pcwPortfolio;
+  {$IFDEF LCLGTK3}LazGObject2, LazGLib2, LazGdk3, LazGtk3, gtk3widgets,{$ENDIF} LCLIntf, Clipbrd, Math, StrUtils, jsonparser, pcPortfolio, pcwSites, pcwAddBuild, pcwReport, pcwFrom, pcwLook, pcwPortfolio, pcwAbout;
 
   {$R *.lfm}
 
@@ -235,7 +259,7 @@ const
   FilterAll = 1;
   FilterUntested = 2;
   FilterFails = 3;
-  // "Works with mine" is the first view once this many entries qualify.
+  // "Works with yours" is the first view once this many entries qualify.
   EnoughReports = 10;
 
 { A color between A and B: 0 gives A, 1 gives B. }
@@ -254,7 +278,8 @@ begin
   if (B.Directory = '') and (B.CompilerConfig <> '') then Result := Result + LineEnding + 'Reads: ' + B.CompilerConfig;
 end;
 
-{ How many setups the latest release was reported to build and fail on. }
+{ How many setups the latest release was reported to build on, and on
+  how many it only failed: a setup with a build counts as built. }
 procedure CountSetups(E: TCatalogEntry; out Built, Failed: integer);
 var
   I: integer;
@@ -267,8 +292,8 @@ begin
   begin
     if not (E.Results[I] is TJSONObject) then Continue;
     O := TJSONObject(E.Results[I]);
-    if O.Get('built', 0) > 0 then Inc(Built);
-    if O.Get('failed', 0) > 0 then Inc(Failed);
+    if O.Get('built', 0) > 0 then Inc(Built)
+    else if O.Get('failed', 0) > 0 then Inc(Failed);
   end;
 end;
 
@@ -378,6 +403,17 @@ begin
   {$ENDIF}
 end;
 
+{ The owner in a key such as "github.com/owner/project", else the key. }
+function OwnerOf(const Key: string): string;
+var
+  Parts: TStringArray;
+begin
+  Parts := Key.Split(['/']);
+  if Length(Parts) >= 3 then Result := Parts[1]
+  else
+    Result := Key;
+end;
+
 { "example.org" from "https://example.org". }
 function SiteHost(const Site: string): string;
 begin
@@ -420,6 +456,7 @@ end;
 
 procedure TPcwMainForm.FormCreate(Sender: TObject);
 var
+  Known: boolean;
   Stream: TResourceStream;
   Picture: TPortableNetworkGraphic;
   Body: string;
@@ -457,6 +494,8 @@ begin
   FCurrent := -1;
   FToldUpdates := -1;
   FUnitHits := TStringList.Create;
+  FCategoryItems := TStringList.Create;
+  FSharedNames := TStringList.Create;
   FReadmes := TStringList.Create;
   FReadmes.OwnsObjects := True;
   FReadmeAsked := TStringList.Create;
@@ -476,10 +515,13 @@ begin
   end;
   FUpdating := True;
   try
-    UnreviewedCheck.Checked := Geometry.ReadString('ShowNotReviewed', '0') = '1';
+    // One choice: what the sites send is what the list shows.
+    UnreviewedCheck.Checked := AnySiteWantsAll(Known);
+    if not Known then UnreviewedCheck.Checked := ListUnreviewedByDefault;
     Body := Geometry.ReadString('Tested', '');
     FFilterChosen := Body <> '';
     TestedCombo.ItemIndex := EnsureRange(StrToIntDef(Body, FilterAll), 0, TestedCombo.Items.Count - 1);
+    FCategory := Geometry.ReadString('Category', '');
     SortCombo.ItemIndex := EnsureRange(StrToIntDef(Geometry.ReadString('Sort', '0'), 0), 0, SortCombo.Items.Count - 1);
     ListPanel.Width := EnsureRange(Scale96ToFont(StrToIntDef(Geometry.ReadString('ListWidth', ''), 370)), Scale96ToFont(260), Scale96ToFont(700));
   finally
@@ -495,12 +537,20 @@ begin
   FWorker.OnConfirmSources := @ConfirmSources;
   FWorker.OnConfirmReplace := @ConfirmReplace;
   FWorker.OnChoosePackages := @ChoosePackages;
+  {$IFDEF LCLCocoa}
+  MakeApplicationMenu;
+  {$ENDIF}
   LoadCatalog;
   ShowInstalled;
   BuildMenu;
-  if FSiteCount = 0 then Ask('No catalog site yet. A site lists the packages you can install.', mtInformation, [mrYes, 'Add a catalog site...'], 'nosite');
   AddLog('Looking for Lazarus builds and compilers.');
   Start(NewJob(jkRescan));
+  // A site whose catalog was never read, or whose copy is gone, is read now.
+  if (FSiteCount > 0) and (FCatalog.Entries.Count = 0) then
+  begin
+    AddLog('Read the catalog.');
+    Start(NewJob(jkRefresh));
+  end;
   if FTiming then AddLog('Timing: window ready ' + IntToStr(GetTickCount64 - Created) + ' ms after it was created');
 end;
 
@@ -518,6 +568,7 @@ begin
     IntroLabel.Left := TitleLabel.Left;
     SecondLabel.Left := TitleLabel.Left;
   end;
+  AboutLink.Font.Color := LinkColor;
   LoadPicture(OfferImage, 'PCWOFFER');
   LoadPicture(EmptyImage, 'PCWEMPTY');
   LoadPicture(ListEmptyImage, 'PCWEMPTY');
@@ -531,9 +582,13 @@ begin
   CatalogList.ItemHeight := RowHeight;
   InstalledList.ItemHeight := RowHeight;
   MakeFullyVisible;
-  // A combo box keeps the height of its font.  Center it in the row.
-  TestedCombo.Top := SearchEdit.Top + (SearchEdit.Height - TestedCombo.Height) div 2;
-  SortCombo.Top := TestedCombo.Top;
+  // A combo box keeps the height of its font.  The second row of the
+  // filters is placed under the search box, the "?" centered beside it.
+  CategoryCombo.Top := SearchEdit.Top + SearchEdit.Height + Scale96ToFont(8);
+  TestedCombo.Top := CategoryCombo.Top;
+  SortCombo.Top := CategoryCombo.Top;
+  TestedHelp.Top := CategoryCombo.Top + (CategoryCombo.Height - TestedHelp.Height) div 2;
+  FilterPanel.Height := CategoryCombo.Top + CategoryCombo.Height + Scale96ToFont(10);
   // The README control sets its text size when it is made, and scaling the
   // form on a dense Windows screen then enlarges it a second time.
   ReadmePage.Font.Size := 11;
@@ -544,6 +599,9 @@ begin
     KeepTabOnWheel(DetailPages);
   end;
   LayoutDetail;
+  // The keys go to the first step, or to the search box once there is a list.
+  if AddSiteButton.Visible and EmptyPanel.Visible then ActiveControl := AddSiteButton
+  else if BodyPanel.Visible then ActiveControl := SearchEdit;
 end;
 
 procedure TPcwMainForm.FormDestroy(Sender: TObject);
@@ -566,6 +624,8 @@ begin
   FPlan.Free;
   FAudit.Free;
   FUnitHits.Free;
+  FCategoryItems.Free;
+  FSharedNames.Free;
   FReadmes.Free;
   FReadmeAsked.Free;
   FPictures.Free;
@@ -586,9 +646,9 @@ begin
   end;
   try
     if SelectedBuild <> nil then Geometry.WriteString('Installation', SelectedBuild.ID);
-    Geometry.WriteString('ShowNotReviewed', BoolToStr(UnreviewedCheck.Checked, '1', '0'));
     if FFilterChosen then Geometry.WriteString('Tested', IntToStr(TestedCombo.ItemIndex));
     Geometry.WriteString('Sort', IntToStr(SortCombo.ItemIndex));
+    Geometry.WriteString('Category', FCategory);
     if WindowState = wsNormal then
     begin
       Geometry.WriteString('Left', IntToStr(Left));
@@ -615,6 +675,11 @@ begin
   begin
     Key := 0;
     if RefreshButton.Enabled then RefreshClick(nil);
+  end
+  else if (Key = VK_F1) and (Shift = []) then
+  begin
+    Key := 0;
+    AboutClick(nil);
   end;
 end;
 
@@ -892,6 +957,13 @@ begin
   begin
     N := FReadmeAsked.IndexOf(Job.Entry);
     if N >= 0 then FReadmeAsked.Delete(N);
+    // The site answers 404 for an entry it has no README of.
+    if Pos('HTTP 404', Job.Error) > 0 then
+    begin
+      Job.Error := '';
+      Job.Markdown := '';
+      Job.Address := '';
+    end;
     if Job.Error = '' then
     begin
       R := TPcwReadme.Create;
@@ -1042,9 +1114,9 @@ begin
     case Job.Kind of
       jkRefresh:
       begin
+        // Entries the engine could not use, by reason, then the count of the rest.
+        LogSkipped;
         AddLog('The catalog lists ' + Plural(FCatalog.Entries.Count, 'package', 'packages') + '.');
-        // Entries the engine could not use, each with its reason.
-        for I := 0 to FCatalog.Skipped.Count - 1 do AddLog('Left out: ' + Copy(FCatalog.Skipped[I], Pos(#9, FCatalog.Skipped[I]) + 1, MaxInt));
         if FCatalog.Skipped.Count = 0 then NoticeToast.Show('The catalog lists ' + Plural(FCatalog.Entries.Count, 'package', 'packages') + '.')
         else
           NoticeToast.Show('The catalog lists ' + Plural(FCatalog.Entries.Count, 'package', 'packages') + '. ' + IntToStr(FCatalog.Skipped.Count) + ' left out, see the log.');
@@ -1052,7 +1124,8 @@ begin
       jkInstall:
       begin
         AddLog('Done.');
-        if (Job.Build <> nil) and (Job.Build.Directory = '') then
+        if Job.NothingDone then NoticeToast.Show('Nothing was installed: ' + Job.Target + ' keeps what it has.')
+        else if (Job.Build <> nil) and (Job.Build.Directory = '') then
         begin
           NoticeToast.Show(Job.Title + ' added to the compiler paths of ' + Job.Target);
           // The compiler reads the paths once this line is in its fpc.cfg.
@@ -1130,7 +1203,7 @@ begin
         ;
     end;
   // The first install from a catalog asks once whether installs may be counted.
-  if (Job.Error = '') and (Job.Kind in [jkInstall, jkInstallRelease]) and not FCountAsked and (CountMode = 'ask') then
+  if (Job.Error = '') and not Job.NothingDone and (Job.Kind in [jkInstall, jkInstallRelease]) and not FCountAsked and (CountMode = 'ask') then
   begin
     FCountAsked := True;
     FCountEntry := Job.Entry;
@@ -1184,7 +1257,7 @@ begin
   end;
   Body := Body + LineEnding + 'A build command and a compiler program run with your rights. Build macros can add any compiler option. ' +
     'Allow them only if you trust these packages.';
-  Result := QuestionDlg(ProductName, Body, mtWarning, [mrYes, 'Run them and compile', mrCancel, 'Cancel', 'IsDefault'], 0) = mrYes;
+  Result := QuestionDlg('Run what the package files name?', Body, mtWarning, [mrYes, 'Run them and compile', mrCancel, 'Cancel', 'IsDefault'], 0) = mrYes;
 end;
 
 { Called by the worker, on the main thread, for a package that the
@@ -1194,11 +1267,11 @@ function TPcwMainForm.ConfirmReplace(Item: TJSONObject): boolean;
 var
   Body: string;
 begin
-  Body := 'This Lazarus already has ' + Printable(Item.Get('package', '')) + ' ' + Printable(Item.Get('version', '')) + ' from' + LineEnding +
-    '    ' + Printable(Item.Get('path', '')) + LineEnding + LineEnding + 'Use the catalog''s copy instead?' + LineEnding + '    ' +
-    Printable(Item.Get('entry', '')) + ' ' + Printable(Item.Get('new_version', '')) + LineEnding + LineEnding +
-    'Keeping yours leaves that package as it is. Whatever else is installed now uses it.';
-  Result := QuestionDlg(ProductName, Body, mtConfirmation, [mrYes, 'Use the catalog''s copy', mrCancel, 'Keep mine', 'IsDefault'], 0) = mrYes;
+  Body := TargetText(SelectedBuild) + ' already links ' + Printable(Item.Get('package', '')) + ' ' + Printable(Item.Get('version', '')) +
+    ' from a folder of your own:' + LineEnding + '    ' + Printable(Item.Get('path', '')) + LineEnding + LineEnding + 'Link the catalog''s ' +
+    Printable(Item.Get('package', '')) + ' ' + Printable(Item.Get('new_version', '')) + ' (from ' + Printable(Item.Get('entry', '')) +
+    ') instead?' + LineEnding + LineEnding + '"Keep mine" leaves your link as it is, and the rest of this install uses your copy.';
+  Result := QuestionDlg('Replace a package of your own?', Body, mtConfirmation, [mrYes, 'Use the catalog''s copy', mrCancel, 'Keep mine', 'IsDefault'], 0) = mrYes;
 end;
 
 { Called by the worker, on the main thread, before anything is fetched
@@ -1213,17 +1286,18 @@ begin
   for I := 0 to Items.Count - 1 do
   begin
     O := Items.Objects[I];
-    Body := Body + LineEnding + Printable(O.Get('name', '')) + ': ' + O.Get('reason', '') + LineEnding + '    ' +
-      Printable(O.Get('site', '') + '|' + O.Get('key', '')) + LineEnding;
+    Body := Body + LineEnding + Printable(O.Get('name', '')) + ': ' + O.Get('reason', '') + LineEnding + '    ' + Printable(O.Get('key', '')) +
+      ' on ' + Printable(SiteHost(O.Get('site', ''))) + LineEnding;
   end;
   Body := Body + LineEnding + 'Fetch them only if you trust where they come from.';
-  Result := QuestionDlg(ProductName, Body, mtWarning, [mrYes, 'Fetch and install', mrCancel, 'Cancel', 'IsDefault'], 0) = mrYes;
+  Result := QuestionDlg('Also fetch these?', Body, mtWarning, [mrYes, 'Fetch and install', mrCancel, 'Cancel', 'IsDefault'], 0) = mrYes;
 end;
 
 { Reads the cached index of every site into the window's own catalog. }
 procedure TPcwMainForm.LoadCatalog;
 var
-  Sites: TStringList;
+  Sites, Names: TStringList;
+  I: integer;
   S: string;
   Started: QWord;
 begin
@@ -1245,6 +1319,25 @@ begin
   finally
     Sites.Free;
   end;
+  FSharedNames.Clear;
+  Names := TStringList.Create;
+  try
+    // Each entry under its name, letter case aside: names with two or more entries are shared.
+    for I := 0 to FCatalog.Entries.Count - 1 do Names.AddObject(LowerCase(TCatalogEntry(FCatalog.Entries[I]).Name), TObject(FCatalog.Entries[I]));
+    Names.Sort;
+    for I := 0 to Names.Count - 1 do
+      if ((I > 0) and (Names[I - 1] = Names[I])) or ((I < Names.Count - 1) and (Names[I + 1] = Names[I])) then
+        FSharedNames.Values[TCatalogEntry(Names.Objects[I]).Identity] := OwnerOf(TCatalogEntry(Names.Objects[I]).Key);
+    // Two owners of one name on two hosts: the host is named too.
+    for I := 0 to Names.Count - 1 do
+      if (I > 0) and (Names[I - 1] = Names[I]) and (OwnerOf(TCatalogEntry(Names.Objects[I - 1]).Key) = OwnerOf(TCatalogEntry(Names.Objects[I]).Key)) then
+      begin
+        FSharedNames.Values[TCatalogEntry(Names.Objects[I - 1]).Identity] := TCatalogEntry(Names.Objects[I - 1]).Key;
+        FSharedNames.Values[TCatalogEntry(Names.Objects[I]).Identity] := TCatalogEntry(Names.Objects[I]).Key;
+      end;
+  finally
+    Names.Free;
+  end;
   if FTiming then AddLog('Timing: catalog of ' + IntToStr(FCatalog.Entries.Count) + ' entries read in ' + IntToStr(GetTickCount64 - Started) + ' ms');
   if FSiteCount > 0 then
   begin
@@ -1263,8 +1356,12 @@ var
   B: TBuild;
   State: TTestedState;
   Started, Chosen: QWord;
+  WasHidden: boolean;
+  Counts: TStringList;
+  Category: string;
 begin
   Started := GetTickCount64;
+  WasHidden := not BodyPanel.Visible;
   Keep := '';
   if FSelected <> nil then Keep := FSelected.Identity;
   FSelected := nil;
@@ -1295,6 +1392,10 @@ begin
     end
     else
       Found := FCatalog.Search(SearchEdit.Text);
+    // How many of what the other choices leave each category has.
+    Counts := TStringList.Create;
+    Counts.Sorted := True;
+    Counts.CaseSensitive := False;
     try
       for I := 0 to Found.Count - 1 do
       begin
@@ -1307,10 +1408,19 @@ begin
           if (TestedCombo.ItemIndex = FilterUntested) and (State <> tsUntested) then Continue;
           if (TestedCombo.ItemIndex = FilterFails) and (State <> tsFails) then Continue;
         end;
+        for Category in E.CategoryNames do
+        begin
+          N := Counts.IndexOf(Category);
+          if N < 0 then N := Counts.AddObject(Category, nil);
+          Counts.Objects[N] := TObject(PtrInt(Counts.Objects[N]) + 1);
+        end;
+        if (FCategory <> '') and not E.InCategory(FCategory) then Continue;
         FShown.Add(E);
       end;
+      FillCategories(Counts);
     finally
       Found.Free;
+      Counts.Free;
     end;
     case SortCombo.ItemIndex of
       1: FShown.Sort(@ByRating);
@@ -1342,14 +1452,20 @@ begin
   end;
   // Nothing to explore yet: one prompt instead of an empty list and detail.
   EmptyPanel.Visible := FCatalog.Entries.Count = 0;
+  // Without a site there is nothing to search or sort yet.
+  FilterPanel.Visible := FSiteCount > 0;
   BodyPanel.Visible := FCatalog.Entries.Count > 0;
+  // The first step: the known site as the main button, any other beside it.
   AddSiteButton.Visible := FSiteCount = 0;
+  AnotherSiteButton.Visible := FSiteCount = 0;
+  AddSiteButton.Default := AddSiteButton.Visible and EmptyPanel.Visible;
+  AddSiteButton.Caption := 'Add the ' + SiteHost(DefaultSite) + ' catalog';
   // The broker offers a first step.  With a site and nothing read, the shelf is empty.
   OfferImage.Visible := FSiteCount = 0;
   EmptyImage.Visible := FSiteCount > 0;
   if FSiteCount = 0 then EmptyLabel.Caption := 'Add a catalog site to see the packages it lists.'
   else
-    EmptyLabel.Caption := 'The catalog has not been read yet. Press Refresh.';
+    EmptyLabel.Caption := 'The catalog has not been read yet. Refresh reads it again.';
   ListEmptyLabel.Visible := FShown.Count = 0;
   ListEmptyImage.Visible := FShown.Count = 0;
   // One picture at a time: with an empty list the other side stays blank.
@@ -1362,6 +1478,7 @@ begin
   end
   else if UnitsCheck.Checked and (Trim(SearchEdit.Text) <> '') then ListEmptyLabel.Caption :=
       'No listed package has a unit of that name. Unit names are matched as the site knows them.'
+  else if FCategory <> '' then ListEmptyLabel.Caption := 'No package of the category ' + FCategory + ' is left by the choices above. Choose "All categories" to see the others.'
   else if (Trim(SearchEdit.Text) <> '') and (TestedCombo.ItemIndex <> FilterAll) then
     ListEmptyLabel.Caption := 'No package in this view matches the search. Choose "All" above to search every package.'
   else if Trim(SearchEdit.Text) <> '' then ListEmptyLabel.Caption := 'No package matches the search.'
@@ -1375,6 +1492,17 @@ begin
   else
     CountLabel.Caption := IntToStr(FShown.Count) + ' of ' + IntToStr(N);
   ShowDetail;
+  // GTK3 shows every child of a panel that is shown, and a hidden tab
+  // control is not kept out of that.  It is hidden once more.
+  if WasHidden and BodyPanel.Visible and not DetailPages.Visible then
+  begin
+    DetailPages.Visible := True;
+    DetailPages.Visible := False;
+  end;
+  // The first-run buttons are gone: the search box takes the keys.
+  if WasHidden and BodyPanel.Visible and Showing and ((ActiveControl = nil) or (ActiveControl = AddSiteButton) or (ActiveControl = AnotherSiteButton) or
+    (ActiveControl = Pages))
+  then SearchEdit.SetFocus;
   UpdateControls;
   if FTiming then
     AddLog('Timing: ' + IntToStr(FShown.Count) + ' of ' + IntToStr(FCatalog.Entries.Count) + ' entries chosen in ' + IntToStr(Chosen - Started) +
@@ -1555,7 +1683,7 @@ end;
 
 procedure TPcwMainForm.SitesClick(Sender: TObject);
 var
-  CheckSetup: boolean;
+  CheckSetup, Known: boolean;
 begin
   if Busy then Exit;
   if not EditSites(Self, CheckSetup) then
@@ -1567,10 +1695,86 @@ begin
     end;
     Exit;
   end;
+  FUpdating := True;
+  try
+    UnreviewedCheck.Checked := AnySiteWantsAll(Known) or (not Known and ListUnreviewedByDefault);
+  finally
+    FUpdating := False;
+  end;
   LoadCatalog;
-  if FSiteCount > 0 then RefreshClick(nil)
-  else
-    Ask('No catalog site yet. A site lists the packages you can install.', mtInformation, [mrYes, 'Add a catalog site...'], 'nosite');
+  if FSiteCount > 0 then RefreshClick(nil);
+end;
+
+{ True when a site sends the packages it has not reviewed.  Known is
+  False when there is no site to ask. }
+function TPcwMainForm.AnySiteWantsAll(out Known: boolean): boolean;
+var
+  Sites: TStringList;
+  S: string;
+begin
+  Result := False;
+  Sites := LoadSites;
+  try
+    Known := Sites.Count > 0;
+    for S in Sites do
+      if SiteWantsAll(S) then Result := True;
+  finally
+    Sites.Free;
+  end;
+end;
+
+{ The list's box and the sites' box are one choice: the sites are told,
+  and read again when that changes what they send. }
+procedure TPcwMainForm.UnreviewedChange(Sender: TObject);
+var
+  Sites: TStringList;
+  S: string;
+  Altered: boolean;
+begin
+  if FUpdating then Exit;
+  Altered := False;
+  Sites := LoadSites;
+  try
+    try
+      LockState;
+      try
+        for S in Sites do
+          if SiteWantsAll(S) <> UnreviewedCheck.Checked then
+          begin
+            SetSiteWantsAll(S, UnreviewedCheck.Checked);
+            Altered := True;
+          end;
+      finally
+        UnlockState;
+      end;
+    except
+      on E: Exception do AddLog('Error: ' + E.Message);
+    end;
+  finally
+    Sites.Free;
+  end;
+  ApplyFilter;
+  if Altered and not Busy then RefreshClick(nil);
+end;
+
+{ The first step on a new computer: the catalog site this program knows. }
+procedure TPcwMainForm.AddDefaultSiteClick(Sender: TObject);
+begin
+  if FSiteCount > 0 then Exit;
+  try
+    AddSite(DefaultSite, ListUnreviewedByDefault);
+  except
+    on E: Exception do
+    begin
+      ReportError(E.Message);
+      Exit;
+    end;
+  end;
+  AddLog('Added the catalog site ' + DefaultSite + '.');
+  LoadCatalog;
+  // Read it after the step that runs now, if one does.
+  AddLog('Read the catalog.');
+  Start(NewJob(jkRefresh));
 end;
 
 procedure TPcwMainForm.RefreshClick(Sender: TObject);
@@ -1617,6 +1821,82 @@ begin
   ApplyFilter;
 end;
 
+{ The category box: "All categories", then each category with its count,
+  by name, "Other" last.  The chosen one stays even when none is left. }
+procedure TPcwMainForm.FillCategories(Counts: TStringList);
+var
+  Names: TStringList;
+  I, Other: integer;
+begin
+  Names := TStringList.Create;
+  try
+    Names.Sorted := True;
+    Names.CaseSensitive := False;
+    Names.Duplicates := dupIgnore;
+    for I := 0 to Counts.Count - 1 do Names.Add(Counts[I]);
+    if FCategory <> '' then Names.Add(FCategory);
+    Names.Sorted := False;
+    Other := Names.IndexOf('Other');
+    if Other >= 0 then Names.Move(Other, Names.Count - 1);
+    CategoryCombo.Items.BeginUpdate;
+    try
+      CategoryCombo.Items.Clear;
+      FCategoryItems.Clear;
+      CategoryCombo.Items.Add('All categories');
+      FCategoryItems.Add('');
+      CategoryCombo.ItemIndex := 0;
+      for I := 0 to Names.Count - 1 do
+      begin
+        Other := Counts.IndexOf(Names[I]);
+        if Other >= 0 then Other := PtrInt(Counts.Objects[Other])
+        else
+          Other := 0;
+        CategoryCombo.Items.Add(Names[I] + ' (' + IntToStr(Other) + ')');
+        FCategoryItems.Add(Names[I]);
+        if SameText(Names[I], FCategory) then CategoryCombo.ItemIndex := I + 1;
+      end;
+    finally
+      CategoryCombo.Items.EndUpdate;
+    end;
+  finally
+    Names.Free;
+  end;
+end;
+
+procedure TPcwMainForm.CategoryChange(Sender: TObject);
+begin
+  if FUpdating or (CategoryCombo.ItemIndex < 0) or (CategoryCombo.ItemIndex >= FCategoryItems.Count) then Exit;
+  FCategory := FCategoryItems[CategoryCombo.ItemIndex];
+  ApplyFilter;
+end;
+
+function TPcwMainForm.CategoryAt(X, Y: integer): string;
+var
+  I: integer;
+begin
+  Result := '';
+  for I := 0 to High(FCategoryRects) do
+    if PtInRect(FCategoryRects[I], Point(X, Y)) then Exit(FCategoryLinks[I]);
+end;
+
+procedure TPcwMainForm.DetailPaintMouseMove(Sender: TObject; Shift: TShiftState; X, Y: integer);
+begin
+  if CategoryAt(X, Y) <> '' then DetailPaint.Cursor := crHandPoint
+  else
+    DetailPaint.Cursor := crDefault;
+end;
+
+{ A category on the About page narrows the list to it. }
+procedure TPcwMainForm.DetailPaintMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: integer);
+var
+  Category: string;
+begin
+  Category := CategoryAt(X, Y);
+  if (Button <> mbLeft) or (Category = '') then Exit;
+  FCategory := Category;
+  ApplyFilter;
+end;
+
 procedure TPcwMainForm.FilterChange(Sender: TObject);
 begin
   if FUpdating then Exit;
@@ -1628,6 +1908,33 @@ end;
 procedure TPcwMainForm.HelpClick(Sender: TObject);
 begin
   Tell(TControl(Sender).Hint, mtInformation, 'help');
+end;
+
+{$IFDEF LCLCocoa}
+{ macOS: the application menu.  A first menu item captioned with the
+  Apple logo (U+F8FF) is the one the LCL makes the application menu, and
+  it adds Hide and Quit (Cmd+Q) to it.  No menu bar is shown elsewhere. }
+procedure TPcwMainForm.MakeApplicationMenu;
+var
+  Bar: TMainMenu;
+  Apple, Item: TMenuItem;
+begin
+  Bar := TMainMenu.Create(Self);
+  Apple := TMenuItem.Create(Self);
+  Apple.Caption := #$EF#$A3#$BF;
+  Bar.Items.Add(Apple);
+  Item := TMenuItem.Create(Self);
+  Item.Caption := 'About ' + ProductName;
+  Item.OnClick := @AboutClick;
+  Apple.Add(Item);
+  Menu := Bar;
+end;
+
+{$ENDIF}
+
+procedure TPcwMainForm.AboutClick(Sender: TObject);
+begin
+  ShowAbout(Self, VersionLabel.Caption);
 end;
 
 function TPcwMainForm.TextHeightOf(FontHeight: integer; Style: TFontStyles): integer;
@@ -1724,10 +2031,13 @@ begin
   Right := ARect.Right - Pad;
   Y := ARect.Top + Scale96ToFont(9);
   C.Font.Assign(Font);
-  // The rating at the right of the first line.
-  if E.Rating <> '' then
+  // The rating at the right of the first line, or the stars on the code
+  // host while the list is sorted by them.
+  Words := '';
+  if (SortCombo.ItemIndex = 2) and (E.Stars > 0) then Words := Plural(E.Stars, 'star', 'stars')
+  else if E.Rating <> '' then Words := Star + ' ' + E.Rating;
+  if Words <> '' then
   begin
-    Words := Star + ' ' + E.Rating;
     if Selected then C.Font.Color := Fore
     else
       C.Font.Color := Mix(clWindowText, AmberBase, 0.8);
@@ -1744,6 +2054,12 @@ begin
   C.Font.Style := [];
   C.Font.Color := Muted;
   Words := VersionText(E);
+  // Two entries of one name: the row says whose it is, from its key.
+  if FSharedNames.IndexOfName(E.Identity) >= 0 then
+  begin
+    if Words <> '' then Words := Words + Dot;
+    Words := Words + 'by ' + FSharedNames.Values[E.Identity];
+  end;
   // With several sites the row says which one the entry is from.
   if FSiteCount > 1 then
   begin
@@ -1770,7 +2086,7 @@ begin
       tsWorks: Pill('works with yours', GreenBase);
       tsFails: Pill('fails with yours', RedBase);
       else
-        Pill('not tested with yours', clGrayText);
+        Pill('not tested with yours', GrayBase);
     end;
   end;
   CountSetups(E, Built, Failed);
@@ -1783,15 +2099,15 @@ begin
   if not E.Offered then Inc(W, C.TextWidth('not reviewed') + Scale96ToFont(22));
   if X + W > Right + Scale96ToFont(6) then
   begin
-    if Built > 0 then Pill(IntToStr(Built) + ' built', GreenBase);
-    if Failed > 0 then Pill(IntToStr(Failed) + ' failed', RedBase);
+    if Built > 0 then Pill('builds on ' + IntToStr(Built), GreenBase);
+    if Failed > 0 then Pill('fails on ' + IntToStr(Failed), RedBase);
   end
   else
   begin
     if Built > 0 then Pill(Words, GreenBase);
     if Failed > 0 then Pill('fails on ' + IntToStr(Failed), RedBase);
   end;
-  if not E.Offered then Pill('not reviewed', clGrayText);
+  if not E.Offered then Pill('not reviewed', GrayBase);
   C.Brush.Style := bsSolid;
 end;
 
@@ -1910,6 +2226,8 @@ var
   Planned, CompilerOnly: boolean;
   Items: TJSONArray;
   O: TJSONObject;
+  Category: string;
+  Tall: integer;
 
   procedure Put(AX, AY: integer; const Body: string; Color: TColor; Bold: boolean = False);
   begin
@@ -1933,8 +2251,10 @@ var
   function Wrapped(AX, AY, Room, Limit: integer; const Body: string; Color: TColor): integer;
   var
     Rest: string;
-    K, Last, Lines: integer;
+    K, Last, Lines, Tight: integer;
   begin
+    // Lines of one text stand closer than the lines of two facts.
+    Tight := C.TextHeight('Ag') + Scale96ToFont(3);
     Result := 0;
     Rest := Trim(Body);
     Lines := 0;
@@ -1963,7 +2283,7 @@ var
       end
       else
         Put(AX, AY + Result, Copy(Rest, 1, Last - 1), Color);
-      Inc(Result, LH);
+      Inc(Result, Tight);
       Delete(Rest, 1, Last);
       Rest := TrimLeft(Rest);
     end;
@@ -1998,15 +2318,20 @@ var
     Inc(Y, Wrapped(ValueX, Y, W - M - ValueX, 2, Body, Fore));
   end;
 
-  { A mark and a line of a card. }
-  procedure Marked(AX, AY: integer; const Mark: string; Color: TColor; const Body, Note: string);
+  { A mark and a line of a card.  A note too long for the rest of the
+    line goes under it, wrapped.  Returns the height used. }
+  function Marked(AX, AY: integer; const Mark: string; Color: TColor; const Body, Note: string): integer;
   var
     Room: integer;
   begin
+    Result := LH;
     Put(AX, AY, Mark, Color);
     Put(AX + Scale96ToFont(22), AY, Body, Fore);
+    if Note = '' then Exit;
     Room := W - M - Pad - (AX + Scale96ToFont(34) + Wide(Body));
-    if (Note <> '') and (Room > Scale96ToFont(40)) then Put(AX + Scale96ToFont(34) + Wide(Body), AY, Fit(C, Note, Room), Muted);
+    if Wide(Note) <= Room then Put(AX + Scale96ToFont(34) + Wide(Body), AY, Note, Muted)
+    else
+      Inc(Result, Wrapped(AX + Scale96ToFont(22), AY + LH, W - M - Pad - AX - Scale96ToFont(22), 2, Note, Muted));
   end;
 
   { One package file.  Returns where its card ends. }
@@ -2055,28 +2380,31 @@ var
     begin
       Needs := R.Name;
       if R.Minimum <> '' then Needs := Needs + ' ' + R.Minimum + ' or newer';
-      if FKnown = nil then Marked(X, Result, '·', Muted, Needs, '')
+      if FKnown = nil then Inc(Result, Marked(X, Result, '·', Muted, Needs, ''))
       else
         case RequirementState(FCatalog, FKnown, R, CompilerOnly, E.Site) of
-          rsPresent: Marked(X, Result, CheckMark, Mix(clWindowText, GreenBase, 0.75), Needs, 'in ' + TargetText(B));
+          rsPresent: Inc(Result, Marked(X, Result, CheckMark, Mix(clWindowText, GreenBase, 0.75), Needs, 'in ' + TargetText(B)));
           rsCatalog:
           begin
             Note := 'will be fetched from the catalog';
-            // Several projects can carry the package: the one an install would take is named.
-            Dep := ChooseProvider(FCatalog, R.Name, R.Minimum, E.Site, B, FWidgetset, nil, Others, Why);
+            // A package of this project comes with it.  Of the projects
+            // that carry a copy, the one an install would take is named.
+            Dep := nil;
+            for K := 0 to E.Packages.Count - 1 do
+              if SameText(TCatalogPackage(E.Packages[K]).Name, R.Name) then Note := 'comes with this project';
+            if Note <> 'comes with this project' then Dep := ChooseProvider(FCatalog, R.Name, R.Minimum, E.Site, B, FWidgetset, nil, Others, Why);
             if Dep <> nil then
             begin
-              Note := Note + ' with ' + Dep.Entry.Name;
-              if Others > 0 then Note := Note + ' (' + IntToStr(Others) + ' other projects carry a copy)';
-              if not Dep.Entry.Offered then Note := Note + ', which the site has not reviewed';
+              Note := 'will be fetched with ' + Dep.Entry.Name;
+              if Others > 0 then Note := Note + ' (' + OthersText(Others) + ')';
+              if not Dep.Entry.Offered then Note := Note + ', not reviewed yet';
               if Dep.Entry.Site <> E.Site then Note := Note + ', from another site';
             end;
-            Marked(X, Result, FetchMark, Mix(clWindowText, clHighlight, 0.75), Needs, Note);
+            Inc(Result, Marked(X, Result, FetchMark, Mix(clWindowText, clHighlight, 0.75), Needs, Note));
           end;
           else
-            Marked(X, Result, CrossMark, Mix(clWindowText, RedBase, 0.75), Needs, 'missing: not in the catalog');
+            Inc(Result, Marked(X, Result, CrossMark, Mix(clWindowText, RedBase, 0.75), Needs, 'missing: not in the catalog'));
         end;
-      Inc(Result, LH);
     end;
     // What the package file itself asks for, once its archive is unpacked.
     if Planned and (Items <> nil) then
@@ -2120,6 +2448,8 @@ begin
   Result := 0;
   E := FSelected;
   B := SelectedBuild;
+  FCategoryLinks := nil;
+  FCategoryRects := nil;
   if E = nil then Exit;
   C.Font.Assign(Font);
   C.Brush.Style := bsClear;
@@ -2138,7 +2468,7 @@ begin
   // The state for the chosen installation, in plain words.
   if B = nil then
   begin
-    X := M + Pill(M, Y, 'no installation chosen', clGrayText) + Gap;
+    X := M + Pill(M, Y, 'no installation chosen', GrayBase) + Gap;
     Inc(Y, Wrapped(X, Y, W - M - X, 2, 'Choose where to install to see whether it builds with yours.', Fore));
   end
   else
@@ -2156,7 +2486,7 @@ begin
         X := M + Pill(M, Y, 'works with yours', GreenBase) + Gap;
         Words := 'Builds with ' + Yours + Dot + Plural(Info.Built, 'report', 'reports');
         if Info.Failed > 0 then Words := Words + Dot + IntToStr(Info.Failed) + ' failed';
-        if Info.Loose then Words := Words + Dot + 'counted by major and minor version';
+        if Info.Loose then Words := Words + Dot + 'counted by major.minor';
       end;
       tsFails:
       begin
@@ -2165,7 +2495,7 @@ begin
       end;
       else
       begin
-        X := M + Pill(M, Y, 'not tested with yours', clGrayText) + Gap;
+        X := M + Pill(M, Y, 'not tested with yours', GrayBase) + Gap;
         Words := 'Not tested with ' + Yours + ' yet';
       end;
     end;
@@ -2173,10 +2503,29 @@ begin
   end;
   if not E.Offered then
   begin
-    X := M + Pill(M, Y, 'not reviewed', clGrayText) + Gap;
+    X := M + Pill(M, Y, 'not reviewed', GrayBase) + Gap;
     Words := 'The site lists this package and has not looked at it yet.';
     if E.Requests > 0 then Words := Words + ' ' + Plural(E.Requests, 'member asked', 'members asked') + ' for this to be offered.';
     Inc(Y, Wrapped(X, Y, W - M - X, 2, Words, Fore));
+  end;
+  // Mirrors and forks share names: a small line says there are others.
+  J := 0;
+  if FSharedNames.IndexOfName(E.Identity) >= 0 then
+    for I := 0 to FCatalog.Entries.Count - 1 do
+      if (TCatalogEntry(FCatalog.Entries[I]) <> E) and SameText(TCatalogEntry(FCatalog.Entries[I]).Name, E.Name) then Inc(J);
+  if J > 0 then
+  begin
+    C.Font.Height := -Scale96ToFont(11);
+    if J = 1 then Words := '1 other project has the same name.'
+    else
+      Words := IntToStr(J) + ' other projects have the same name.';
+    if Draw then
+    begin
+      C.Font.Color := Muted;
+      C.TextOut(M, Y, Words);
+    end;
+    Inc(Y, C.TextHeight('Ag') + Scale96ToFont(6));
+    C.Font.Height := Font.Height;
   end;
   // A release the site took back, in the site's own words.
   if FCatalog.IsWithdrawn(E.Site, E.Key, E.Commit, Words, Yours) then
@@ -2248,8 +2597,9 @@ begin
     begin
       O := FPlan.Arrays['replaces_link'].Objects[I];
       Put(M, Y, WarnMark, Mix(clWindowText, AmberBase, 0.8));
-      Inc(Y, Wrapped(M + Scale96ToFont(22), Y, W - 2 * M - Scale96ToFont(22), 3, TargetText(B) + ' already has ' + Printable(O.Get('package', '')) +
-        ' ' + Printable(O.Get('version', '')) + ' from ' + Printable(O.Get('path', '')) + '. You are asked before the catalog''s copy takes its place.', Fore));
+      Inc(Y, Wrapped(M + Scale96ToFont(22), Y, W - 2 * M - Scale96ToFont(22), 3, TargetText(B) + ' already links ' + Printable(O.Get('package', '')) +
+        ' ' + Printable(O.Get('version', '')) + ' from a folder of your own: ' + Printable(O.Get('path', '')) +
+        '. An install asks first whether the catalog''s copy takes its place.', Fore));
     end;
   // A required package that several projects carry: which one an install takes.
   if Planned and (FPlan.Get('provider_choices', TJSONArray(nil)) <> nil) then
@@ -2257,8 +2607,8 @@ begin
     begin
       O := FPlan.Arrays['provider_choices'].Objects[I];
       Put(M, Y, FetchMark, Mix(clWindowText, clHighlight, 0.75));
-      Inc(Y, Wrapped(M + Scale96ToFont(22), Y, W - 2 * M - Scale96ToFont(22), 2, Printable(O.Get('package', '')) + ' is taken from ' +
-        Printable(O.Get('name', '')) + ': ' + IntToStr(O.Get('others', 0)) + ' other projects carry a copy, and ' + O.Get('reason', '') + '.', Fore));
+      Inc(Y, Wrapped(M + Scale96ToFont(22), Y, W - 2 * M - Scale96ToFont(22), 2, Printable(O.Get('package', '')) + ' comes from ' +
+        Printable(O.Get('name', '')) + ', because ' + O.Get('reason', '') + '. ' + OthersText(O.Get('others', 0)) + '.', Fore));
     end;
   Inc(Y, Scale96ToFont(6));
   if Draw then
@@ -2268,7 +2618,7 @@ begin
   end;
   Inc(Y, Scale96ToFont(10));
   // The facts of the release.
-  ValueX := M + Max(Wide('Download'), Wide('Release')) + Scale96ToFont(18);
+  ValueX := M + Max(Max(Wide('Download'), Wide('Release')), Wide('Categories')) + Scale96ToFont(18);
   Words := E.Tag;
   if Words = '' then Words := 'no tag';
   if E.Released <> '' then Words := Words + Dot + Copy(E.Released, 1, 10);
@@ -2284,6 +2634,32 @@ begin
     Fact('Release', Words);
   if E.ZipURL <> '' then Fact('Download', SizeText(E.Size) + Dot + 'checksum verified on download');
   Fact('License', WithoutAddresses(E.License));
+  // The categories as links: a click narrows the list to one.
+  if Length(E.CategoryNames) > 0 then
+  begin
+    if Length(E.CategoryNames) = 1 then Put(M, Y, 'Category', Muted)
+    else
+      Put(M, Y, 'Categories', Muted);
+    X := ValueX;
+    for Category in E.CategoryNames do
+    begin
+      C.Font.Height := -Scale96ToFont(11);
+      Tall := C.TextWidth(Category) + Scale96ToFont(16);
+      C.Font.Height := Font.Height;
+      if (X > ValueX) and (X + Tall > W - M) then
+      begin
+        X := ValueX;
+        Inc(Y, LH);
+      end;
+      Pill(X, Y, Category, clHighlight);
+      SetLength(FCategoryLinks, Length(FCategoryLinks) + 1);
+      FCategoryLinks[High(FCategoryLinks)] := Category;
+      SetLength(FCategoryRects, Length(FCategoryRects) + 1);
+      FCategoryRects[High(FCategoryRects)] := Rect(X, Y - Scale96ToFont(3), X + Tall, Y + LH - Scale96ToFont(3));
+      Inc(X, Tall + Scale96ToFont(6));
+    end;
+    Inc(Y, LH);
+  end;
   if FSiteCount > 1 then Fact('Site', SiteHost(E.Site));
   // The rating with the two links at its right, or under it when the page is narrow.
   FLinkRow := Y;
@@ -2481,9 +2857,12 @@ begin
     TestedGrid.Visible := False;
     TestedEmpty.Visible := True;
     TestedEmptyImage.Visible := True;
+    // The line about the rows stands over rows only.
+    TestedNote.Visible := False;
     TestedLegend.Caption := '';
     Exit;
   end;
+  TestedNote.Visible := True;
   Info := TestedWith(E, B, FWidgetset);
   Marked := 0;
   SetLength(FMatches, E.Results.Count + 1);
@@ -2539,6 +2918,7 @@ var
   N: integer;
   R: TPcwReadme;
   Job: TPcwJob;
+  Words: string;
 begin
   E := FSelected;
   if (E = nil) or (DetailPages.ActivePage <> ReadmeTab) then Exit;
@@ -2570,7 +2950,14 @@ begin
   end;
   ReadmeNote.Visible := False;
   ReadmePage.Visible := True;
-  ReadmeSource.Caption := R.Address;
+  // The file's name stands here, its whole address in the hint.
+  Words := R.Address;
+  if Pos('?', Words) > 0 then Words := Copy(Words, 1, Pos('?', Words) - 1);
+  while (Words <> '') and (Words[Length(Words)] = '/') do Delete(Words, Length(Words), 1);
+  Words := Copy(Words, LastDelimiter('/', Words) + 1, MaxInt);
+  if Words <> '' then ReadmeSource.Caption := 'The site''s copy of ' + Words + ' from the project''s repository'
+  else
+    ReadmeSource.Caption := 'The site''s copy of the project''s README';
   ReadmeSource.Hint := 'Where the site read this README: ' + R.Address;
   ReadmePage.LoadMarkdown(SiteRooted(R.Markdown, E.Site), R.Address);
 end;
@@ -2741,8 +3128,8 @@ begin
   OutdatedLabel.Visible := Body <> '';
   InstalledEmpty.Visible := InstalledList.Count = 0;
   InstalledList.Visible := InstalledList.Count > 0;
-  if B = nil then InstalledEmptyLabel.Caption := 'Choose an installation above to see what it holds.'
-  else if FInstalled = nil then InstalledEmptyLabel.Caption := 'Reading what ' + TargetText(B) + ' holds.'
+  if B = nil then InstalledEmptyLabel.Caption := 'Choose an installation above to see what is installed there.'
+  else if FInstalled = nil then InstalledEmptyLabel.Caption := 'Reading what is installed in ' + TargetText(B) + '.'
   else
     InstalledEmptyLabel.Caption := 'Nothing installed from here in ' + TargetText(B) + ' yet. Pick a package on the Catalog tab, or install from a portfolio below.';
   if (FInstalled = nil) or (FInstalled.Count = 0) then InstalledTab.Caption := 'Installed'
@@ -2815,13 +3202,13 @@ begin
   if Row.Get('withdrawn', False) then RowPill(C, X, Y, H, Right, 'withdrawn', RedBase, Selected);
   if Row.Get('removed', False) then RowPill(C, X, Y, H, Right, 'no longer on the site', RedBase, Selected);
   if Row.Get('held', False) then RowPill(C, X, Y, H, Right, 'held', AmberBase, Selected);
-  if Row.Get('unlisted', False) then RowPill(C, X, Y, H, Right, 'unlisted', clGrayText, Selected);
+  if Row.Get('unlisted', False) then RowPill(C, X, Y, H, Right, 'unlisted', GrayBase, Selected);
   Newer := OutdatedRow(Row);
   if Newer <> nil then
     if Newer.Get('latest_tag', '') <> '' then RowPill(C, X, Y, H, Right, Newer.Get('latest_tag', '') + ' available', GreenBase, Selected)
     else
       RowPill(C, X, Y, H, Right, 'newer release available', GreenBase, Selected);
-  if Row.Get('rollback_tag', '') <> '' then RowPill(C, X, Y, H, Right, 'can roll back to ' + Row.Get('rollback_tag', ''), clGrayText, Selected);
+  if Row.Get('rollback_tag', '') <> '' then RowPill(C, X, Y, H, Right, 'can roll back to ' + Row.Get('rollback_tag', ''), GrayBase, Selected);
   C.Brush.Style := bsSolid;
 end;
 
@@ -2842,6 +3229,55 @@ end;
 
 { What the site withdrew or no longer offers among the installed packages,
   said once for each change of the list. }
+{ One line for each reason an entry was left out, with the first names. }
+procedure TPcwMainForm.LogSkipped;
+const
+  Named = 12;
+var
+  Reasons: TStringList;
+  Names: TStringList;
+  I, N: integer;
+  Line, Entry, Why: string;
+begin
+  if FCatalog.Skipped.Count = 0 then Exit;
+  // The names once; a later refresh with the same list says only how many.
+  if FCatalog.Skipped.Text = FSkippedTold then
+  begin
+    AddLog('Left out ' + Plural(FCatalog.Skipped.Count, 'entry', 'entries') + ' that cannot be installed from here, as before.');
+    Exit;
+  end;
+  FSkippedTold := FCatalog.Skipped.Text;
+  AddLog('Left out ' + Plural(FCatalog.Skipped.Count, 'entry', 'entries') + ' that cannot be installed from here:');
+  Reasons := TStringList.Create;
+  Reasons.OwnsObjects := True;
+  try
+    for I := 0 to FCatalog.Skipped.Count - 1 do
+    begin
+      Line := Copy(FCatalog.Skipped[I], Pos(#9, FCatalog.Skipped[I]) + 1, MaxInt);
+      N := Pos(': ', Line);
+      Entry := Copy(Line, 1, N - 1);
+      Why := Copy(Line, N + 2, MaxInt);
+      N := Reasons.IndexOf(Why);
+      if N < 0 then N := Reasons.AddObject(Why, TStringList.Create);
+      TStringList(Reasons.Objects[N]).Add(Entry);
+    end;
+    for I := 0 to Reasons.Count - 1 do
+    begin
+      Names := TStringList(Reasons.Objects[I]);
+      Line := '';
+      for N := 0 to Min(Names.Count, Named) - 1 do
+      begin
+        if Line <> '' then Line := Line + ', ';
+        Line := Line + Names[N];
+      end;
+      if Names.Count > Named then Line := Line + ' and ' + IntToStr(Names.Count - Named) + ' more';
+      AddLog('  ' + Reasons[I] + ' (' + IntToStr(Names.Count) + '): ' + Line + '.');
+    end;
+  finally
+    Reasons.Free;
+  end;
+end;
+
 procedure TPcwMainForm.ShowAudit;
 var
   I, Withdrawn, Gone: integer;
@@ -2985,7 +3421,11 @@ begin
       PortfolioSave.FileName := ExtractFileName(Last);
     end
     else
+    begin
+      // The first time: the home folder, not the folder the program was started from.
+      PortfolioSave.InitialDir := GetUserDir;
       PortfolioSave.FileName := PortfolioFileName;
+    end;
     Result := PortfolioSave.Execute;
     Filename := PortfolioSave.FileName;
   end
@@ -2996,7 +3436,9 @@ begin
     begin
       PortfolioOpen.InitialDir := ExtractFileDir(Last);
       PortfolioOpen.FileName := ExtractFileName(Last);
-    end;
+    end
+    else
+      PortfolioOpen.InitialDir := GetUserDir;
     Result := PortfolioOpen.Execute;
     Filename := PortfolioOpen.FileName;
   end;
@@ -3028,7 +3470,7 @@ end;
 procedure TPcwMainForm.SavePortfolioClick(Sender: TObject);
 begin
   if Busy or (SelectedBuild = nil) then Exit;
-  AddLog('Read what ' + TargetText(SelectedBuild) + ' holds, for a portfolio.');
+  AddLog('Read what is installed in ' + TargetText(SelectedBuild) + ', for a portfolio.');
   Start(NewJob(jkPortfolioSave));
 end;
 
@@ -3058,7 +3500,7 @@ begin
     for I := 0 to Job.Notes.Count - 1 do Rows.Add(TJSONObject.Create(['name', Job.Notes[I], 'tag', '', 'commit', '', 'left', True]));
     Note := '';
     if Job.Notes.Count > 0 then
-      Note := 'A package from a file, folder or address has no catalog that could hand out the same version again, so a portfolio cannot hold it.';
+      Note := 'A package from a file, folder or address has no catalog that could hand out the same version again, so a portfolio cannot list it.';
     if not ShowPortfolioSave(Self, Job.Target, Note, Rows) then Exit;
     if not AskPortfolioFile(True, 'Save the portfolio of ' + Job.Target, Filename) then Exit;
     try
@@ -3340,7 +3782,9 @@ begin
     for I := 0 to E.Packages.Count - 1 do
       if TCatalogPackage(E.Packages[I]).Kind in [0, 1] then Design := True;
   SitesButton.Enabled := Idle;
-  AddSiteButton.Enabled := Idle;
+  // The first step works while the computer is still looked through.
+  AddSiteButton.Enabled := True;
+  AnotherSiteButton.Enabled := Idle;
   RefreshButton.Enabled := Idle;
   if B = nil then Words := 'Choose where to install...'
   else if Lazarus then Words := 'Install into ' + TargetText(B)
@@ -3455,7 +3899,7 @@ begin
     if not E.Offered then Body := Body + 'The site has not reviewed ' + E.Name + ' yet.' + LineEnding + LineEnding;
     Body := Body + 'Lazarus folder: ' + B.Directory + LineEnding + 'Config folder: ' + B.Config + LineEnding + LineEnding +
       'The rebuild can take several minutes. Close that IDE first.';
-    if QuestionDlg(ProductName, Body, mtWarning, [mrYes, 'Rebuild the IDE', mrCancel, 'Cancel', 'IsDefault'], 0) <> mrYes then Exit;
+    if QuestionDlg('Rebuild the Lazarus IDE?', Body, mtWarning, [mrYes, 'Rebuild the IDE', mrCancel, 'Cancel', 'IsDefault'], 0) <> mrYes then Exit;
     RunInstall(E.Identity, E.Name, False, True);
     Exit;
   end;

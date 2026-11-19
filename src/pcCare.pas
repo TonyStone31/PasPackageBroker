@@ -26,7 +26,7 @@ function SizeText(Bytes: int64): string;
 
 implementation
 
-uses DateUtils, pcReport, jsonparser {$ifdef unix}, BaseUnix{$endif};
+uses DateUtils, StrUtils, pcReport, jsonparser {$ifdef unix}, BaseUnix{$endif};
 
 function SizeText(Bytes: int64): string;
 begin
@@ -218,10 +218,11 @@ begin
     if Before > 0 then
     begin
       Items.Add(TJSONObject.Create(['kind', 'kept answers of programs that are gone', 'path', CacheRoot + PathDelim + 'answers.json', 'bytes', 0, 'count', Before]));
-      Engine.Log('Remove ' + IntToStr(Before) + ' kept answer(s) of programs that are gone.');
+      Engine.Log('Remove ' + IntToStr(Before) + ' kept answers about programs that are gone.');
     end;
     Result.Add('bytes', Total);
-    if DryRun then Engine.Log('Would free ' + SizeText(Total) + '.')
+    if Items.Count = 0 then Engine.Log('Nothing to remove.')
+    else if DryRun then Engine.Log('Would free ' + SizeText(Total) + '.')
     else
       Engine.Log('Freed ' + SizeText(Total) + '.');
   except
@@ -323,7 +324,10 @@ begin
           except
             on Exception do Old := '';
           end;
-          Text := 'The saved index is ' + IntToStr(Days) + ' day(s) old.';
+          if Days = 0 then Text := 'The saved index is from today.'
+          else if Days = 1 then Text := 'The saved index is 1 day old.'
+          else
+            Text := 'The saved index is ' + IntToStr(Days) + ' days old.';
           if Days > IndexOldDays then Add('sites', S, 'warning', Text, 'Run: ' + CommandName + ' refresh')
           else
             Add('sites', S, 'ok', Text, '');
@@ -424,7 +428,8 @@ begin
     if Age > 60 then Add('locks', 'settings lock', 'problem', 'A settings lock is ' + IntToStr(Age) + ' seconds old.', 'Run: ' + CommandName + ' clean');
     // Reports and what the sites pulled.
     I := UnsentResults;
-    if I > 0 then Add('reports', 'build reports', 'warning', IntToStr(I) + ' result(s) are kept and not sent.', 'Send them with: ' + CommandName + ' report')
+    if I > 0 then Add('reports', 'build reports', 'warning', IfThen(I = 1, '1 result is kept and not sent.', IntToStr(I) + ' results are kept and not sent.'),
+        'Send them with: ' + CommandName + ' report')
     else
       Add('reports', 'build reports', 'ok', 'No result waits to be sent.', '');
     Items := Engine.Audit;

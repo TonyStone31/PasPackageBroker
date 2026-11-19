@@ -33,7 +33,7 @@ type
 
 const
   // What a portfolio is, in the words every place of the window uses.
-  PortfolioMeaning = 'A portfolio is the list of packages you hold, with their exact versions.';
+  PortfolioMeaning = 'A portfolio is a list of installed packages with their exact versions.';
   PortfolioUse = 'Save it to set up another Lazarus, another machine or a teammate the same way.';
 
 { Shows how the packages of a portfolio file stand with one installation.
@@ -105,9 +105,9 @@ begin
     Form.ArrowButton.Visible := False;
     Kept := 0;
     for I := 0 to Rows.Count - 1 do if not Rows.Objects[I].Get('left', False) then Inc(Kept);
-    if Kept = 1 then Form.SummaryLabel.Caption := Target + ' holds 1 package from a catalog.'
+    if Kept = 1 then Form.SummaryLabel.Caption := Target + ' has 1 package from a catalog.'
     else
-      Form.SummaryLabel.Caption := Target + ' holds ' + IntToStr(Kept) + ' packages from catalogs.';
+      Form.SummaryLabel.Caption := Target + ' has ' + IntToStr(Kept) + ' packages from catalogs.';
     Form.NoteLabel.Caption := Note;
     Form.SaveButton.Enabled := Kept > 0;
     Form.FData := Rows;
@@ -230,7 +230,7 @@ begin
   H := C.TextHeight('Ag') + Scale96ToFont(4);
   if FSaving then
   begin
-    if Row.Get('left', False) then DrawPill(C, Self, X, Y, H, Right, 'not saved: it comes from no catalog', clGrayText, Selected)
+    if Row.Get('left', False) then DrawPill(C, Self, X, Y, H, Right, 'not saved: it comes from no catalog', GrayBase, Selected)
     else
       DrawPill(C, Self, X, Y, H, Right, 'saved with this exact version', GreenBase, Selected);
     Exit;
@@ -242,16 +242,16 @@ begin
   else if Tested = 'fails' then DrawPill(C, Self, X, Y, H, Right, 'fails with yours', RedBase, Selected)
   else if Newest = 'works' then
   begin
-    DrawPill(C, Self, X, Y, H, Right, 'this version not tested', clGrayText, Selected);
+    DrawPill(C, Self, X, Y, H, Right, 'this version not tested', GrayBase, Selected);
     DrawPill(C, Self, X, Y, H, Right, 'newest works with yours', GreenBase, Selected);
   end
   else if Newest = 'fails' then
   begin
-    DrawPill(C, Self, X, Y, H, Right, 'this version not tested', clGrayText, Selected);
+    DrawPill(C, Self, X, Y, H, Right, 'this version not tested', GrayBase, Selected);
     DrawPill(C, Self, X, Y, H, Right, 'newest fails with yours', RedBase, Selected);
   end
   else
-    DrawPill(C, Self, X, Y, H, Right, 'not tested with yours', clGrayText, Selected);
+    DrawPill(C, Self, X, Y, H, Right, 'not tested with yours', GrayBase, Selected);
   // What installing would do with it.
   Stands := Row.Get('state', '');
   Words := '';

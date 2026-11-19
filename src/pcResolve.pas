@@ -35,6 +35,14 @@ function CoreName(const Name: string): string;
   entries carry it, Reason says what decided. }
 function ChooseProvider(Catalog: TCatalog; const Name, Minimum, Site: string; Build: TBuild; const Widgetset: string; Overrides: TStrings;
   out Others: integer; out Reason: string): TCatalogPackage;
+{ Of several entries that answer to the name Wanted, the one meant when
+  the choice is clear: it is reviewed and the others are not, or it is
+  ahead by not failing here, by being named for Wanted, or by working
+  with Build, or it has at least five times the stars of the next one.
+  nil when it is not clear.  Reason says what decided. }
+function ChooseNamesake(Candidates: TFPList; const Wanted: string; Build: TBuild; const Widgetset: string; out Reason: string): TCatalogEntry;
+{ "1 other project carries a copy", "3 other projects carry a copy". }
+function OthersText(Others: integer): string;
 { What to fetch and link for Wanted, in dependency order.  Only names one
   package of the entry; without it every package is tried and those whose
   needs cannot be met are left out and named in Skipped.  CompilerOnly:
@@ -91,6 +99,13 @@ begin
   for Mine in [CoreName(E.Name), CoreName(Last)] do
     if Mine = Core then Result := 2
     else if (Result < 1) and (Length(Mine) >= 3) and (Length(Core) >= 3) and ((Pos(Mine, Core) > 0) or (Pos(Core, Mine) > 0)) then Result := 1;
+end;
+
+function OthersText(Others: integer): string;
+begin
+  if Others = 1 then Result := '1 other project carries a copy'
+  else
+    Result := IntToStr(Others) + ' other projects carry a copy';
 end;
 
 function ChooseProvider(Catalog: TCatalog; const Name, Minimum, Site: string; Build: TBuild; const Widgetset: string; Overrides: TStrings;
@@ -219,6 +234,111 @@ begin
   finally
     List.Free;
   end;
+end;
+
+function ChooseNamesake(Candidates: TFPList; const Wanted: string; Build: TBuild; const Widgetset: string; out Reason: string): TCatalogEntry;
+type
+  TRank = record
+    E: TCatalogEntry;
+    // Smaller is better in the first four.
+    Place, Fails, Named, Tested: integer;
+    Liked: array[0..3] of int64;
+  end;
+var
+  Ranks: array of TRank;
+  I, Best, Second, Step: integer;
+  AnyWorks: boolean;
+  State: TTestedState;
+
+{ Which step told A and B apart: 0 review, 1 failing, 2 name, 3 tested, 4 liked, 5 none. }
+  function Compare(const A, B: TRank; out Ahead: boolean): integer;
+  var
+    K: integer;
+  begin
+    Ahead := A.E.Identity < B.E.Identity;
+    if A.Place <> B.Place then
+    begin
+      Ahead := A.Place < B.Place;
+      Exit(0);
+    end;
+    if A.Fails <> B.Fails then
+    begin
+      Ahead := A.Fails < B.Fails;
+      Exit(1);
+    end;
+    if A.Named <> B.Named then
+    begin
+      Ahead := A.Named < B.Named;
+      Exit(2);
+    end;
+    if A.Tested <> B.Tested then
+    begin
+      Ahead := A.Tested < B.Tested;
+      Exit(3);
+    end;
+    for K := 0 to 3 do
+      if A.Liked[K] <> B.Liked[K] then
+      begin
+        Ahead := A.Liked[K] > B.Liked[K];
+        Exit(4);
+      end;
+    Result := 5;
+  end;
+
+  function Better(const A, B: TRank): boolean;
+  begin
+    Compare(A, B, Result);
+  end;
+
+begin
+  Result := nil;
+  Reason := '';
+  if (Candidates = nil) or (Candidates.Count < 2) then Exit;
+  SetLength(Ranks, Candidates.Count);
+  AnyWorks := False;
+  for I := 0 to Candidates.Count - 1 do
+  begin
+    Ranks[I].E := TCatalogEntry(Candidates[I]);
+    if Ranks[I].E.Offered then Ranks[I].Place := 0
+    else
+      Ranks[I].Place := 1;
+    Ranks[I].Named := 3 - NamedFor(Ranks[I].E, Wanted);
+    State := tsUntested;
+    if Build <> nil then State := TestedWith(Ranks[I].E, Build, Widgetset).State;
+    case State of
+      tsWorks: Ranks[I].Tested := 0;
+      tsFails: Ranks[I].Tested := 2;
+      else
+        Ranks[I].Tested := 1;
+    end;
+    if State = tsWorks then AnyWorks := True;
+    Ranks[I].Liked[0] := Ranks[I].E.Ratings;
+    Ranks[I].Liked[1] := Ranks[I].E.Interest;
+    Ranks[I].Liked[2] := Ranks[I].E.Installs;
+    Ranks[I].Liked[3] := Ranks[I].E.Stars;
+  end;
+  for I := 0 to High(Ranks) do
+    if AnyWorks and (Ranks[I].Tested = 2) then Ranks[I].Fails := 1
+    else
+      Ranks[I].Fails := 0;
+  Best := 0;
+  for I := 1 to High(Ranks) do if Better(Ranks[I], Ranks[Best]) then Best := I;
+  Second := -1;
+  for I := 0 to High(Ranks) do
+    if (I <> Best) and ((Second < 0) or Better(Ranks[I], Ranks[Second])) then Second := I;
+  Step := Compare(Ranks[Best], Ranks[Second], AnyWorks);
+  case Step of
+    0: Reason := 'it is reviewed and the others are not';
+    1: Reason := 'the others fail with this installation';
+    2: Reason := 'the project is named for it';
+    3: Reason := 'it works with this installation';
+    else
+      // Liked alone decides only by a wide margin of stars.
+      if (Ranks[Best].E.Stars > 0) and (Ranks[Best].E.Stars >= 5 * Ranks[Second].E.Stars) then Reason := 'it has the most stars by far'
+      else
+        Exit;
+  end;
+  Result := Ranks[Best].E;
 end;
 
 constructor TInstallPlan.Create;

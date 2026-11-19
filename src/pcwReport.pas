@@ -9,12 +9,12 @@ unit pcwReport;
 interface
 
 uses
-  Classes, SysUtils, Forms, Controls, Graphics, StdCtrls, ExtCtrls, ComCtrls, Dialogs, Clipbrd, pcwLook;
+  Classes, SysUtils, Forms, Controls, Graphics, StdCtrls, ExtCtrls, ComCtrls, Dialogs, Clipbrd, LCLIntf, LCLType, pcwLook;
 
 type
   TPcwReportForm = class(TForm)
     ActionButton, CloseButton, CopyButton: TButton;
-    IntroLabel, NoteLabel: TLabel;
+    DetailLabel, IntroLabel, NoteLabel: TLabel;
     Picture: TImage;
     Rows: TListView;
     procedure CopyClick(Sender: TObject);
@@ -116,6 +116,17 @@ begin
     Rows.SetBounds(Rows.Left, Rows.Top + Shift, Rows.Width, Rows.Height - Shift);
   end;
   FormResize(Sender);
+  // A table of findings starts with its first row shown whole.
+  if (Rows.Columns.Count > 1) and (Rows.ItemIndex < 0) and (Rows.Items.Count > 0) then Rows.ItemIndex := 0;
+  // Not every widgetset reports a selection made in code.
+  if Rows.Selected <> nil then RowsSelect(Rows, Rows.Selected, True);
+  if Rows.Columns.Count <= 1 then
+  begin
+    // A list of one column has nothing more to show for a row.
+    NoteLabel.Top := DetailLabel.Top;
+    Rows.Height := Rows.Height + DetailLabel.Height + Scale96ToFont(6);
+    DetailLabel.Visible := False;
+  end;
 end;
 
 procedure TPcwReportForm.ActionState;
@@ -123,8 +134,9 @@ begin
   ActionButton.Enabled := not FNeedsRow or (Rows.ItemIndex >= 0);
 end;
 
-{ A last cell too long for its column is shown whole under the list
-  while its row is selected. }
+{ The last cell of the selected row is shown whole under the list,
+  wrapped, when its column may cut it.  The list's own font can be wider
+  than the form's on some systems, so the measure leaves a quarter more. }
 procedure TPcwReportForm.RowsSelect(Sender: TObject; Item: TListItem; Selected: boolean);
 var
   Words: string;
@@ -133,9 +145,9 @@ begin
   Words := '';
   if Selected and (Item <> nil) and (Rows.Columns.Count > 1) and (Item.SubItems.Count >= Rows.Columns.Count - 1) then
     Words := Item.SubItems[Rows.Columns.Count - 2];
-  if (Words <> '') and (Canvas.TextWidth(Words) + Scale96ToFont(12) > Rows.Columns[Rows.Columns.Count - 1].Width) then NoteLabel.Caption := Words
-  else
-    NoteLabel.Caption := FNote;
+  if (Words <> '') and (Canvas.TextWidth(Words) * 5 div 4 + Scale96ToFont(12) > Rows.Columns[Rows.Columns.Count - 1].Width) then DetailLabel.Caption := Words
+  else if (Item <> nil) and Selected or (Rows.Selected = nil) then
+    DetailLabel.Caption := '';
 end;
 
 procedure TPcwReportForm.RowsDblClick(Sender: TObject);
@@ -156,7 +168,8 @@ var
   Words: string;
 begin
   if Rows.Columns.Count = 0 then Exit;
-  Rest := Rows.ClientWidth - Scale96ToFont(8);
+  // Room for a vertical scroll bar, so the last column never asks for a horizontal one.
+  Rest := Rows.ClientWidth - Scale96ToFont(8) - GetSystemMetrics(SM_CXVSCROLL);
   Most := Rest * 2 div 5;
   for I := 0 to Rows.Columns.Count - 2 do
   begin

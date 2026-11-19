@@ -93,4 +93,9 @@ if [[ -e bin/$name && -d lib ]]; then
   done
 fi
 mkdir -p bin
-"$LAZBUILD" "$@" paspackagebroker.lpi
+# RELEASE=1 builds for publishing: optimized, without debug information, stripped.
+mode=()
+if [[ -n "${RELEASE:-}" ]]; then
+  mode=(--build-mode=Release)
+fi
+"$LAZBUILD" ${mode[@]+"${mode[@]}"} "$@" paspackagebroker.lpi

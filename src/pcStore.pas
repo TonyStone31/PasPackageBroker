@@ -244,7 +244,7 @@ var
       repeat
         if (Rec.Name = '.') or (Rec.Name = '..') then Continue;
         // A link could point anywhere, as in an archive: it is left out.
-        if Rec.Attr and faSymLink <> 0 then Continue;
+        if Rec.Attr and LinkAttribute <> 0 then Continue;
         if (Rec.Attr and faDirectory <> 0) and ((Rec.Name = '.git') or (Rec.Name = '.svn') or (Rec.Name = '.hg')) then Continue;
         Name := Rec.Name;
         if Rel <> '' then Name := Rel + '/' + Name;
@@ -302,7 +302,7 @@ var
     if FindFirst(Dir + PathDelim + '*', faAnyFile, Rec) <> 0 then Exit;
     try
       repeat
-        if (Rec.Name = '.') or (Rec.Name = '..') or (Rec.Attr and faSymLink <> 0) then Continue;
+        if (Rec.Name = '.') or (Rec.Name = '..') or (Rec.Attr and LinkAttribute <> 0) then Continue;
         Name := Rec.Name;
         if Rel <> '' then Name := Rel + '/' + Name;
         if Rec.Attr and faDirectory <> 0 then Walk(Name)
@@ -721,7 +721,7 @@ var
     if FindFirst(IncludeTrailingPathDelimiter(Dir) + '*', faAnyFile, Rec) <> 0 then Exit;
     try
       repeat
-        if (Rec.Name = '.') or (Rec.Name = '..') or (Rec.Attr and faSymLink <> 0) then Continue;
+        if (Rec.Name = '.') or (Rec.Name = '..') or (Rec.Attr and LinkAttribute <> 0) then Continue;
         Path := IncludeTrailingPathDelimiter(Dir) + Rec.Name;
         if Rec.Attr and faDirectory <> 0 then Walk(Path, Depth + 1)
         else if LowerCase(ExtractFileExt(Rec.Name)) = '.lpk' then Found.Add(Path);
