@@ -162,6 +162,11 @@ begin
   AddressEdit.Text := '';
   AddressChange(nil);
   ShowSelected;
+  // A site that is not https is added with a word about what that means.
+  if not SiteIsSecure(Address) then
+    if SiteIsPrivate(Address) then ErrorLabel.Caption := 'This site is not https. Use it for testing only.'
+    else
+      ErrorLabel.Caption := 'This site is not https: what it offers can be changed on the way. No token is stored for it.';
 end;
 
 procedure TPcwSitesForm.RemoveClick(Sender: TObject);
@@ -217,21 +222,34 @@ begin
         ErrorLabel.Caption := 'The token holds a space or control character';
         Exit;
       end;
+  for I := 0 to High(FSites) do
+    if (FSites[I].Token <> '') and not TokenAllowed(FSites[I].Address) then
+    begin
+      SiteList.ItemIndex := I;
+      ShowSelected;
+      ErrorLabel.Caption := 'A token is stored only for an https site. Clear this token.';
+      Exit;
+    end;
   Sites := TStringList.Create;
   try
     try
-      for I := 0 to High(FSites) do Sites.Add(FSites[I].Address);
-      SaveSites(Sites);
-      for I := 0 to FRemoved.Count - 1 do
-        if Sites.IndexOf(FRemoved[I]) < 0 then
+      LockState;
+      try
+        for I := 0 to High(FSites) do Sites.Add(FSites[I].Address);
+        SaveSites(Sites);
+        for I := 0 to FRemoved.Count - 1 do
+          if Sites.IndexOf(FRemoved[I]) < 0 then
+          begin
+            SetSiteWantsAll(FRemoved[I], False);
+            if SiteToken(FRemoved[I]) <> '' then SetSiteToken(FRemoved[I], '');
+          end;
+        for I := 0 to High(FSites) do
         begin
-          SetSiteWantsAll(FRemoved[I], False);
-          if SiteToken(FRemoved[I]) <> '' then SetSiteToken(FRemoved[I], '');
+          if SiteWantsAll(FSites[I].Address) <> FSites[I].All then SetSiteWantsAll(FSites[I].Address, FSites[I].All);
+          if SiteToken(FSites[I].Address) <> FSites[I].Token then SetSiteToken(FSites[I].Address, FSites[I].Token);
         end;
-      for I := 0 to High(FSites) do
-      begin
-        if SiteWantsAll(FSites[I].Address) <> FSites[I].All then SetSiteWantsAll(FSites[I].Address, FSites[I].All);
-        if SiteToken(FSites[I].Address) <> FSites[I].Token then SetSiteToken(FSites[I].Address, FSites[I].Token);
+      finally
+        UnlockState;
       end;
     except
       on E: Exception do

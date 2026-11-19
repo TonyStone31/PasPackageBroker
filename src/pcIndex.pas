@@ -22,6 +22,8 @@ type
   TCatalogEntry = class
   public
     Site, Key, Name, Title, Summary, URL, Forge, License, Categories, Page: string;
+    // The folder the entry's releases are kept in, made from Name.
+    Folder: string;
     Tag, Commit, Released, ZipURL, SHA256: string;
     ID, Size: int64;
     Moved: boolean;
@@ -58,6 +60,8 @@ type
 
   THTTPFetcher = class(TFetcher)
   public
+    // Raises when a request that started on https is sent on to http.
+    procedure CheckRedirect(Sender: TObject; const ASrc: string; var ADest: string);
     function Fetch(const URL, ETag: string; Dest: TStream; Limit: int64; out NewETag: string): integer; override;
     function Post(const URL, Token, Body: string; out Answer: string): integer; override;
   end;
@@ -65,7 +69,7 @@ type
   TCatalog = class
   public
     Entries: TObjectList;
-    // Names of entries left out because they cannot be used as a folder name.
+    // Entries left out because they cannot be used, each with the reason.
     Skipped: TStringList;
     constructor Create;
     destructor Destroy; override;
@@ -74,7 +78,10 @@ type
     procedure Refresh(const Site: string; Fetcher: TFetcher; AllEntries: boolean = False);
     function Search(const Words: string): TFPList;
     function FindEntry(const Name: string): TCatalogEntry;
-    function FindPackage(const Name, Minimum: string): TCatalogPackage;
+    { The package that meets a requirement, or nil.  With a site, that
+      site's reviewed entries are looked at first, then its other entries,
+      then the other sites.  Two entries at the same step raise. }
+    function FindPackage(const Name, Minimum: string; const Site: string = ''): TCatalogPackage;
   end;
 
   // README texts read from catalog sites, kept while the program runs.
@@ -94,6 +101,21 @@ const
 function NormalizeSite(const URL: string): string;
 function LoadSites: TStringList;
 procedure SaveSites(Sites: TStrings);
+{ Adds a site to the saved list or takes it out, with its settings. }
+procedure AddSite(const Site: string; AllEntries: boolean);
+procedure RemoveSite(const Site: string);
+{ Whether the site's address starts with https. }
+function SiteIsSecure(const Site: string): boolean;
+{ Whether the site is this computer or on a private network: localhost,
+  127.x, 10.x, 172.16 to 172.31, 192.168.x. }
+function SiteIsPrivate(const Site: string): boolean;
+{ What to tell the user about a site that is not https, or ''. }
+function SiteWarning(const Site: string): string;
+{ Whether a token may be kept for the site and sent to it: https, or a
+  private address used for testing. }
+function TokenAllowed(const Site: string): boolean;
+{ A folder name for an entry: letters, digits, dot, dash and underscore. }
+function FolderName(const Name: string; ID: int64): string;
 function SiteToken(const Site: string): string;
 procedure SetSiteToken(const Site, Token: string);
 function SiteWantsAll(const Site: string): boolean;
@@ -152,6 +174,7 @@ begin
   Bounded := TLimitedStream.Create(Dest, Limit);
   try
     Client.AllowRedirect := True;
+    Client.OnRedirect := @CheckRedirect;
     Client.MaxRedirects := 5;
     Client.ConnectTimeout := 15000;
     Client.IOTimeout := 30000;
@@ -165,6 +188,12 @@ begin
     Bounded.Free;
     Client.Free;
   end;
+end;
+
+procedure THTTPFetcher.CheckRedirect(Sender: TObject; const ASrc: string; var ADest: string);
+begin
+  if AnsiStartsText('https://', ASrc) and AnsiStartsText('http://', ADest) then
+    raise EPkgError.Create('Refused: the https address sends the request on to an http address, ' + Printable(ADest));
 end;
 
 function THTTPFetcher.Post(const URL, Token, Body: string; out Answer: string): integer;
@@ -243,12 +272,19 @@ var
   Map: TJSONObject;
 begin
   try
-    Settings := LoadSettings;
+    LockState;
   except
     Value.Free;
     raise;
   end;
+  Settings := nil;
   try
+    try
+      Settings := LoadSettings;
+    except
+      Value.Free;
+      raise;
+    end;
     Map := Settings.Get(Group, TJSONObject(nil));
     if Map = nil then
     begin
@@ -260,6 +296,77 @@ begin
     SaveSettings(Settings);
   finally
     Settings.Free;
+    UnlockState;
+  end;
+end;
+
+function SiteHost(const Site: string): string;
+var
+  P: integer;
+begin
+  Result := Site;
+  P := Pos('://', Result);
+  if P > 0 then Delete(Result, 1, P + 2);
+  P := Pos('/', Result);
+  if P > 0 then Result := Copy(Result, 1, P - 1);
+  P := RPos('@', Result);
+  if P > 0 then Delete(Result, 1, P);
+  if (Result <> '') and (Result[1] = '[') then Result := Copy(Result, 2, Pos(']', Result) - 2)
+  else if Pos(':', Result) > 0 then Result := Copy(Result, 1, Pos(':', Result) - 1);
+  Result := LowerCase(Result);
+end;
+
+function SiteIsSecure(const Site: string): boolean;
+begin
+  Result := AnsiStartsText('https://', Site);
+end;
+
+function SiteIsPrivate(const Site: string): boolean;
+var
+  Host: string;
+  Parts: TStringArray;
+  A, B, I, N: integer;
+begin
+  Host := SiteHost(Site);
+  if (Host = 'localhost') or (Host = '::1') then Exit(True);
+  Result := False;
+  Parts := Host.Split('.');
+  if Length(Parts) <> 4 then Exit;
+  for I := 0 to 3 do if not TryStrToInt(Parts[I], N) or (N < 0) or (N > 255) or (Length(Parts[I]) > 3) then Exit;
+  A := StrToInt(Parts[0]);
+  B := StrToInt(Parts[1]);
+  Result := (A = 127) or (A = 10) or ((A = 172) and (B >= 16) and (B <= 31)) or ((A = 192) and (B = 168));
+end;
+
+function SiteWarning(const Site: string): string;
+begin
+  if SiteIsSecure(Site) then Exit('');
+  if SiteIsPrivate(Site) then Result := Site + ' is not https. Use it for testing only: what it sends and a token sent to it are not protected.'
+  else
+    Result := Site + ' is not https. Anyone on the network between here and the site can change what it offers. ' + 'No token is stored for it and no report is sent to it.';
+end;
+
+function TokenAllowed(const Site: string): boolean;
+begin
+  Result := SiteIsSecure(Site) or SiteIsPrivate(Site);
+end;
+
+function FolderName(const Name: string; ID: int64): string;
+var
+  C: char;
+begin
+  Result := '';
+  for C in Name do
+    if C in ['a'..'z', 'A'..'Z', '0'..'9', '.', '_'] then Result := Result + C
+    else if (Result <> '') and (Result[Length(Result)] <> '-') then Result := Result + '-';
+  while (Result <> '') and (Result[1] in ['.', '-']) do Delete(Result, 1, 1);
+  while (Result <> '') and (Result[Length(Result)] in ['.', '-']) do Delete(Result, Length(Result), 1);
+  Result := Copy(Result, 1, 100);
+  // A name Windows keeps for a device, or nothing left: the number names it.
+  try
+    SafeComponent(Result);
+  except
+    on EPkgError do Result := 'entry-' + IntToStr(ID);
   end;
 end;
 
@@ -279,6 +386,8 @@ end;
 
 procedure SetSiteToken(const Site, Token: string);
 begin
+  if (Token <> '') and not TokenAllowed(Site) then
+    raise EPkgError.Create('A token is stored only for an https site. ' + Site + ' is not one.');
   if Token = '' then SetSiteSetting('tokens', Site, nil)
   else
     SetSiteSetting('tokens', Site, TJSONString.Create(Token));
@@ -343,6 +452,51 @@ begin
   end;
 end;
 
+procedure AddSite(const Site: string; AllEntries: boolean);
+var
+  Sites: TStringList;
+begin
+  LockState;
+  try
+    Sites := LoadSites;
+    try
+      if Sites.IndexOf(Site) < 0 then
+      begin
+        Sites.Add(Site);
+        SaveSites(Sites);
+      end;
+    finally
+      Sites.Free;
+    end;
+    SetSiteWantsAll(Site, AllEntries);
+  finally
+    UnlockState;
+  end;
+end;
+
+procedure RemoveSite(const Site: string);
+var
+  Sites: TStringList;
+begin
+  LockState;
+  try
+    Sites := LoadSites;
+    try
+      if Sites.IndexOf(Site) >= 0 then
+      begin
+        Sites.Delete(Sites.IndexOf(Site));
+        SaveSites(Sites);
+      end;
+    finally
+      Sites.Free;
+    end;
+    SetSiteWantsAll(Site, False);
+    if SiteToken(Site) <> '' then SetSiteToken(Site, '');
+  finally
+    UnlockState;
+  end;
+end;
+
 constructor TCatalogEntry.Create;
 begin
   inherited Create;
@@ -380,7 +534,7 @@ begin
   begin
     if not (Results[I] is TJSONObject) then Continue;
     O := TJSONObject(Results[I]);
-    Where := EnvironmentText(O.Find('environment'));
+    Where := Printable(EnvironmentText(O.Find('environment')));
     for Outcome in ['built', 'failed'] do
     begin
       N := O.Get(Outcome, 0);
@@ -485,9 +639,31 @@ var
   I: integer;
   Temp: TObjectList;
   Left: TStringList;
+  Keys, Folders: TFPStringHashTable;
   Name: string;
 
-{ One entry of the index.  Raises when it cannot be used. }
+// Text that is only shown: control characters become visible codes.
+  function Shown(O: TJSONObject; const Member: string): string;
+  begin
+    Result := Printable(O.Get(Member, ''));
+  end;
+
+  // A name that is typed, compared or sent: one with control characters is refused.
+  function Plain(O: TJSONObject; const Member, What: string): string;
+  begin
+    Result := O.Get(Member, '');
+    if HasControls(Result) then raise EPkgError.Create('Control character in ' + What);
+  end;
+
+  function IsHex(const S: string; Least, Most: integer): boolean;
+  var
+    C: char;
+  begin
+    Result := (Length(S) >= Least) and (Length(S) <= Most);
+    for C in S do if not (C in ['0'..'9', 'a'..'f', 'A'..'F']) then Result := False;
+  end;
+
+  { One entry of the index.  Raises when it cannot be used. }
   procedure ReadEntry(O: TJSONObject);
   var
     Packages, Requires: TJSONArray;
@@ -497,33 +673,33 @@ var
   begin
     E.Site := NormalizeSite(Site);
     E.ID := O.Get('id', int64(0));
-    E.Key := O.Get('key', '');
-    E.Name := O.Get('name', '');
-    E.Title := O.Get('title', '');
-    E.Summary := O.Get('summary', '');
-    E.URL := O.Get('url', '');
-    E.Forge := O.Get('forge', '');
-    E.License := O.Get('license', '');
-    E.Categories := O.Get('categories', '');
-    E.Page := O.Get('page', '');
+    E.Key := Plain(O, 'key', 'the key');
+    E.Name := Plain(O, 'name', 'the name');
+    E.Title := Shown(O, 'title');
+    E.Summary := Shown(O, 'summary');
+    E.URL := Shown(O, 'url');
+    E.Forge := Shown(O, 'forge');
+    E.License := Shown(O, 'license');
+    E.Categories := Shown(O, 'categories');
+    E.Page := Shown(O, 'page');
     E.Offered := O.Get('offered', True);
     E.Stars := O.Get('stars', int64(0));
     E.Ratings := O.Get('ratings', int64(0));
     E.Interest := O.Get('interest', int64(0));
-    E.Rating := O.Get('rating', '');
+    E.Rating := Shown(O, 'rating');
     if (E.Key = '') or (E.Name = '') then raise EPkgError.Create('Entry needs key and name');
-    SafeComponent(E.Name);
-    for J := 0 to Temp.Count - 2 do
-      if TCatalogEntry(Temp[J]).Identity = E.Identity then raise EPkgError.Create('Duplicate catalog entry: ' + E.Identity);
+    if Keys.Find(E.Key) <> nil then raise EPkgError.Create('Duplicate catalog entry: ' + E.Identity);
     L := O.Get('latest', TJSONObject(nil));
     if L = nil then Exit;
-    E.Tag := L.Get('tag', '');
+    E.Tag := Plain(L, 'tag', 'the tag');
     E.Commit := L.Get('commit', '');
-    E.Released := L.Get('released', '');
-    E.ZipURL := L.Get('zip', '');
+    E.Released := Shown(L, 'released');
+    E.ZipURL := Plain(L, 'zip', 'the archive address');
     E.Size := L.Get('size', int64(0));
     E.SHA256 := L.Get('sha256', '');
     E.Moved := L.Get('moved', False);
+    if not IsHex(E.Commit, 12, 64) then raise EPkgError.Create('The commit is missing or not hexadecimal');
+    if not IsHex(E.SHA256, 64, 64) then raise EPkgError.Create('The SHA-256 is missing or malformed');
     if L.Get('results', TJSONArray(nil)) <> nil then E.Results := TJSONArray(L.Arrays['results'].Clone);
     Packages := L.Get('packages', TJSONArray(nil));
     if Packages = nil then Exit;
@@ -536,13 +712,14 @@ var
       P.Entry := E;
       P.Filename := PO.Get('file', '');
       P.Path := PO.Get('path', '');
-      P.Name := PO.Get('name', '');
+      P.Name := Plain(PO, 'name', 'a package name');
       P.Version := PO.Get('version', '');
       P.Kind := PO.Get('kind', 2);
-      P.Description := PO.Get('description', '');
-      P.Author := PO.Get('author', '');
-      P.License := PO.Get('license', '');
+      P.Description := Shown(PO, 'description');
+      P.Author := Shown(PO, 'author');
+      P.License := Shown(PO, 'license');
       if (P.Name = '') or (P.Filename = '') then raise EPkgError.Create('Package needs name and file');
+      if (Pos('/', P.Name) > 0) or (Pos('\', P.Name) > 0) then raise EPkgError.Create('Path separator in a package name');
       SafeRelative(P.Path, True);
       SafeComponent(P.Filename);
       if ExtractFileExt(LowerCase(P.Filename)) <> '.lpk' then raise EPkgError.Create('Package file must end in .lpk');
@@ -556,8 +733,10 @@ var
         begin
           if not (Requires[K] is TJSONObject) then raise EPkgError.Create('Invalid dependency');
           RO := TJSONObject(Requires[K]);
-          P.Requires[K].Name := RO.Get('name', '');
+          P.Requires[K].Name := Plain(RO, 'name', 'a dependency name');
           if P.Requires[K].Name = '' then raise EPkgError.Create('Dependency needs a name');
+          if (Pos('/', P.Requires[K].Name) > 0) or (Pos('\', P.Requires[K].Name) > 0) then
+            raise EPkgError.Create('Path separator in a dependency name');
           P.Requires[K].Minimum := RO.Get('min', '');
           CompareVersions(P.Requires[K].Minimum, '');
         end;
@@ -570,6 +749,9 @@ begin
   Root := GetJSON(Text);
   Temp := TObjectList.Create(True);
   Left := TStringList.Create;
+  // Hash tables: a key or folder is looked up without reading every entry.
+  Keys := TFPStringHashTable.Create;
+  Folders := TFPStringHashTable.Create;
   try
     if not (Root is TJSONObject) then raise EPkgError.Create('Index must be a JSON object');
     O := TJSONObject(Root);
@@ -585,23 +767,35 @@ begin
       // An entry that cannot be used is left out. It does not cost the whole index.
       try
         ReadEntry(TJSONObject(Items[I]));
+        Keys.Add(E.Key, '');
+        // Two entries of a site never share a folder, also on a disk that ignores case.
+        E.Folder := FolderName(E.Name, E.ID);
+        if Folders.Find(LowerCase(E.Folder)) <> nil then E.Folder := Copy(E.Folder, 1, 80) + '-' + IntToStr(E.ID);
+        while Folders.Find(LowerCase(E.Folder)) <> nil do E.Folder := E.Folder + '-';
+        Folders.Add(LowerCase(E.Folder), '');
       except
         on X: EPkgError do
         begin
           Name := TJSONObject(Items[I]).Get('name', '');
           if Name = '' then Name := TJSONObject(Items[I]).Get('key', '?');
-          Left.Add(NormalizeSite(Site) + #9 + Name + ': ' + X.Message);
-          Temp.Remove(E);
+          Left.Add(NormalizeSite(Site) + #9 + Printable(Name) + ': ' + Printable(X.Message));
+          Temp.Delete(Temp.Count - 1);
         end;
       end;
     end;
     for I := Entries.Count - 1 downto 0 do
       if TCatalogEntry(Entries[I]).Site = NormalizeSite(Site) then Entries.Delete(I);
-    while Temp.Count > 0 do Entries.Add(Temp.Extract(Temp[0]));
+    // The entries change owner in one pass.
+    Temp.OwnsObjects := False;
+    for I := 0 to Temp.Count - 1 do Entries.Add(Temp[I]);
+    Temp.Clear;
+    Temp.OwnsObjects := True;
     for I := Skipped.Count - 1 downto 0 do
       if Pos(NormalizeSite(Site) + #9, Skipped[I]) = 1 then Skipped.Delete(I);
     Skipped.AddStrings(Left);
   finally
+    Folders.Free;
+    Keys.Free;
     Left.Free;
     Temp.Free;
     Root.Free;
@@ -712,23 +906,37 @@ begin
   if Result = nil then raise EPkgError.Create('Package not found: ' + Name);
 end;
 
-function TCatalog.FindPackage(const Name, Minimum: string): TCatalogPackage;
+function TCatalog.FindPackage(const Name, Minimum: string; const Site: string): TCatalogPackage;
 var
-  I, J: integer;
+  I, J, Step, First: integer;
   P: TCatalogPackage;
+  E: TCatalogEntry;
 begin
   Result := nil;
-  for I := 0 to Entries.Count - 1 do
-    for J := 0 to TCatalogEntry(Entries[I]).Packages.Count - 1 do
+  // Without a site every entry is looked at in one step.
+  First := 2;
+  if Site <> '' then First := 0;
+  for Step := First to 2 do
+  begin
+    for I := 0 to Entries.Count - 1 do
     begin
-      P := TCatalogPackage(TCatalogEntry(Entries[I]).Packages[J]);
-      if SameText(P.Name, Name) and (CompareVersions(P.Version, Minimum) >= 0) then
+      E := TCatalogEntry(Entries[I]);
+      if (Step = 0) and not ((E.Site = Site) and E.Offered) then Continue;
+      if (Step = 1) and not ((E.Site = Site) and not E.Offered) then Continue;
+      if (Step = 2) and (Site <> '') and (E.Site = Site) then Continue;
+      for J := 0 to E.Packages.Count - 1 do
       begin
-        if (Result <> nil) and (Result.Entry.Identity <> P.Entry.Identity) then
-          raise EPkgError.Create('Ambiguous dependency across entries: ' + Name);
-        Result := P;
+        P := TCatalogPackage(E.Packages[J]);
+        if SameText(P.Name, Name) and (CompareVersions(P.Version, Minimum) >= 0) then
+        begin
+          if (Result <> nil) and (Result.Entry.Identity <> P.Entry.Identity) then
+            raise EPkgError.Create('Ambiguous dependency across entries: ' + Name);
+          Result := P;
+        end;
       end;
     end;
+    if Result <> nil then Exit;
+  end;
 end;
 
 end.

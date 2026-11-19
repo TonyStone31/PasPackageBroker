@@ -13,6 +13,10 @@ type
     AllowCommands: boolean;
     // Widgetset passed to lazbuild; '' for the build's own default.
     Widgetset: string;
+    // Lets entries in that the site has not reviewed or that another site provides.
+    AllowUnreviewed: boolean;
+    // The caller already asked about the wanted entry itself.
+    WantedAsked: boolean;
   end;
 
   ELazbuild = class(EPkgError)
@@ -20,8 +24,12 @@ type
     Output: string;
   end;
 
-  // Asked before lazbuild may run the build commands in Commands.
+  { Asked before lazbuild may run what the package files name.  Each
+    object of Commands has kind, package, file, what, text and consent. }
   TConfirmCommands = function(Commands: TJSONArray): boolean of object;
+  { Asked before anything is fetched when a planned entry is not reviewed
+    or comes from another site.  Each object has name, site, key, reason. }
+  TConfirmSources = function(Items: TJSONArray): boolean of object;
 
   TCompanion = class
   private
@@ -30,11 +38,12 @@ type
     function PackageFile(P: TCatalogPackage): string;
     procedure Keep(P: TCatalogPackage; const Outcome, Output: string; Build: TBuild; const Options: TInstallOptions);
     procedure Step(Build: TBuild; P: TCatalogPackage; const Action, Filename, Good, Bad: string; const Options: TInstallOptions);
-    function CollectCommands(Plan: TInstallPlan; Known: TObjectList; out Checked: boolean): TJSONArray;
+    function CollectCommands(Plan: TInstallPlan; Known: TObjectList; Strict: boolean; out Checked: boolean): TJSONArray;
     procedure ReviewCommands(Commands: TJSONArray; Checked: boolean; Build: TBuild; const Options: TInstallOptions);
+    procedure ReviewSources(Plan: TInstallPlan; Wanted: TCatalogEntry; const Options: TInstallOptions);
     procedure BeginMutation(DryRun: boolean);
     procedure EndMutation(DryRun: boolean);
-    procedure DoInstall(E: TCatalogEntry; Build: TBuild; const Options: TInstallOptions);
+    procedure DoInstall(E: TCatalogEntry; Build: TBuild; const Options: TInstallOptions; Names: TStrings = nil);
     procedure DoUpdate(const Name: string; const Options: TInstallOptions);
     procedure DoRemove(const Name: string; Build: TBuild; FPCOnly, DryRun: boolean);
     procedure LazCommand(Build: TBuild; const Action, Filename: string; DryRun: boolean; const Widgetset: string);
@@ -46,6 +55,7 @@ type
     Readmes: TReadmes;
     OnLog: TLogEvent;
     OnConfirmCommands: TConfirmCommands;
+    OnConfirmSources: TConfirmSources;
     // Results kept by this object since it was created.
     NewResults: integer;
     constructor Create(const PackagesRoot: string; Fetcher: TFetcher);
@@ -109,7 +119,8 @@ end;
 
 procedure TCompanion.Log(const S: string);
 begin
-  if Assigned(OnLog) then OnLog(S);
+  // Every line may hold text from a site, an archive or a program that ran.
+  if Assigned(OnLog) then OnLog(Printable(S, True));
 end;
 
 function TCompanion.Readme(E: TCatalogEntry): TReadme;
@@ -276,19 +287,22 @@ begin
   if Good <> '' then Keep(P, Good, '', Build, Options);
 end;
 
-{ The build commands in the planned package files and in the linked
-  packages they require, which lazbuild compiles along with them.
-  Checked is False when a planned file is not on disk yet. }
-function TCompanion.CollectCommands(Plan: TInstallPlan; Known: TObjectList; out Checked: boolean): TJSONArray;
+{ What the package files ask of a build: every package file in the
+  unpacked folders of the plan, and the linked packages the planned ones
+  require, which lazbuild compiles along with them.  Checked is False
+  when a planned file is not on disk yet.  Strict refuses a file that
+  moves tools or outputs out of its folder. }
+function TCompanion.CollectCommands(Plan: TInstallPlan; Known: TObjectList; Strict: boolean; out Checked: boolean): TJSONArray;
 var
-  Seen: TStringList;
+  Seen, Files, Found: TStringList;
   Complete: boolean;
   I: integer;
+  Folder, S: string;
 
-  procedure Visit(const Name, Filename: string);
+  procedure Visit(const Name, Filename, Inside: string);
   var
     Needs: TStringList;
-    S, Next: string;
+    N, Next: string;
     J: integer;
     K: TKnownPackage;
   begin
@@ -299,22 +313,24 @@ var
       Complete := False;
       Exit;
     end;
-    AddLPKCommands(Filename, Name, Result);
+    Files.Add(Filename);
+    AddLPKReview(Filename, Name, Inside, Result);
     Needs := TStringList.Create;
     try
       LPKRequires(Filename, Needs);
-      for S in Needs do
+      for N in Needs do
       begin
         Next := '';
         for J := 0 to Plan.Packages.Count - 1 do
-          if SameText(TCatalogPackage(Plan.Packages[J]).Name, S) then Next := PackageFile(TCatalogPackage(Plan.Packages[J]));
-        if Next = '' then
-          for J := 0 to Known.Count - 1 do
-          begin
-            K := TKnownPackage(Known[J]);
-            if SameText(K.Name, S) and K.Linked and not K.Shipped then Next := K.Filename;
-          end;
-        if Next <> '' then Visit(S, Next);
+          if SameText(TCatalogPackage(Plan.Packages[J]).Name, N) then Next := PackageFile(TCatalogPackage(Plan.Packages[J]));
+        if Next <> '' then Continue;
+        for J := 0 to Known.Count - 1 do
+        begin
+          K := TKnownPackage(Known[J]);
+          if SameText(K.Name, N) and K.Linked and not K.Shipped then Next := K.Filename;
+        end;
+        // A package the user linked earlier is shown, never refused.
+        if Next <> '' then Visit(N, Next, '');
       end;
     finally
       Needs.Free;
@@ -324,25 +340,50 @@ var
 begin
   Result := TJSONArray.Create;
   Seen := TStringList.Create;
+  Files := TStringList.Create;
+  Found := TStringList.Create;
   Complete := True;
   try
     try
-      for I := 0 to Plan.Packages.Count - 1 do Visit(TCatalogPackage(Plan.Packages[I]).Name, PackageFile(TCatalogPackage(Plan.Packages[I])));
+      for I := 0 to Plan.Packages.Count - 1 do
+      begin
+        Folder := '';
+        if Strict then Folder := Store.EntryFolder(TCatalogPackage(Plan.Packages[I]).Entry);
+        Visit(TCatalogPackage(Plan.Packages[I]).Name, PackageFile(TCatalogPackage(Plan.Packages[I])), Folder);
+      end;
+      // Lazarus can open any package file of the archive through a requirement.
+      for I := 0 to Plan.Entries.Count - 1 do
+      begin
+        Folder := Store.EntryFolder(TCatalogEntry(Plan.Entries[I]));
+        if not DirectoryExists(Folder) then Continue;
+        Found.Clear;
+        FindPackageFiles(Folder, Found);
+        for S in Found do
+          if Files.IndexOf(S) < 0 then
+          begin
+            Files.Add(S);
+            if Strict then AddLPKReview(S, LPKName(S), Folder, Result)
+            else
+              AddLPKReview(S, LPKName(S), '', Result);
+          end;
+      end;
     except
       Result.Free;
       raise;
     end;
   finally
+    Found.Free;
+    Files.Free;
     Seen.Free;
   end;
   Checked := Complete;
 end;
 
-{ Shows the build commands and stops before lazbuild can run them unless
-  they were allowed. }
+{ Shows what the package files ask for and stops before lazbuild can run
+  any of it unless it was allowed. }
 procedure TCompanion.ReviewCommands(Commands: TJSONArray; Checked: boolean; Build: TBuild; const Options: TInstallOptions);
 var
-  I: integer;
+  I, Needed: integer;
   O: TJSONObject;
 begin
   if FPlan <> nil then
@@ -351,17 +392,27 @@ begin
     FPlan.Add('build_commands_checked', Checked);
   end;
   if not Checked then Log('Build commands inside package files are checked after the download.');
+  Needed := 0;
+  for I := 0 to Commands.Count - 1 do if Commands.Objects[I].Get('consent', False) then Inc(Needed);
   if Commands.Count = 0 then Exit;
   if Build = nil then
   begin
-    Log('The package files name ' + IntToStr(Commands.Count) + ' build command(s). A compiler-only install never runs them.');
+    if Needed > 0 then Log('The package files name ' + IntToStr(Needed) + ' build command(s). A compiler-only install never runs them.');
     Exit;
   end;
   for I := 0 to Commands.Count - 1 do
   begin
     O := Commands.Objects[I];
-    Log('Build command in ' + O.Get('package', '') + ', run ' + O.Get('when', '') + ' compiling (' + O.Get('file', '') + '): ' + O.Get('command', ''));
+    if O.Get('kind', '') = 'command' then
+      Log('Build command in ' + O.Get('package', '') + ', run ' + O.Get('when', '') + ' compiling (' + O.Get('file', '') + '): ' + O.Get('text', ''))
+    else if O.Get('kind', '') = 'compiler' then
+      Log('Compiler program named by ' + O.Get('package', '') + ', run in place of the compiler (' + O.Get('file', '') + '): ' + O.Get('text', ''))
+    else if O.Get('kind', '') = 'conditionals' then
+      Log('Build macros in ' + O.Get('package', '') + ', which can add compiler options (' + O.Get('file', '') + '): ' + O.Get('text', ''))
+    else
+      Log('Compiler options in ' + O.Get('package', '') + ' (' + O.Get('file', '') + '): ' + O.Get('text', ''));
   end;
+  if Needed = 0 then Exit;
   if not (Options.Compile or Options.InstallIDE) then
   begin
     Log('Nothing is compiled now. Lazarus runs these commands when it compiles the package.');
@@ -372,7 +423,47 @@ begin
     raise EPkgError.Create('The build commands were not allowed, so nothing was linked or compiled. Allow them with --allow-commands.');
 end;
 
-procedure TCompanion.DoInstall(E: TCatalogEntry; Build: TBuild; const Options: TInstallOptions);
+{ Names the planned entries the site has not reviewed and those from
+  another site than the wanted entry, and stops before anything is
+  fetched unless they were allowed. }
+procedure TCompanion.ReviewSources(Plan: TInstallPlan; Wanted: TCatalogEntry; const Options: TInstallOptions);
+var
+  Items: TJSONArray;
+  I: integer;
+  E: TCatalogEntry;
+  Reason: string;
+begin
+  Items := TJSONArray.Create;
+  try
+    for I := 0 to Plan.Entries.Count - 1 do
+    begin
+      E := TCatalogEntry(Plan.Entries[I]);
+      Reason := '';
+      if not E.Offered then Reason := 'not reviewed by its site';
+      if E.Site <> Wanted.Site then
+      begin
+        if Reason <> '' then Reason := Reason + ', ';
+        Reason := Reason + 'from another site';
+      end;
+      if Reason = '' then Continue;
+      Items.Add(TJSONObject.Create(['name', E.Name, 'site', E.Site, 'key', E.Key, 'reason', Reason, 'dependency', E <> Wanted, 'asked',
+        (E = Wanted) and Options.WantedAsked]));
+      if E = Wanted then Log(E.Name + ' is ' + Reason + ' [' + E.Identity + ']')
+      else
+        Log('The dependency ' + E.Name + ' is ' + Reason + ' [' + E.Identity + ']');
+    end;
+    if FPlan <> nil then FPlan.Add('needs_confirmation', Items.Clone);
+    // The caller may have asked about the wanted entry itself already.
+    for I := Items.Count - 1 downto 0 do if Items.Objects[I].Get('asked', False) then Items.Delete(I);
+    if (Items.Count = 0) or Options.DryRun or Options.AllowUnreviewed then Exit;
+    if not Assigned(OnConfirmSources) or not OnConfirmSources(Items) then
+      raise EPkgError.Create('Entries that are not reviewed or come from another site were not allowed, so nothing was fetched. ' + 'Allow them with --allow-unreviewed.');
+  finally
+    Items.Free;
+  end;
+end;
+
+procedure TCompanion.DoInstall(E: TCatalogEntry; Build: TBuild; const Options: TInstallOptions; Names: TStrings);
 var
   Known: TObjectList;
   Lines, Notes, Skipped: TStringList;
@@ -388,6 +479,8 @@ var
 begin
   if (Build = nil) and (Options.Compile or Options.InstallIDE) then raise EUsage.Create('--compile and --install-ide require a Lazarus build');
   if (Build <> nil) and (Build.Directory = '') then raise EUsage.Create('Choose a Lazarus build or use --fpc');
+  // The build was chosen as the target: its own programs may be asked now.
+  if (Build <> nil) and not Options.DryRun then AskBuild(Build);
   if Build <> nil then Known := Build.Inventory(Store.Root)
   else
   begin
@@ -404,11 +497,12 @@ begin
   try
     Skipped := TStringList.Create;
     try
-      Plan := Resolve(Catalog, E, Known, Options.Package, Skipped, Build = nil);
+      Plan := Resolve(Catalog, E, Known, Options.Package, Skipped, Build = nil, Names);
       for I := 0 to Skipped.Count - 1 do Log('Left out: ' + Skipped[I]);
     finally
       Skipped.Free;
     end;
+    ReviewSources(Plan, E, Options);
     for I := 0 to Plan.Entries.Count - 1 do
     begin
       Entry := TCatalogEntry(Plan.Entries[I]);
@@ -449,7 +543,7 @@ begin
       end;
     end;
     // No lazbuild step runs before the build commands are shown and allowed.
-    Commands := CollectCommands(Plan, Known, Checked);
+    Commands := CollectCommands(Plan, Known, Build <> nil, Checked);
     ReviewCommands(Commands, Checked, Build, Options);
     for I := 0 to Plan.Packages.Count - 1 do
     begin
@@ -823,7 +917,7 @@ begin
                 Known := Inventory(Store.Root);
                 try
                   for J := 0 to Known.Count - 1 do
-                    if (TKnownPackage(Known[J]).Linked and AnsiStartsStr(Folder + '/', TKnownPackage(Known[J]).Filename)) or
+                    if (TKnownPackage(Known[J]).Linked and PathInside(Folder, TKnownPackage(Known[J]).Filename)) or
                       (TKnownPackage(Known[J]).Installed and SameText(TKnownPackage(Known[J]).Name, U.Get('package', ''))) then Linked := True;
                 finally
                   Known.Free;
@@ -864,7 +958,8 @@ var
   B: TBuild;
   S: string;
   Matched: boolean;
-  UpdatedIDs: TStringList;
+  UpdatedIDs, InUse: TStringList;
+  K: integer;
 begin
   Rows := Outdated;
   Matched := False;
@@ -889,9 +984,14 @@ begin
             UpdatedIDs.Add(U.Get('id', ''));
             B := nil;
             if U.Get('id', '') <> 'fpc' then B := ManualBuild(U.Get('directory', ''), U.Get('config', ''));
+            // Only the packages this build uses are linked again, not all the entry holds.
+            InUse := TStringList.Create;
             try
-              Install(E, B, Options);
+              for K := 0 to Users.Count - 1 do
+                if Users.Objects[K].Get('id', '') = U.Get('id', '') then InUse.Add(Users.Objects[K].Get('package', ''));
+              DoInstall(E, B, Options, InUse);
             finally
+              InUse.Free;
               B.Free;
             end;
             RetireUse(S, U.Get('id', ''), '', Options.DryRun);

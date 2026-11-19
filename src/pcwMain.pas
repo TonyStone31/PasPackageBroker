@@ -116,6 +116,8 @@ type
     FMatches: array of boolean;
     FPending, FUnsent, FSiteCount, FToldUpdates: integer;
     FWantedBuild: string;
+    // Set when the user picks an installation from the menu.
+    FAskChosen: boolean;
     FClosing, FUpdating, FHasBusyPicture, FFilterChosen, FPicturesQueued, FNoticeQueued: boolean;
     FManage: TPcwBuildsForm;
     FInstallAsk, FRemoveAsk: TPcwAsk;
@@ -130,6 +132,7 @@ type
     procedure Start(Job: TPcwJob);
     procedure JobDone(Job: TPcwJob);
     function ConfirmCommands(Commands: TJSONArray): boolean;
+    function ConfirmSources(Items: TJSONArray): boolean;
     procedure AddLog(const S: string);
     procedure Ask(const Message: string; Kind: TMsgDlgType; const Buttons: array of const; const Key: string);
     procedure Tell(const Message: string; Kind: TMsgDlgType; const Key: string);
@@ -388,6 +391,7 @@ begin
   FWorker.OnLog := @AddLog;
   FWorker.OnDone := @JobDone;
   FWorker.OnConfirmCommands := @ConfirmCommands;
+  FWorker.OnConfirmSources := @ConfirmSources;
   LoadCatalog;
   ShowInstalled;
   BuildMenu;
@@ -542,7 +546,8 @@ end;
 
 procedure TPcwMainForm.AddLog(const S: string);
 begin
-  Log.Lines.Add(S);
+  // Control characters are shown as codes, as on the command line.
+  Log.Lines.Add(Printable(S, True));
   Log.SelStart := Length(Log.Text);
 end;
 
@@ -711,6 +716,17 @@ begin
     Current := SelectedBuild;
     if (Job.Known <> nil) and (Current <> nil) and (Job.Build <> nil) and (Current.Identity = Job.Build.Identity) then
     begin
+      // The versions the installation gave when it was asked.
+      if Job.Build.Asked and not Current.Asked then
+      begin
+        Current.Asked := True;
+        Current.Version := Job.Build.Version;
+        Current.CompilerVersion := Job.Build.CompilerVersion;
+        Current.CompilerCPU := Job.Build.CompilerCPU;
+        Current.CompilerOS := Job.Build.CompilerOS;
+        BuildMenu;
+        ApplyFilter;
+      end;
       FKnown.Free;
       FKnown := Job.Known;
       Job.Known := nil;
@@ -728,7 +744,8 @@ begin
   UpdateControls;
   if Job.Error <> '' then
   begin
-    if Job.Declined then AddLog('Canceled: the build commands were not allowed. Nothing was linked or compiled.')
+    if Job.Declined and (Job.DeclinedWhat = 'sources') then AddLog('Canceled: the entries listed were not allowed. Nothing was fetched.')
+    else if Job.Declined then AddLog('Canceled: the build commands were not allowed. Nothing was linked or compiled.')
     else
       ReportError(Job.Error);
   end
@@ -801,14 +818,43 @@ var
   I: integer;
   O: TJSONObject;
 begin
-  Body := 'Compiling runs these commands, which the package files name:' + LineEnding;
+  Body := 'Compiling runs what these package files name:' + LineEnding;
+  // What needs permission first, then the options that are only shown.
   for I := 0 to Commands.Count - 1 do
   begin
     O := Commands.Objects[I];
-    Body := Body + LineEnding + O.Get('package', '') + ', ' + O.Get('when', '') + ' compiling:' + LineEnding + '    ' + O.Get('command', '') + LineEnding;
+    if not O.Get('consent', False) then Continue;
+    Body := Body + LineEnding + Printable(O.Get('package', '')) + ', ' + O.Get('what', '') + ':' + LineEnding + '    ' + Printable(O.Get('text', '')) + LineEnding;
   end;
-  Body := Body + LineEnding + 'Run them only if you trust these packages.';
+  for I := 0 to Commands.Count - 1 do
+  begin
+    O := Commands.Objects[I];
+    if O.Get('consent', False) then Continue;
+    Body := Body + LineEnding + Printable(O.Get('package', '')) + ', ' + O.Get('what', '') + ' (shown, not asked about):' + LineEnding +
+      '    ' + Printable(O.Get('text', '')) + LineEnding;
+  end;
+  Body := Body + LineEnding + 'A build command and a compiler program run with your rights. Build macros can add any compiler option. ' +
+    'Allow them only if you trust these packages.';
   Result := QuestionDlg(ProductName, Body, mtWarning, [mrYes, 'Run them and compile', mrCancel, 'Cancel', 'IsDefault'], 0) = mrYes;
+end;
+
+{ Called by the worker, on the main thread, before anything is fetched
+  for entries the site has not reviewed or that come from another site. }
+function TPcwMainForm.ConfirmSources(Items: TJSONArray): boolean;
+var
+  Body: string;
+  I: integer;
+  O: TJSONObject;
+begin
+  Body := 'This install also fetches:' + LineEnding;
+  for I := 0 to Items.Count - 1 do
+  begin
+    O := Items.Objects[I];
+    Body := Body + LineEnding + Printable(O.Get('name', '')) + ': ' + O.Get('reason', '') + LineEnding + '    ' +
+      Printable(O.Get('site', '') + '|' + O.Get('key', '')) + LineEnding;
+  end;
+  Body := Body + LineEnding + 'Fetch them only if you trust where they come from.';
+  Result := QuestionDlg(ProductName, Body, mtWarning, [mrYes, 'Fetch and install', mrCancel, 'Cancel', 'IsDefault'], 0) = mrYes;
 end;
 
 { Reads the cached index of every site into the window's own catalog. }
@@ -996,6 +1042,7 @@ end;
 procedure TPcwMainForm.BuildChosen;
 var
   B: TBuild;
+  Job: TPcwJob;
 begin
   B := SelectedBuild;
   FWidgetset := '';
@@ -1017,7 +1064,10 @@ begin
     except
       on E: Exception do AddLog('Error: ' + E.Message);
     end;
-    Start(NewJob(jkState));
+    Job := NewJob(jkState);
+    Job.Ask := FAskChosen;
+    FAskChosen := False;
+    Start(Job);
   end
   else
     UpdateControls;
@@ -1027,6 +1077,8 @@ procedure TPcwMainForm.TargetItemClick(Sender: TObject);
 begin
   if TMenuItem(Sender).Tag = FCurrent then Exit;
   FCurrent := TMenuItem(Sender).Tag;
+  // The user picked it, so its programs may be asked for their versions.
+  FAskChosen := True;
   BuildChosen;
 end;
 
@@ -1413,7 +1465,7 @@ begin
       if R.Minimum <> '' then Needs := Needs + ' ' + R.Minimum + ' or newer';
       if FKnown = nil then AddLine(2, pmNone, False, 'needs ' + Needs, '')
       else
-        case RequirementState(FCatalog, FKnown, R, CompilerOnly) of
+        case RequirementState(FCatalog, FKnown, R, CompilerOnly, E.Site) of
           rsPresent: AddLine(2, pmGood, False, Needs, 'in ' + TargetText(B));
           rsCatalog: AddLine(2, pmGood, False, Needs, 'in the catalog, installed with it');
           rsAmbiguous: AddLine(2, pmBad, False, Needs, 'offered by more than one site');
@@ -1933,6 +1985,8 @@ begin
   Job.Title := Title;
   Job.Options.Compile := Compile;
   Job.Options.InstallIDE := IDE;
+  // An entry the site has not reviewed was asked about before this point.
+  Job.Options.WantedAsked := True;
   if B.Directory = '' then AddLog('Add ' + Title + ' to the compiler paths of ' + TargetText(B) + '.')
   else
     AddLog('Install ' + Title + ' into ' + TargetText(B) + '.');

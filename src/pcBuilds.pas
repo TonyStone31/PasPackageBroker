@@ -17,6 +17,8 @@ type
     ID, Name, Directory, Config, Lazbuild, Version, Compiler, CompilerVersion: string;
     // Where the entry was found, the compiler's target and the fpc.cfg it reads.
     Source, CompilerCPU, CompilerOS, CompilerConfig: string;
+    // True once lazbuild and the compiler were asked for their versions.
+    Asked: boolean;
     function Identity: string;
     function DefaultWidgetset: string;
     function ToJSON: TJSONObject;
@@ -39,9 +41,20 @@ var
   // How long a found program may take to answer a version query.
   QueryTimeout: integer = 10000;
 
+{ The builds and compilers on this computer.  Nothing found is run:
+  versions come from files, or from an earlier answer that was kept.
+  Only a build added by hand is asked. }
 function DiscoverBuilds: TObjectList;
+{ The build in a folder the user names.  It is asked for its versions. }
 function ManualBuild(const Directory, Config: string): TBuild;
 function CompilerBuild(const Filename: string): TBuild;
+{ Runs the build's lazbuild and compiler for their versions and target,
+  and keeps the answers for later.  For a build the user added or chose:
+  it starts the programs the build's folders hold. }
+procedure AskBuild(B: TBuild);
+{ Version and target of a compiler from where it lies and from the
+  version file of its sources.  '' for what cannot be told. }
+procedure CompilerFromFiles(const Compiler: string; out Version, CPU, OS: string);
 function ConfigOf(const Executable, Arguments, Directory: string): string;
 function DefaultLazarusConfig: string;
 function CompilerConfigFile(const Compiler: string): string;
@@ -199,7 +212,7 @@ begin
       on Exception do Result := '';
     end;
     if Pos(#10, Result) > 0 then Result := Trim(Copy(Result, 1, Pos(#10, Result) - 1));
-    if Length(Result) > 60 then Result := '';
+    if (Length(Result) > 60) or HasControls(Result) then Result := '';
   finally
     Args.Free;
   end;
@@ -364,6 +377,186 @@ begin
   Result := Target <> '';
 end;
 
+function IsVersion(const S: string): boolean;
+var
+  C: char;
+  Dots: integer;
+begin
+  Dots := 0;
+  for C in S do
+    if C = '.' then Inc(Dots)
+    else if not (C in ['0'..'9']) then Exit(False);
+  Result := (Dots >= 1) and (Dots <= 3) and (S[1] <> '.') and (S[Length(S)] <> '.');
+end;
+
+procedure CompilerFromFiles(const Compiler: string; out Version, CPU, OS: string);
+var
+  Dir, Name, Up, Text, Part, Found: string;
+  I, P, Count: integer;
+  Rec: TSearchRec;
+begin
+  Version := '';
+  CPU := '';
+  OS := '';
+  Dir := ExtractFileDir(RealExecutable(ExpandFileName(Compiler)));
+  // bin/x86_64-linux/fpc names its target in the folder.
+  Name := ExtractFileName(Dir);
+  P := RPos('-', Name);
+  if (P > 1) and SameText(ExtractFileName(ExtractFileDir(Dir)), 'bin') then
+  begin
+    CPU := LowerCase(Copy(Name, 1, P - 1));
+    OS := LowerCase(Copy(Name, P + 1, MaxInt));
+  end;
+  // The compiler binary names its processor: ppcx64, ppc386, ppca64.
+  Name := LowerCase(ChangeFileExt(ExtractFileName(RealExecutable(ExpandFileName(Compiler))), ''));
+  if (CPU = '') and (Copy(Name, 1, 3) = 'ppc') then
+  begin
+    Name := Copy(Name, Length(Name) - 2, 3);
+    if Name = 'x64' then CPU := 'x86_64'
+    else if Name = '386' then CPU := 'i386'
+    else if Name = 'a64' then CPU := 'aarch64'
+    else if Name = 'arm' then CPU := 'arm';
+  end;
+  // A folder above it named as a version: lib/fpc/3.2.2/ppcx64, FPC\3.2.2\bin\...
+  Up := Dir;
+  for I := 1 to 4 do
+  begin
+    if IsVersion(ExtractFileName(Up)) then
+    begin
+      Version := ExtractFileName(Up);
+      Exit;
+    end;
+    Up := ExtractFileDir(Up);
+  end;
+  // bin/fpc or bin/<target>/fpc with one version folder under lib/fpc beside bin.
+  Up := Dir;
+  for I := 1 to 2 do
+  begin
+    Up := ExtractFileDir(Up);
+    Count := 0;
+    Found := '';
+    if FindFirst(Up + PathDelim + 'lib' + PathDelim + 'fpc' + PathDelim + '*', faAnyFile, Rec) = 0 then
+    try
+      repeat
+        if (Rec.Attr and faDirectory <> 0) and IsVersion(Rec.Name) then
+        begin
+          Inc(Count);
+          Found := Rec.Name;
+        end;
+      until FindNext(Rec) <> 0;
+    finally
+      FindClose(Rec);
+    end;
+    if Count = 1 then
+    begin
+      Version := Found;
+      Exit;
+    end;
+    // The compiler's sources beside it say which version they are.
+    for Part in [Up + '/../fpcsrc/compiler/version.pas', Up + '/fpcsrc/compiler/version.pas'] do
+      if (Version = '') and FileExists(Part) then
+      try
+        Text := ReadText(Part);
+        for Name in ['version_nr', 'release_nr', 'patch_nr'] do
+        begin
+          P := Pos(Name, Text);
+          if P > 0 then P := PosEx('''', Text, P);
+          if (P = 0) or (P + 2 > Length(Text)) or not (Text[P + 1] in ['0'..'9']) or (Text[P + 2] <> '''') then
+          begin
+            Version := '';
+            Break;
+          end;
+          if Version <> '' then Version := Version + '.';
+          Version := Version + Text[P + 1];
+        end;
+      except
+        on Exception do Version := '';
+      end;
+    if Version <> '' then Exit;
+  end;
+end;
+
+{ Answers found programs gave earlier, in one file in the cache folder.
+  An answer holds while the program's size and time stay the same. }
+function KeptFile: string;
+begin
+  Result := CacheRoot + PathDelim + 'answers.json';
+end;
+
+function ProgramStamp(const Filename: string): string;
+var
+  Rec: TSearchRec;
+begin
+  Result := '';
+  if FindFirst(RealExecutable(Filename), faAnyFile, Rec) = 0 then
+  begin
+    Result := IntToStr(Rec.Size) + '/' + FormatDateTime('yyyymmddhhnnss', Rec.TimeStamp);
+    FindClose(Rec);
+  end;
+end;
+
+function Kept(const Filename, Member: string): string;
+var
+  Data: TJSONData;
+  O: TJSONObject;
+begin
+  Result := '';
+  if not FileExists(KeptFile) then Exit;
+  try
+    Data := ReadJSON(KeptFile);
+    try
+      if not (Data is TJSONObject) then Exit;
+      O := TJSONObject(Data).Get(RealExecutable(Filename), TJSONObject(nil));
+      if (O <> nil) and (O.Get('stamp', '') = ProgramStamp(Filename)) then Result := O.Get(Member, '');
+      // What a program printed is shown later: keep it to plain text.
+      if HasControls(Result) or (Length(Result) > 60) then Result := '';
+    finally
+      Data.Free;
+    end;
+  except
+    on Exception do Result := '';
+  end;
+end;
+
+procedure Keep(const Filename: string; const Pairs: array of string);
+var
+  Data: TJSONData;
+  All, O: TJSONObject;
+  I: integer;
+begin
+  LockState;
+  try
+    Data := nil;
+    try
+      if FileExists(KeptFile) then Data := ReadJSON(KeptFile);
+    except
+      on Exception do Data := nil;
+    end;
+    if not (Data is TJSONObject) then
+    begin
+      Data.Free;
+      Data := TJSONObject.Create;
+    end;
+    All := TJSONObject(Data);
+    try
+      if All.Find(RealExecutable(Filename)) <> nil then All.Delete(RealExecutable(Filename));
+      O := TJSONObject.Create(['stamp', ProgramStamp(Filename)]);
+      All.Add(RealExecutable(Filename), O);
+      I := 0;
+      while I < High(Pairs) do
+      begin
+        O.Add(Pairs[I], Pairs[I + 1]);
+        Inc(I, 2);
+      end;
+      WriteJSON(KeptFile, All);
+    finally
+      All.Free;
+    end;
+  finally
+    UnlockState;
+  end;
+end;
+
 procedure BuildDetails(B: TBuild);
 var
   Doc: TXMLDocument;
@@ -383,7 +576,7 @@ begin
         end;
         if B.Version <> '' then Break;
       end;
-    if (B.Version = '') and FileExists(B.Lazbuild) then B.Version := Query(B.Lazbuild, '--version', B.Directory);
+    if (B.Version = '') and FileExists(B.Lazbuild) then B.Version := Kept(B.Lazbuild, 'version');
     if FileExists(B.Config + '/environmentoptions.xml') then
     try
       ReadXMLFile(Doc, B.Config + '/environmentoptions.xml');
@@ -414,15 +607,39 @@ begin
   if B.Compiler = '' then B.Compiler := ExeSearch('fpc' + ExeSuffix, GetEnvironmentVariable('PATH'));
   if (B.Compiler <> '') and (Pos('$(', B.Compiler) = 0) and FileExists(B.Compiler) then
   begin
-    Folder := ExtractFileDir(B.Compiler);
-    B.CompilerVersion := Query(B.Compiler, '-iV', Folder);
+    // An answer the compiler gave before counts for more than its folder names.
+    B.CompilerVersion := Kept(B.Compiler, 'version');
     if B.CompilerVersion <> '' then
     begin
-      B.CompilerCPU := Query(B.Compiler, '-iTP', Folder);
-      B.CompilerOS := Query(B.Compiler, '-iTO', Folder);
-    end;
+      B.CompilerCPU := Kept(B.Compiler, 'cpu');
+      B.CompilerOS := Kept(B.Compiler, 'os');
+    end
+    else
+      CompilerFromFiles(B.Compiler, B.CompilerVersion, B.CompilerCPU, B.CompilerOS);
     B.CompilerConfig := CompilerConfigFile(B.Compiler);
   end;
+end;
+
+procedure AskBuild(B: TBuild);
+var
+  Folder, Version: string;
+begin
+  if B.Asked then Exit;
+  B.Asked := True;
+  if (B.Directory <> '') and (B.Version = '') and FileExists(B.Lazbuild) then
+  begin
+    B.Version := Query(B.Lazbuild, '--version', B.Directory);
+    if B.Version <> '' then Keep(B.Lazbuild, ['version', B.Version]);
+  end;
+  if (B.Compiler = '') or (Pos('$(', B.Compiler) > 0) or not FileExists(B.Compiler) then Exit;
+  if Kept(B.Compiler, 'version') <> '' then Exit;
+  Folder := ExtractFileDir(B.Compiler);
+  Version := Query(B.Compiler, '-iV', Folder);
+  if Version = '' then Exit;
+  B.CompilerVersion := Version;
+  B.CompilerCPU := Query(B.Compiler, '-iTP', Folder);
+  B.CompilerOS := Query(B.Compiler, '-iTO', Folder);
+  Keep(B.Compiler, ['version', B.CompilerVersion, 'cpu', B.CompilerCPU, 'os', B.CompilerOS]);
 end;
 
 function ManualBuild(const Directory, Config: string): TBuild;
@@ -437,6 +654,7 @@ begin
       Result.Config := ConfigOf(Result.Directory + '/lazarus' + ExeSuffix, '', Result.Directory);
     if not FileExists(Result.Directory + '/lazbuild' + ExeSuffix) then raise EPkgError.Create('No lazbuild in ' + Directory);
     BuildDetails(Result);
+    AskBuild(Result);
   except
     Result.Free;
     raise;
@@ -449,6 +667,7 @@ begin
   try
     Result.Compiler := Filename;
     BuildDetails(Result);
+    AskBuild(Result);
     Result.ID := 'fpc-' + Copy(HashText(Result.Compiler), 1, 8);
     Result.Name := 'FPC ' + Result.Compiler;
   except
@@ -466,8 +685,10 @@ var
   Entry: TJSONObject;
 begin
   B := ManualBuild(Directory, Config);
-  Settings := LoadSettings;
+  Settings := nil;
+  LockState;
   try
+    Settings := LoadSettings;
     if Name <> '' then B.Name := Name
     else
       B.Name := 'Lazarus ' + ExtractFileName(B.Directory);
@@ -486,6 +707,7 @@ begin
     List.Add(TJSONObject.Create(['name', B.Name, 'lazarus', B.Directory, 'config', B.Config]));
     SaveSettings(Settings);
   finally
+    UnlockState;
     Settings.Free;
     B.Free;
   end;
@@ -519,8 +741,10 @@ var
   I: integer;
 begin
   Result := False;
-  Settings := LoadSettings;
+  Settings := nil;
+  LockState;
   try
+    Settings := LoadSettings;
     List := Settings.Get('builds', TJSONArray(nil));
     if List = nil then Exit;
     for I := List.Count - 1 downto 0 do
@@ -531,6 +755,7 @@ begin
       end;
     if Result then SaveSettings(Settings);
   finally
+    UnlockState;
     Settings.Free;
   end;
 end;
@@ -647,6 +872,8 @@ begin
       Break;
     end;
   BuildDetails(B);
+  // The user vouched for a build added by hand.  Nothing else found is run.
+  if Source = SourceByHand then AskBuild(B);
   if B.Name = '' then
     if B.Version <> '' then B.Name := 'Lazarus ' + B.Version
     else
@@ -808,8 +1035,7 @@ begin
   end;
 end;
 
-{ The scan folders saved by LazAssPicker and the folder of this program:
-  each folder, the folders in it, its fpcupdeluxe.ini and its launchers. }
+{ The scan folders saved by LazAssPicker: each folder, the folders in it, its fpcupdeluxe.ini and its launchers. }
 procedure TFinder.ScanFolders;
 var
   Settings: TIniFile;
@@ -820,7 +1046,6 @@ begin
   Settings := TIniFile.Create(PickerSettings);
   try
     Roots.CommaText := Settings.ReadString('Settings', 'ScanRoots', '');
-    Roots.Add(ExtractFileDir(ExpandFileName(ParamStr(0))));
     for S in Roots do if DirectoryExists(S) then
       begin
         AddInstall(ExpandFileName(S), SourceScan);
@@ -1362,7 +1587,7 @@ begin
       K := TKnownPackage(Result[I]);
       // A path alone does not establish ownership.
       S := ExtractFileDir(K.Filename);
-      while AnsiStartsStr(IncludeTrailingPathDelimiter(ExpandFileName(PackagesRoot)), IncludeTrailingPathDelimiter(S)) do
+      while (S <> '') and PathInside(PackagesRoot, S) do
       begin
         if FileExists(S + '/' + ManifestName) then
         begin

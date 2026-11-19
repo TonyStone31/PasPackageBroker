@@ -174,13 +174,47 @@ begin
   Environment := TJSONObject.Create(['lazarus', Build.Version, 'fpc', Build.CompilerVersion, 'os', Build.CompilerOS, 'cpu', Build.CompilerCPU, 'widgetset', Used]);
   Row := TJSONObject.Create(['site', E.Site, 'key', E.Key, 'id', E.ID, 'commit', E.Commit, 'package', Package, 'outcome', Outcome,
     'environment', Environment, 'log', Log, 'when', DateToISO8601(LocalTimeToUniversal(Now), True), 'sent', False]);
-  List := LoadResults;
+  List := nil;
+  LockState;
   try
+    List := LoadResults;
     List.Add(Row);
     while List.Count > ResultKeepLimit do List.Delete(0);
     WriteJSON(ResultsFile, List);
   finally
     List.Free;
+    UnlockState;
+  end;
+end;
+
+{ Marks the rows of Sent as sent in the results file as it is now, so a
+  result another program kept in the meantime stays. }
+procedure MarkSent(Sent: TJSONArray);
+var
+  List: TJSONArray;
+  I, J: integer;
+  A, B: TJSONObject;
+begin
+  List := nil;
+  LockState;
+  try
+    List := LoadResults;
+    for I := 0 to Sent.Count - 1 do
+    begin
+      A := Sent.Objects[I];
+      for J := 0 to List.Count - 1 do
+      begin
+        if not (List[J] is TJSONObject) then Continue;
+        B := List.Objects[J];
+        if (A.Get('site', '') = B.Get('site', '')) and (A.Get('key', '') = B.Get('key', '')) and (A.Get('commit', '') = B.Get('commit', '')) and
+          (A.Get('package', '') = B.Get('package', '')) and (A.Get('outcome', '') = B.Get('outcome', '')) and (A.Get('when', '') = B.Get('when', '')) then
+          B.Booleans['sent'] := True;
+      end;
+    end;
+    WriteJSON(ResultsFile, List);
+  finally
+    List.Free;
+    UnlockState;
   end;
 end;
 
@@ -205,7 +239,8 @@ begin
   end;
   if Result = '' then Result := Trim(Copy(Answer, 1, 300));
   if Result = '' then Result := 'no message';
-  Result := Result + ' (HTTP ' + IntToStr(Status) + ')';
+  // The site's words go to the screen: no control characters, and not too long.
+  Result := Printable(Copy(Result, 1, 300)) + ' (HTTP ' + IntToStr(Status) + ')';
 end;
 
 function Saved(const Answer: string): boolean;
@@ -233,7 +268,7 @@ var
   I, First, Status: integer;
   Site, Token, Address, Answer, Title: string;
   NoToken: TStringList;
-  Changed: boolean;
+  Sent: TJSONArray;
 
   procedure Say(const S: string);
   begin
@@ -242,9 +277,9 @@ var
 
 begin
   Result := 0;
-  Changed := False;
   List := LoadResults;
   NoToken := TStringList.Create;
+  Sent := TJSONArray.Create;
   try
     First := 0;
     if Newest > 0 then First := List.Count - Newest;
@@ -261,6 +296,21 @@ begin
       begin
         Say('Report kept for later: ' + Title + '. The index gives no id for this entry. Run refresh and install again.');
         Continue;
+      end;
+      // A token never travels to a site that is not https, also one stored earlier.
+      if not TokenAllowed(Site) then
+      begin
+        if NoToken.IndexOf(Site) < 0 then
+        begin
+          NoToken.Add(Site);
+          Say('Nothing was sent to ' + Site + ': a token is sent only to an https site.');
+        end;
+        Continue;
+      end;
+      if not SiteIsSecure(Site) and (NoToken.IndexOf('!' + Site) < 0) then
+      begin
+        NoToken.Add('!' + Site);
+        Say(SiteWarning(Site));
       end;
       Token := SiteToken(Site);
       if Token = '' then
@@ -283,7 +333,7 @@ begin
           if Saved(Answer) then
           begin
             Row.Booleans['sent'] := True;
-            Changed := True;
+            Sent.Add(Row.Clone);
             Dec(Result);
             Say('Report saved: ' + Title);
           end
@@ -296,8 +346,9 @@ begin
         Body.Free;
       end;
     end;
-    if Changed then WriteJSON(ResultsFile, List);
+    if Sent.Count > 0 then MarkSent(Sent);
   finally
+    Sent.Free;
     NoToken.Free;
     List.Free;
   end;

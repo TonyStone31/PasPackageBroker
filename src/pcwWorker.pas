@@ -26,11 +26,15 @@ type
     // Addresses of pictures to fetch.  Only https ones are fetched.
     Addresses: TStringList;
     Options: TInstallOptions;
+    // The user picked this installation: its programs may be asked for their versions.
+    Ask: boolean;
     // The selected installation, owned.  A compiler has no Directory.
     Build: TBuild;
     // Filled in by the worker.  The main thread may take the lists.
     Error: string;
     Declined: boolean;
+    // What was declined: 'commands' or 'sources'.
+    DeclinedWhat: string;
     Notes: TStringList;
     Builds, Known: TObjectList;
     Installed, Outdated: TJSONArray;
@@ -56,7 +60,7 @@ type
     FWake: PRTLEvent;
     FCurrent: TPcwJob;
     FCommands: TJSONArray;
-    FAllowed: boolean;
+    FAllowed, FAskSources: boolean;
     FReadmes: TReadmes;
     procedure ReadReadme(Job: TPcwJob; Fetcher: TFetcher);
     procedure ReadPictures(Job: TPcwJob; Fetcher: TFetcher);
@@ -65,6 +69,7 @@ type
     procedure Deliver;
     procedure AskMain;
     function Confirm(Commands: TJSONArray): boolean;
+    function ConfirmSources(Items: TJSONArray): boolean;
     function Take: TPcwJob;
     procedure Run(Job: TPcwJob);
   protected
@@ -74,6 +79,7 @@ type
     OnLog: TLogEvent;
     OnDone: TPcwJobEvent;
     OnConfirmCommands: TConfirmCommands;
+    OnConfirmSources: TConfirmSources;
     constructor Create;
     destructor Destroy; override;
     procedure Add(Job: TPcwJob);
@@ -100,6 +106,7 @@ begin
   Result.CompilerCPU := B.CompilerCPU;
   Result.CompilerOS := B.CompilerOS;
   Result.CompilerConfig := B.CompilerConfig;
+  Result.Asked := B.Asked;
 end;
 
 constructor TPcwJob.Create(AKind: TPcwJobKind);
@@ -229,15 +236,35 @@ end;
 procedure TPcwWorker.AskMain;
 begin
   Flush;
-  FAllowed := Assigned(OnConfirmCommands) and OnConfirmCommands(FCommands);
+  if FAskSources then FAllowed := Assigned(OnConfirmSources) and OnConfirmSources(FCommands)
+  else
+    FAllowed := Assigned(OnConfirmCommands) and OnConfirmCommands(FCommands);
 end;
 
 function TPcwWorker.Confirm(Commands: TJSONArray): boolean;
 begin
   FCommands := Commands;
+  FAskSources := False;
   Synchronize(@AskMain);
   Result := FAllowed;
-  if not Result then FCurrent.Declined := True;
+  if not Result then
+  begin
+    FCurrent.Declined := True;
+    FCurrent.DeclinedWhat := 'commands';
+  end;
+end;
+
+function TPcwWorker.ConfirmSources(Items: TJSONArray): boolean;
+begin
+  FCommands := Items;
+  FAskSources := True;
+  Synchronize(@AskMain);
+  Result := FAllowed;
+  if not Result then
+  begin
+    FCurrent.Declined := True;
+    FCurrent.DeclinedWhat := 'sources';
+  end;
 end;
 
 const
@@ -311,6 +338,7 @@ begin
     try
       Engine.OnLog := @Log;
       Engine.OnConfirmCommands := @Confirm;
+      Engine.OnConfirmSources := @ConfirmSources;
       try
         case Job.Kind of
           jkAddBuild: AddBuildByHand(Job.Directory, Job.Config, Job.Name);
@@ -349,6 +377,7 @@ begin
         if Job.Kind in [jkRescan, jkAddBuild, jkAddIni] then Job.Builds := DiscoverBuilds;
         if Job.Build <> nil then
         begin
+          if Job.Ask then AskBuild(Job.Build);
           Job.Known := Job.Build.Inventory(Engine.Store.Root);
           Job.Installed := Engine.Managed(Target);
           Engine.LoadCatalog;

@@ -19,12 +19,15 @@ type
 function Present(Known: TObjectList; const Name, Minimum: string; CompilerOnly: boolean): boolean;
 { Where a requirement would come from: the installation, the catalog,
   nowhere, or more than one catalog entry. }
-function RequirementState(Catalog: TCatalog; Known: TObjectList; const Requirement: TRequirement; CompilerOnly: boolean = False): TRequirementState;
+function RequirementState(Catalog: TCatalog; Known: TObjectList; const Requirement: TRequirement; CompilerOnly: boolean = False; const Site: string = ''): TRequirementState;
 { What to fetch and link for Wanted, in dependency order.  Only names one
   package of the entry; without it every package is tried and those whose
   needs cannot be met are left out and named in Skipped.  CompilerOnly:
-  no Lazarus, so only what comes with the compiler counts as present. }
-function Resolve(Catalog: TCatalog; Wanted: TCatalogEntry; Known: TObjectList; const Only: string = ''; Skipped: TStrings = nil; CompilerOnly: boolean = False): TInstallPlan;
+  no Lazarus, so only what comes with the compiler counts as present.
+  Names, when given, limits the packages tried to those it lists.  A
+  dependency is looked for in the wanted entry's own site first. }
+function Resolve(Catalog: TCatalog; Wanted: TCatalogEntry; Known: TObjectList; const Only: string = ''; Skipped: TStrings = nil;
+  CompilerOnly: boolean = False; Names: TStrings = nil): TInstallPlan;
 
 implementation
 
@@ -59,11 +62,11 @@ begin
   Result := False;
 end;
 
-function RequirementState(Catalog: TCatalog; Known: TObjectList; const Requirement: TRequirement; CompilerOnly: boolean = False): TRequirementState;
+function RequirementState(Catalog: TCatalog; Known: TObjectList; const Requirement: TRequirement; CompilerOnly: boolean = False; const Site: string = ''): TRequirementState;
 begin
   if Present(Known, Requirement.Name, Requirement.Minimum, CompilerOnly) then Exit(rsPresent);
   try
-    if Catalog.FindPackage(Requirement.Name, Requirement.Minimum) <> nil then Result := rsCatalog
+    if Catalog.FindPackage(Requirement.Name, Requirement.Minimum, Site) <> nil then Result := rsCatalog
     else
       Result := rsMissing;
   except
@@ -71,7 +74,8 @@ begin
   end;
 end;
 
-function Resolve(Catalog: TCatalog; Wanted: TCatalogEntry; Known: TObjectList; const Only: string = ''; Skipped: TStrings = nil; CompilerOnly: boolean = False): TInstallPlan;
+function Resolve(Catalog: TCatalog; Wanted: TCatalogEntry; Known: TObjectList; const Only: string = ''; Skipped: TStrings = nil;
+  CompilerOnly: boolean = False; Names: TStrings = nil): TInstallPlan;
 var
   Visiting, Done: TFPList;
   Selected: TStringList;
@@ -100,7 +104,7 @@ var
     for R in P.Requires do
     begin
       if Present(Known, R.Name, R.Minimum, CompilerOnly) then Continue;
-      Dep := Catalog.FindPackage(R.Name, R.Minimum);
+      Dep := Catalog.FindPackage(R.Name, R.Minimum, Wanted.Site);
       if Dep = nil then raise EPkgError.Create('Missing dependency: ' + R.Name + ' (minimum ' + R.Minimum + ')');
       Visit(Dep);
     end;
@@ -157,9 +161,11 @@ begin
             Inc(Found);
           end;
         end
+        else if (Names <> nil) and (Names.IndexOf(TCatalogPackage(Wanted.Packages[I]).Name) < 0) then Continue
         else if TryVisit(TCatalogPackage(Wanted.Packages[I])) then Inc(Found);
       if Found = 0 then
         if First <> '' then raise EPkgError.Create(First)
+        else if Names <> nil then raise EPkgError.Create('The release of ' + Wanted.Name + ' holds none of the packages in use: ' + Names.CommaText)
         else
           raise EPkgError.Create('Package not found: ' + Only);
     except

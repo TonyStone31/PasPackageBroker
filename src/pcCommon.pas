@@ -16,12 +16,15 @@ const
   ManifestName = '.' + StateName + '.json';
   IndexLimit = 32 * 1024 * 1024;
   ArchiveLimit = 512 * 1024 * 1024;
-  ExpandedLimit = int64(2) * 1024 * 1024 * 1024;
 
 type
   EPkgError = class(Exception);
   EUsage = class(EPkgError);
   TLogEvent = procedure(const S: string) of object;
+
+var
+  // The most an archive may unpack to.  A test can lower it.
+  ExpandedLimit: int64 = int64(2) * 1024 * 1024 * 1024;
 
 function ConfigRoot: string;
 function DataRoot: string;
@@ -33,6 +36,31 @@ function SystemPath(const Path: string): string;
 function RealPath(const Path: string): string;
 function ReadText(const Filename: string): string;
 procedure WriteText(const Filename, Content: string; OwnerOnly: boolean = False);
+{ A new file in Folder that no other program has: its name starts with
+  Prefix and ends in random letters.  The caller frees the stream. }
+function NewPrivateFile(const Folder, Prefix: string; OwnerOnly: boolean; out Filename: string): THandleStream;
+{ A new empty folder in Parent with a random name that starts with Prefix. }
+function NewPrivateFolder(const Parent, Prefix: string): string;
+{ Puts Source in the place of Target, also when Target exists. }
+function MoveOver(const Source, Target: string): boolean;
+{ One program at a time changes the settings, site list and results files.
+  Each LockState needs its UnlockState. }
+procedure LockState;
+procedure UnlockState;
+{ Text for a terminal or a log: control characters, and the characters
+  that reverse or hide text, are shown as codes.  KeepLines leaves line
+  ends as they are, for output that has several lines. }
+function Printable(const S: string; KeepLines: boolean = False): string;
+function HasControls(const S: string): boolean;
+{ Whether Path is Folder or lies inside it.  Both are compared as this
+  system compares file names. }
+function PathInside(const Folder, Path: string): boolean;
+function SamePath(const A, B: string): boolean;
+{ The same with the rules given: Windows takes both slashes and drive
+  letters, FoldCase ignores letter case. }
+function PathInsideBy(const Folder, Path: string; WindowsRules, FoldCase: boolean): boolean;
+{ S in lower case for every script the run-time library knows. }
+function FoldCase(const S: string): string;
 function LoadSettings: TJSONObject;
 procedure SaveSettings(Settings: TJSONObject);
 function ReadJSON(const Filename: string): TJSONData;
@@ -56,7 +84,209 @@ procedure SplitArguments(const Text: string; Args: TStrings);
 
 implementation
 
-uses jsonparser, fpsha256, Process, StrUtils, {$ifdef unix}BaseUnix,{$endif} DateUtils;
+uses jsonparser, fpsha256, Process, StrUtils, Character, {$ifdef unix}BaseUnix,{$endif} DateUtils;
+
+  {$ifdef windows}
+// Declared here: the Windows unit has its own DeleteFile and CreateDir.
+function MoveFileExW(Existing, Replacement: pwidechar; Flags: longword): longbool; stdcall; external 'kernel32' Name 'MoveFileExW';
+function CreateFileW(Name: pwidechar; Access, Share: longword; Security: pointer; Creation, Flags: longword; Template: THandle): THandle;
+  stdcall; external 'kernel32' Name 'CreateFileW';
+  {$endif}
+
+var
+  StateGuard: TRTLCriticalSection;
+  StateDepth: integer;
+
+function FoldCase(const S: string): string;
+begin
+  Result := UTF8Encode(TCharacter.ToLower(UTF8Decode(S)));
+end;
+
+function HasControls(const S: string): boolean;
+begin
+  Result := Printable(S) <> S;
+end;
+
+function Printable(const S: string; KeepLines: boolean): string;
+var
+  I, N: integer;
+  C: char;
+  Source: string;
+begin
+  Result := '';
+  Source := S;
+  if KeepLines then Source := StringReplace(Source, #13#10, #10, [rfReplaceAll]);
+  N := Length(Source);
+  I := 1;
+  while I <= N do
+  begin
+    C := Source[I];
+    if KeepLines and (C in [#9, #10]) then Result := Result + C
+    else if C = #9 then Result := Result + '\t'
+    else if C = #10 then Result := Result + '\n'
+    else if C = #13 then Result := Result + '\r'
+    else if (C < #32) or (C = #127) then Result := Result + '\x' + IntToHex(Ord(C), 2)
+    // U+0080 to U+009F: the second set of control characters.
+    else if (C = #$C2) and (I < N) and (Source[I + 1] in [#$80..#$9F]) then
+    begin
+      Result := Result + '\u00' + IntToHex(Ord(Source[I + 1]), 2);
+      Inc(I);
+    end
+    // U+200E, U+200F, U+202A to U+202E and U+2066 to U+2069 change the direction of text.
+    else if (C = #$E2) and (I + 1 < N) and (((Source[I + 1] = #$80) and (Source[I + 2] in [#$8E, #$8F, #$AA..#$AE])) or
+      ((Source[I + 1] = #$81) and (Source[I + 2] in [#$A6..#$A9]))) then
+    begin
+      Result := Result + '\u20' + IntToHex(((Ord(Source[I + 1]) and $3F) shl 6) or (Ord(Source[I + 2]) and $3F), 2);
+      Inc(I, 2);
+    end
+    else
+      Result := Result + C;
+    Inc(I);
+  end;
+end;
+
+function PathParts(const Path: string; WindowsRules, Fold: boolean): string;
+var
+  S, Part: string;
+begin
+  S := Path;
+  if WindowsRules then S := StringReplace(S, '\', '/', [rfReplaceAll]);
+  if Fold then S := FoldCase(S);
+  // One slash between parts, one in front and one behind.
+  Result := '/';
+  for Part in S.Split('/') do
+    if (Part <> '') and (Part <> '.') then Result := Result + Part + '/';
+end;
+
+function PathInsideBy(const Folder, Path: string; WindowsRules, FoldCase: boolean): boolean;
+var
+  F, P: string;
+begin
+  F := PathParts(Folder, WindowsRules, FoldCase);
+  P := PathParts(Path, WindowsRules, FoldCase);
+  Result := (Folder <> '') and (Copy(P, 1, Length(F)) = F);
+end;
+
+function PathInside(const Folder, Path: string): boolean;
+begin
+  {$ifdef windows}
+  Result := PathInsideBy(ExpandFileName(Folder), ExpandFileName(Path), True, True);
+  {$else}
+  Result := PathInsideBy(ExpandFileName(Folder), ExpandFileName(Path), False, {$ifdef darwin}True{$else}False{$endif});
+  {$endif}
+end;
+
+function SamePath(const A, B: string): boolean;
+begin
+  Result := PathInside(A, B) and PathInside(B, A);
+end;
+
+function RandomLetters: string;
+var
+  G: TGUID;
+begin
+  CreateGUID(G);
+  Result := LowerCase(StringReplace(Copy(GUIDToString(G), 2, 36), '-', '', [rfReplaceAll]));
+end;
+
+function NewPrivateFile(const Folder, Prefix: string; OwnerOnly: boolean; out Filename: string): THandleStream;
+var
+  Tries: integer;
+  H: THandle;
+begin
+  for Tries := 1 to 20 do
+  begin
+    Filename := IncludeTrailingPathDelimiter(Folder) + Prefix + RandomLetters + '.tmp';
+    // The file must not exist: nothing another program put there is opened.
+    {$ifdef unix}
+    if OwnerOnly then H := fpOpen(Filename, O_WRONLY or O_CREAT or O_EXCL, &600)
+    else
+      H := fpOpen(Filename, O_WRONLY or O_CREAT or O_EXCL, &666);
+    if H <> -1 then Exit(THandleStream.Create(H));
+  {$else}
+    // Write access, no sharing, fail when the file exists.
+    H := CreateFileW(pwidechar(unicodestring(Filename)), $40000000, 0, nil, 1, $80, 0);
+    if H <> THandle(-1) then Exit(THandleStream.Create(H));
+  {$endif}
+  end;
+  Filename := '';
+  raise EPkgError.Create('Cannot create a file in ' + Folder);
+end;
+
+function NewPrivateFolder(const Parent, Prefix: string): string;
+var
+  Tries: integer;
+begin
+  for Tries := 1 to 20 do
+  begin
+    Result := IncludeTrailingPathDelimiter(Parent) + Prefix + RandomLetters;
+    if CreateDir(Result) then Exit;
+  end;
+  raise EPkgError.Create('Cannot create a folder in ' + Parent);
+end;
+
+function MoveOver(const Source, Target: string): boolean;
+begin
+  {$ifdef windows}
+  // Replace an existing file, and return when the change is on the disk.
+  Result := MoveFileExW(pwidechar(unicodestring(Source)), pwidechar(unicodestring(Target)), 1 or 8);
+  {$else}
+  Result := RenameFile(Source, Target);
+  {$endif}
+end;
+
+function StateLockFolder: string;
+begin
+  Result := ConfigRoot + PathDelim + '.' + StateName + '-settings-lock';
+end;
+
+{ Seconds since the settings lock was made, or -1 when there is none. }
+function StateLockAge: int64;
+var
+  Rec: TSearchRec;
+begin
+  Result := -1;
+  // The name starts with a dot, which makes the folder a hidden one.
+  if FindFirst(StateLockFolder, faAnyFile, Rec) = 0 then
+  begin
+    Result := SecondsBetween(Now, Rec.TimeStamp);
+    FindClose(Rec);
+  end;
+end;
+
+procedure LockState;
+var
+  Started: QWord;
+begin
+  EnterCriticalSection(StateGuard);
+  try
+    if StateDepth = 0 then
+    begin
+      if not ForceDirectories(ConfigRoot) then raise EPkgError.Create('Cannot create ' + ConfigRoot);
+      Started := GetTickCount64;
+      while not CreateDir(StateLockFolder) do
+      begin
+        // A change takes a moment.  A lock a minute old was left by a program that stopped.
+        if StateLockAge > 60 then RemoveDir(StateLockFolder)
+        else if GetTickCount64 - Started > 10000 then
+          raise EPkgError.Create('Another ' + ProductName + ' is changing the settings. Try again. Lock: ' + StateLockFolder)
+        else
+          Sleep(20);
+      end;
+    end;
+    Inc(StateDepth);
+  except
+    LeaveCriticalSection(StateGuard);
+    raise;
+  end;
+end;
+
+procedure UnlockState;
+begin
+  Dec(StateDepth);
+  if StateDepth = 0 then RemoveDir(StateLockFolder);
+  LeaveCriticalSection(StateGuard);
+end;
 
 procedure SplitArguments(const Text: string; Args: TStrings);
 var
@@ -241,26 +471,24 @@ end;
 
 procedure WriteText(const Filename, Content: string; OwnerOnly: boolean);
 var
-  S: TFileStream;
+  S: THandleStream;
   Temp: string;
 begin
   CheckNoLinks(ExtractFileDir(ExpandFileName(Filename)));
   if not ForceDirectories(ExtractFileDir(ExpandFileName(Filename))) then
     raise EPkgError.Create('Cannot create folder for ' + Filename);
-  Temp := GetTempFileName(ExtractFileDir(ExpandFileName(Filename)), '.write-');
+  S := NewPrivateFile(ExtractFileDir(ExpandFileName(Filename)), '.write-', OwnerOnly, Temp);
   try
-    if OwnerOnly then S := TFileStream.Create(Temp, fmCreate, &600)
-    else
-      S := TFileStream.Create(Temp, fmCreate);
     try
       {$ifdef unix}
       if OwnerOnly then fpChmod(Temp, &600);
       {$endif}
       if Content <> '' then S.WriteBuffer(Content[1], Length(Content));
     finally
+      FileClose(S.Handle);
       S.Free;
     end;
-    if not RenameFile(Temp, Filename) then raise EPkgError.Create('Cannot replace ' + Filename);
+    if not MoveOver(Temp, Filename) then raise EPkgError.Create('Cannot replace ' + Filename);
   finally
     if FileExists(Temp) then DeleteFile(Temp);
   end;
@@ -511,4 +739,9 @@ begin
   {$endif}
 end;
 
+initialization
+  InitCriticalSection(StateGuard);
+
+finalization
+  DoneCriticalSection(StateGuard);
 end.

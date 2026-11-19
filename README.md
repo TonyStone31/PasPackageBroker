@@ -99,6 +99,7 @@ paspkg install repo --build my-build --dry-run --json
 paspkg install repo --lazarus /path/to/lazarus --config /path/to/config --compile
 paspkg install repo --build my-build --compile --allow-commands --report
 paspkg install repo --build my-build --install-ide
+paspkg install repo --build my-build --allow-unreviewed
 paspkg install repo --fpc
 paspkg list --fpc
 paspkg outdated
@@ -136,8 +137,47 @@ and widgetset where both sides name them. When no report has exactly those
 versions, reports with the same major and minor versions are used and a
 line says so. With one of these the search words may be left out.
 
-An entry of the index that cannot be used, for example one whose name is
-not a safe folder name, is left out. The rest of the index is kept.
+An entry of the index that cannot be used is left out and named with the
+reason: one with control characters in its key, tag, package names or
+dependency names, or without a commit and SHA-256 for its release. The rest
+of the index is kept. A name that is not a folder name ("Synopse PDF") is
+fine. The entry keeps its name and its files go into a folder made from it.
+
+## What the questions cover, and what they do not
+
+Installing a package means compiling code somebody else wrote. Three
+questions are asked before that happens. `--yes` answers none of them.
+
+- An entry the site has not reviewed, and a dependency that comes from
+  another site than the package you asked for, are named before anything is
+  downloaded. `--allow-unreviewed` answers yes. A dependency is looked for
+  in the package's own site first.
+- Before lazbuild compiles, every package file in the downloaded archive is
+  read, not only the ones the index lists. A build command, a compiler
+  program of its own and build macros (which can add any compiler option)
+  are printed and need your yes. `--allow-commands` gives it. Custom
+  compiler options are printed too.
+- Some package files are refused outright: options that name the folder or
+  program of a tool the compiler runs (`-FD`, `-FC`, `-FR`, `-XP`, `-e`),
+  options that name a file to write or to read options from (`-o`, `-Fe`,
+  `-FW`, `@file`), an output folder outside the package's own folder, a
+  required package file outside the archive, and a build command with
+  control characters in it.
+
+What these questions do not cover:
+
+- Compiling runs the compiler on the package's source. Source code can make
+  the compiler read any file you can read, and the compiled files are
+  written where the package's options say inside its folder. Once you allow
+  build macros or a compiler program, they can change that.
+- `--install-ide` links the package's code into the IDE. That code runs
+  with your rights the next time Lazarus starts. No question here can make
+  that safe. Install into the IDE only what you would run as a program.
+- A link without `--compile` runs nothing now. Lazarus compiles the package
+  later, when a project uses it, and runs its build commands then.
+- The site decides which archive and which checksum the index names. The
+  checksum proves the download is the file the site meant, not that the
+  file is harmless.
 
 ## Finding Lazarus builds and compilers
 
@@ -174,9 +214,16 @@ with its version, its target, and the `fpc.cfg` it reads. That file is
 worked out from the compiler's search order without the current folder,
 which the compiler checks first.
 
-The search only runs a found compiler with `-iV`, `-iTP`, and `-iTO`, and
-a found lazbuild with `--version` when its version file is missing. Each
-runs inside its own folder with a time limit.
+The search runs nothing it finds. Versions are read from files: the
+Lazarus version file, the folder a compiler lies in (`lib/fpc/3.2.2`,
+`bin/x86_64-linux`), and the version file of compiler sources beside it. A
+version that cannot be read this way is shown as unknown. A build you added
+with `builds add`, name with `--lazarus`, or install into is asked: its
+compiler with `-iV`, `-iTP`, and `-iTO`, and its lazbuild with `--version`
+when its version file is missing. Each runs inside its own folder with a
+time limit, and the answer is kept until that program changes. When one
+build is selected by default, a line names it before it is used. The
+folder the program itself lies in is not searched.
 
 ## Build commands inside a package
 
@@ -187,7 +234,10 @@ printed and you are asked to confirm. `--yes` does not answer that
 question. `--allow-commands` does. Commands in linked packages that the
 new package requires are shown too, because lazbuild compiles them as
 well. `--dry-run` prints the commands when the package files are already
-downloaded. A compiler-only install never runs them.
+downloaded, and with `--json` the plan lists each one with its kind
+(`command`, `compiler`, `conditionals`, `options`). A compiler-only install
+never runs them. The section "What the questions cover" above says what
+else is read and refused.
 
 ## Reporting a result
 
@@ -203,6 +253,12 @@ of `-` is read from standard input, which keeps it out of the shell
 history. The token is kept in `settings.json` in the config folder, readable
 by you only, and is never printed. Without a token nothing is sent. A
 result the site does not accept is kept for a later `report`.
+
+A token is stored and sent only for an https site. The exception is a test
+site on this computer or a private network (localhost, 10.x, 172.16 to
+172.31, 192.168.x), which gets a warning instead. `site add` warns about
+any site that is not https. A request that starts on https is never sent
+on to an http address.
 
 ## What it does to your Lazarus
 
@@ -223,8 +279,11 @@ On Linux, settings, index caches, package files, and kept results use the
 XDG config, cache, and data folders. `--packages-root /path/to/packages` changes the
 package destination for that invocation. Reuse it for later commands.
 Archives are checked against their pinned size and SHA-256, then unpacked
-under `<packages root>/<entry name>/<first 12 commit digits>/`. Each release
-has a JSON manifest with its origin and recorded users.
+under `<packages root>/<entry folder>/<first 12 commit digits>/`. The entry
+folder is the entry's name with every character other than letters,
+digits, dot, dash and underscore replaced by a dash. Each release has a
+JSON manifest with its origin, its real name and its recorded users.
+`update` links again only the packages a build was using.
 
 Compiler-only installs write `fpc-units.cfg` under the packages root and
 print the `#INCLUDE` line to add to your compiler configuration. Unit paths
@@ -241,11 +300,18 @@ Removal does not automatically remove dependencies.
 
 A lock prevents simultaneous package changes under the same packages root.
 After an interrupted process, remove its `.paspkg-lock` directory only after
-confirming that no package operation is running.
+confirming that no package operation is running. Settings, the site list
+and kept results are changed under a second, short lock, so two copies
+running at once do not lose each other's changes.
+
+Text from a site, an archive or a program that ran is printed with its
+control characters shown as codes such as `\x1B`, on the command line and
+in the window's log.
 
 Linux builds and offline behavior are checked, including a real package
 link and compile using an isolated Lazarus configuration. Windows and macOS
-are untested. On Windows the search also reads `C:\lazarus`, the uninstall
+are untested. On Windows, HTTPS needs OpenSSL to find a certificate store,
+which it does not do by itself there. On Windows the search also reads `C:\lazarus`, the uninstall
 entries of the Lazarus installer, Start menu shortcuts, and fpcupdeluxe
 folders on the system drive. On macOS it reads `/Applications/Lazarus` and
 `/Applications/Lazarus.app`. That code has not been run on those systems.
