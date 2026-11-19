@@ -1,4 +1,4 @@
-program paspkg;
+program ppb;
 {$mode objfpc}{$H+}
 uses
   {$ifdef unix}cthreads,{$endif} Classes,
@@ -18,7 +18,7 @@ type
   TCommandLine = class
   private
     Args: TStringList;
-    Engine: TCompanion;
+    Engine: TBroker;
     Fetcher: THTTPFetcher;
     Build: TBuild;
     JSONOutput, FPCOnly, Yes, AllEntries, SendReport, Tested: boolean;
@@ -827,7 +827,7 @@ type
     try
       Parse;
       Fetcher := THTTPFetcher.Create;
-      Engine := TCompanion.Create(PackagesRoot, Fetcher);
+      Engine := TBroker.Create(PackagesRoot, Fetcher);
       Engine.OnLog := @Log;
       Engine.OnConfirmCommands := @ConfirmCommands;
       Engine.OnConfirmSources := @ConfirmSources;

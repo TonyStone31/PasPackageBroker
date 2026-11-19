@@ -3,7 +3,7 @@ object PcwMainForm: TPcwMainForm
   Top = 10
   Width = 1100
   Height = 750
-  Caption = 'Package Companion'
+  Caption = 'PasPackageBroker'
   Constraints.MinHeight = 600
   Constraints.MinWidth = 900
   KeyPreview = True
@@ -34,7 +34,7 @@ object PcwMainForm: TPcwMainForm
     object TitleLabel: TLabel
       Left = 114
       Top = 12
-      Caption = 'Package Companion'
+      Caption = 'PasPackageBroker'
       Font.Height = -26
       Font.Style = [fsBold]
       ParentFont = False

@@ -43,10 +43,12 @@ type
   { Asked once whether installs may be counted by the site. }
   TConfirmCount = function: boolean of object;
 
-  TCompanion = class
+  TBroker = class
   private
     FMutationDepth: integer;
     FPlan: TJSONObject;
+    // The releases that got a new use since the lock was taken: only those count as installs.
+    FAdded: TStringList;
     function PackageFile(P: TCatalogPackage): string;
     procedure Keep(P: TCatalogPackage; const Outcome, Output: string; Build: TBuild; const Options: TInstallOptions);
     procedure Step(Build: TBuild; P: TCatalogPackage; const Action, Filename, Good, Bad: string; const Options: TInstallOptions);
@@ -191,35 +193,37 @@ begin
   Result := (E.Released = '') and (Previous.Get('released', '') = '') and (E.Tag = '') and (Previous.Get('tag', '') = '');
 end;
 
-constructor TCompanion.Create(const PackagesRoot: string; Fetcher: TFetcher);
+constructor TBroker.Create(const PackagesRoot: string; Fetcher: TFetcher);
 begin
   inherited Create;
   Catalog := TCatalog.Create;
   Store := TPackageStore.Create(PackagesRoot, Fetcher);
   Store.OnLog := @Log;
   Readmes := TReadmes.Create;
+  FAdded := TStringList.Create;
 end;
 
-destructor TCompanion.Destroy;
+destructor TBroker.Destroy;
 begin
+  FAdded.Free;
   Readmes.Free;
   Store.Free;
   Catalog.Free;
   inherited Destroy;
 end;
 
-procedure TCompanion.Log(const S: string);
+procedure TBroker.Log(const S: string);
 begin
   // Every line may hold text from a site, an archive or a program that ran.
   if Assigned(OnLog) then OnLog(Printable(S, True));
 end;
 
-function TCompanion.Readme(E: TCatalogEntry): TReadme;
+function TBroker.Readme(E: TCatalogEntry): TReadme;
 begin
   Result := Readmes.Get(E, Store.Fetcher);
 end;
 
-procedure TCompanion.LoadCatalog;
+procedure TBroker.LoadCatalog;
 var
   Sites: TStringList;
   S: string;
@@ -232,7 +236,7 @@ begin
   end;
 end;
 
-procedure TCompanion.Refresh(DryRun: boolean);
+procedure TBroker.Refresh(DryRun: boolean);
 var
   Sites: TStringList;
   S: string;
@@ -254,7 +258,7 @@ begin
   end;
 end;
 
-procedure TCompanion.LazCommand(Build: TBuild; const Action, Filename: string; DryRun: boolean; const Widgetset: string);
+procedure TBroker.LazCommand(Build: TBuild; const Action, Filename: string; DryRun: boolean; const Widgetset: string);
 var
   Args: TStringList;
   Output, S: string;
@@ -293,12 +297,12 @@ begin
   end;
 end;
 
-function TCompanion.LockFolder: string;
+function TBroker.LockFolder: string;
 begin
   Result := Store.Root + PathDelim + '.' + StateName + '-lock';
 end;
 
-procedure TCompanion.BeginMutation(DryRun: boolean);
+procedure TBroker.BeginMutation(DryRun: boolean);
 var
   Owner: int64;
 begin
@@ -310,6 +314,7 @@ begin
   end;
   CheckNoLinks(Store.Root);
   if not ForceDirectories(Store.Root) then raise EPkgError.Create('Cannot create packages root');
+  FAdded.Clear;
   if not MakeLock(LockFolder) then
   begin
     // The lock names the program that made it.  When that program is gone the lock is taken over.
@@ -331,7 +336,7 @@ begin
   FMutationDepth := 1;
 end;
 
-procedure TCompanion.EndMutation(DryRun: boolean);
+procedure TBroker.EndMutation(DryRun: boolean);
 begin
   if DryRun then Exit;
   Dec(FMutationDepth);
@@ -339,7 +344,7 @@ begin
   if not DropLock(LockFolder) then Log('Could not remove operation lock: ' + LockFolder);
 end;
 
-procedure TCompanion.Install(E: TCatalogEntry; Build: TBuild; const Options: TInstallOptions);
+procedure TBroker.Install(E: TCatalogEntry; Build: TBuild; const Options: TInstallOptions);
 begin
   BeginMutation(Options.DryRun);
   try
@@ -350,7 +355,7 @@ begin
   if not Options.DryRun then CountIfAllowed(E);
 end;
 
-procedure TCompanion.Update(const Name: string; const Options: TInstallOptions);
+procedure TBroker.Update(const Name: string; const Options: TInstallOptions);
 begin
   BeginMutation(Options.DryRun);
   try
@@ -360,7 +365,7 @@ begin
   end;
 end;
 
-procedure TCompanion.Remove(const Name: string; Build: TBuild; FPCOnly, DryRun: boolean);
+procedure TBroker.Remove(const Name: string; Build: TBuild; FPCOnly, DryRun: boolean);
 begin
   BeginMutation(DryRun);
   try
@@ -370,14 +375,14 @@ begin
   end;
 end;
 
-function TCompanion.PackageFile(P: TCatalogPackage): string;
+function TBroker.PackageFile(P: TCatalogPackage): string;
 begin
   Result := IncludeTrailingPathDelimiter(Store.EntryFolder(P.Entry));
   if P.Path <> '' then Result := Result + NativePath(P.Path) + PathDelim;
   Result := Result + P.Filename;
 end;
 
-procedure TCompanion.Keep(P: TCatalogPackage; const Outcome, Output: string; Build: TBuild; const Options: TInstallOptions);
+procedure TBroker.Keep(P: TCatalogPackage; const Outcome, Output: string; Build: TBuild; const Options: TInstallOptions);
 begin
   if Options.DryRun then Exit;
   KeepResult(P.Entry, P.Name, Outcome, Output, Build, Options.Widgetset);
@@ -385,7 +390,7 @@ begin
 end;
 
 { One lazbuild step whose outcome is kept for a later report. }
-procedure TCompanion.Step(Build: TBuild; P: TCatalogPackage; const Action, Filename, Good, Bad: string; const Options: TInstallOptions);
+procedure TBroker.Step(Build: TBuild; P: TCatalogPackage; const Action, Filename, Good, Bad: string; const Options: TInstallOptions);
 begin
   try
     LazCommand(Build, Action, Filename, Options.DryRun, Options.Widgetset);
@@ -404,7 +409,7 @@ end;
   require, which lazbuild compiles along with them.  Checked is False
   when a planned file is not on disk yet.  Strict refuses a file that
   moves tools or outputs out of its folder. }
-function TCompanion.CollectCommands(Plan: TInstallPlan; Known: TObjectList; Strict: boolean; out Checked: boolean): TJSONArray;
+function TBroker.CollectCommands(Plan: TInstallPlan; Known: TObjectList; Strict: boolean; out Checked: boolean): TJSONArray;
 var
   Seen, Files, Found: TStringList;
   Complete: boolean;
@@ -493,7 +498,7 @@ end;
 
 { Shows what the package files ask for and stops before lazbuild can run
   any of it unless it was allowed. }
-procedure TCompanion.ReviewCommands(Commands: TJSONArray; Checked: boolean; Build: TBuild; const Options: TInstallOptions);
+procedure TBroker.ReviewCommands(Commands: TJSONArray; Checked: boolean; Build: TBuild; const Options: TInstallOptions);
 var
   I, Needed: integer;
   O: TJSONObject;
@@ -538,7 +543,7 @@ end;
 { Names the planned entries the site has not reviewed and those from
   another site than the wanted entry, and stops before anything is
   fetched unless they were allowed. }
-procedure TCompanion.ReviewSources(Plan: TInstallPlan; Wanted: TCatalogEntry; const Options: TInstallOptions);
+procedure TBroker.ReviewSources(Plan: TInstallPlan; Wanted: TCatalogEntry; const Options: TInstallOptions);
 var
   Items: TJSONArray;
   I: integer;
@@ -577,7 +582,7 @@ begin
 end;
 
 { The packages the target has, after the checks every install starts with. }
-function TCompanion.KnownFor(Build: TBuild; const Options: TInstallOptions): TObjectList;
+function TBroker.KnownFor(Build: TBuild; const Options: TInstallOptions): TObjectList;
 var
   Compiler: TBuild;
 begin
@@ -597,7 +602,7 @@ begin
   end;
 end;
 
-procedure TCompanion.DoInstall(E: TCatalogEntry; Build: TBuild; const Options: TInstallOptions; Names: TStrings);
+procedure TBroker.DoInstall(E: TCatalogEntry; Build: TBuild; const Options: TInstallOptions; Names: TStrings);
 var
   Known: TObjectList;
   Skipped: TStringList;
@@ -623,7 +628,7 @@ begin
 end;
 
 { Fetches, checks and links what a plan holds.  Every kind of install ends here. }
-procedure TCompanion.InstallPlanned(Plan: TInstallPlan; Build: TBuild; Known: TObjectList; const Options: TInstallOptions);
+procedure TBroker.InstallPlanned(Plan: TInstallPlan; Build: TBuild; Known: TObjectList; const Options: TInstallOptions);
 var
   Lines, Notes: TStringList;
   I: integer;
@@ -644,11 +649,12 @@ begin
       if FPlan <> nil then
         FPlan.Arrays['withdrawn'].Add(TJSONObject.Create(['name', Entry.Name, 'site', Entry.Site, 'key', Entry.Key, 'tag', Entry.Tag,
           'commit', Entry.Commit, 'note', Note, 'when', Since]));
-      if Options.AllowWithdrawn then Log('Warning: release ' + Entry.Tag + ' of ' + Entry.Name + ' was withdrawn by its site (' + Note + '). Installed because it was allowed.')
-      else if Options.DryRun then Log('Refused when run: release ' + Entry.Tag + ' of ' + Entry.Name + ' was withdrawn by its site (' + Note + ').')
+      if Options.AllowWithdrawn then Log('Warning: release ' + Entry.Tag + ' of ' + Entry.Name + ' was withdrawn by its site (' +
+          WithoutStop(Note) + '). Installed because it was allowed.')
+      else if Options.DryRun then Log('Refused when run: release ' + Entry.Tag + ' of ' + Entry.Name + ' was withdrawn by its site (' + WithoutStop(Note) + ').')
       else
-        raise EPkgError.Create('Release ' + Entry.Tag + ' of ' + Entry.Name + ' was withdrawn by its site: ' + Note + '. Nothing was installed. ' +
-          'Run refresh and install again for a newer release, or see: ' + CommandName + ' versions ' + Entry.Name);
+        raise EPkgError.Create('Release ' + Entry.Tag + ' of ' + Entry.Name + ' was withdrawn by its site: ' + WithStop(Note) +
+          ' Nothing was installed. ' + 'Run refresh and install again for a newer release, or see: ' + CommandName + ' versions ' + Entry.Name);
     end;
   end;
   Commands := nil;
@@ -704,7 +710,7 @@ begin
       if Build <> nil then
       begin
         // Record the target before an external command can create a link.
-        if not Options.DryRun then Store.RecordUse(P.Entry, P, Build);
+        if not Options.DryRun and Store.RecordUse(P.Entry, P, Build) then FAdded.Add(P.Entry.Identity + '|' + P.Entry.Commit);
         LazCommand(Build, '--add-package-link', Filename, Options.DryRun, '');
         if Options.Compile then Step(Build, P, '', Filename, 'built', 'failed', Options);
         if Options.InstallIDE and (P.Kind in [0, 1]) then
@@ -713,7 +719,7 @@ begin
           Design.Add(P);
         end;
       end
-      else if not Options.DryRun then Store.RecordUse(P.Entry, P, nil);
+      else if not Options.DryRun and Store.RecordUse(P.Entry, P, nil) then FAdded.Add(P.Entry.Identity + '|' + P.Entry.Commit);
     end;
     if Design.Count > 0 then
     begin
@@ -743,7 +749,7 @@ end;
 
 { What an install would do, as data: the entries to fetch, the packages,
   each lazbuild command and the build commands the package files name. }
-function TCompanion.InstallPlan(E: TCatalogEntry; Build: TBuild; const Options: TInstallOptions): TJSONObject;
+function TBroker.InstallPlan(E: TCatalogEntry; Build: TBuild; const Options: TInstallOptions): TJSONObject;
 var
   O: TInstallOptions;
   SavedLog: TLogEvent;
@@ -771,12 +777,12 @@ begin
   end;
 end;
 
-function TCompanion.Report(Newest: integer; DryRun: boolean): integer;
+function TBroker.Report(Newest: integer; DryRun: boolean): integer;
 begin
   Result := SendResults(Store.Fetcher, Newest, DryRun, @Log);
 end;
 
-function TCompanion.InstalledJSON(Build: TBuild): TJSONArray;
+function TBroker.InstalledJSON(Build: TBuild): TJSONArray;
 var
   Known: TObjectList;
   I, J: integer;
@@ -849,7 +855,7 @@ begin
   end;
 end;
 
-function TCompanion.Managed(Build: TBuild): TJSONArray;
+function TBroker.Managed(Build: TBuild): TJSONArray;
 var
   Files: TStringList;
   S, ID, Version, Filename, Note, Since: string;
@@ -919,7 +925,7 @@ begin
   end;
 end;
 
-function TCompanion.Outdated: TJSONArray;
+function TBroker.Outdated: TJSONArray;
 var
   Files: TStringList;
   S: string;
@@ -962,7 +968,7 @@ begin
   end;
 end;
 
-function TCompanion.KnownBuildsWithManifests: TObjectList;
+function TBroker.KnownBuildsWithManifests: TObjectList;
 var
   Files: TStringList;
   S: string;
@@ -1010,7 +1016,7 @@ begin
   end;
 end;
 
-procedure TCompanion.RetireUse(const ManifestFile, UserID, PackageName: string; DryRun: boolean);
+procedure TBroker.RetireUse(const ManifestFile, UserID, PackageName: string; DryRun: boolean);
 var
   D: TJSONData;
   O, U: TJSONObject;
@@ -1059,7 +1065,7 @@ begin
   end;
 end;
 
-procedure TCompanion.DoRemove(const Name: string; Build: TBuild; FPCOnly, DryRun: boolean);
+procedure TBroker.DoRemove(const Name: string; Build: TBuild; FPCOnly, DryRun: boolean);
 var
   Files: TStringList;
   S, ID: string;
@@ -1158,7 +1164,7 @@ begin
   end;
 end;
 
-procedure TCompanion.DoUpdate(const Name: string; const Options: TInstallOptions);
+procedure TBroker.DoUpdate(const Name: string; const Options: TInstallOptions);
 var
   Rows: TJSONArray;
   Row, O, U: TJSONObject;
@@ -1231,7 +1237,7 @@ begin
   end;
 end;
 
-function TCompanion.Audit: TJSONArray;
+function TBroker.Audit: TJSONArray;
 var
   Files: TStringList;
   S, Note, Since, Name: string;
@@ -1272,7 +1278,7 @@ begin
   end;
 end;
 
-procedure TCompanion.WarnAudit;
+procedure TBroker.WarnAudit;
 var
   Items: TJSONArray;
   I: integer;
@@ -1288,7 +1294,7 @@ begin
       begin
         Note := O.Get('note', '');
         if Note = '' then Note := 'no reason given';
-        Log('Warning: ' + O.Get('name', '') + ' ' + O.Get('tag', '') + ' is installed and was withdrawn by its site: ' + Note + '. ' + O.Get('advice', ''));
+        Log('Warning: ' + O.Get('name', '') + ' ' + O.Get('tag', '') + ' is installed and was withdrawn by its site: ' + WithStop(Note) + ' ' + O.Get('advice', ''));
       end
       else
         Log('Warning: ' + O.Get('name', '') + ' is installed and is no longer offered by its site. ' + O.Get('advice', ''));
@@ -1298,7 +1304,7 @@ begin
   end;
 end;
 
-function TCompanion.Versions(E: TCatalogEntry): TJSONArray;
+function TBroker.Versions(E: TCatalogEntry): TJSONArray;
 var
   Answer: TJSONObject;
   List: TJSONArray;
@@ -1349,7 +1355,7 @@ begin
   end;
 end;
 
-function TCompanion.FindRelease(E: TCatalogEntry; const Ref: string): TCatalogEntry;
+function TBroker.FindRelease(E: TCatalogEntry; const Ref: string): TCatalogEntry;
 var
   Answer: TJSONObject;
   List: TJSONArray;
@@ -1394,7 +1400,7 @@ begin
   end;
 end;
 
-procedure TCompanion.InstallRelease(E: TCatalogEntry; const Ref: string; Build: TBuild; const Options: TInstallOptions);
+procedure TBroker.InstallRelease(E: TCatalogEntry; const Ref: string; Build: TBuild; const Options: TInstallOptions);
 var
   X: TCatalogEntry;
 begin
@@ -1412,7 +1418,7 @@ begin
   end;
 end;
 
-function TCompanion.ReleasePlan(E: TCatalogEntry; const Ref: string; Build: TBuild; const Options: TInstallOptions): TJSONObject;
+function TBroker.ReleasePlan(E: TCatalogEntry; const Ref: string; Build: TBuild; const Options: TInstallOptions): TJSONObject;
 var
   X: TCatalogEntry;
 begin
@@ -1424,7 +1430,7 @@ begin
   end;
 end;
 
-procedure TCompanion.InstallExact(Entries: TFPList; Build: TBuild; const Options: TInstallOptions);
+procedure TBroker.InstallExact(Entries: TFPList; Build: TBuild; const Options: TInstallOptions);
 var
   Known: TObjectList;
   Plan: TInstallPlan;
@@ -1456,7 +1462,7 @@ begin
     for I := 0 to Entries.Count - 1 do CountIfAllowed(TCatalogEntry(Entries[I]));
 end;
 
-procedure TCompanion.InstallFrom(const Source, Name: string; Packages: TStrings; Build: TBuild; const Options: TInstallOptions);
+procedure TBroker.InstallFrom(const Source, Name: string; Packages: TStrings; Build: TBuild; const Options: TInstallOptions);
 var
   E: TCatalogEntry;
   Known: TObjectList;
@@ -1561,12 +1567,12 @@ begin
   end;
 end;
 
-function TCompanion.HoldsFile: string;
+function TBroker.HoldsFile: string;
 begin
   Result := Store.Root + PathDelim + 'holds.json';
 end;
 
-function TCompanion.Holds: TJSONArray;
+function TBroker.Holds: TJSONArray;
 var
   D: TJSONData;
 begin
@@ -1580,7 +1586,7 @@ begin
   Result := TJSONArray(D);
 end;
 
-function TCompanion.IsHeld(const Site, Key: string): boolean;
+function TBroker.IsHeld(const Site, Key: string): boolean;
 var
   List: TJSONArray;
   I: integer;
@@ -1595,7 +1601,7 @@ begin
   end;
 end;
 
-procedure TCompanion.Hold(const Name: string; Held: boolean);
+procedure TBroker.Hold(const Name: string; Held: boolean);
 var
   Files: TStringList;
   S, Site, Key, Shown: string;
@@ -1652,7 +1658,7 @@ end;
 { Moves a build's use of a release aside when an update replaces it, so a
   rollback can find it.  One earlier release is kept per build: a use set
   aside before that is dropped. }
-procedure TCompanion.SetAside(const ManifestFile, UserID, NewCommit: string; DryRun: boolean);
+procedure TBroker.SetAside(const ManifestFile, UserID, NewCommit: string; DryRun: boolean);
 var
   Files: TStringList;
   S: string;
@@ -1712,7 +1718,7 @@ begin
   end;
 end;
 
-procedure TCompanion.Rollback(const Name: string; Build: TBuild; FPCOnly, DryRun: boolean);
+procedure TBroker.Rollback(const Name: string; Build: TBuild; FPCOnly, DryRun: boolean);
 var
   Files: TStringList;
   S, ID, OldFile, NowFile, OldCommit, Filename: string;
@@ -1807,7 +1813,7 @@ begin
   end;
 end;
 
-function TCompanion.Which(const AUnit: string): TJSONArray;
+function TBroker.Which(const AUnit: string): TJSONArray;
 var
   Sites: TStringList;
   S: string;
@@ -1849,12 +1855,17 @@ begin
   end;
 end;
 
-procedure TCompanion.CountIfAllowed(E: TCatalogEntry);
+procedure TBroker.CountIfAllowed(E: TCatalogEntry);
 var
   Mode: string;
+  N: integer;
 begin
   // Never for a package from outside a catalog, and never while only a plan is made.
   if (FPlan <> nil) or (E.Site = UnlistedSite) or (E.ID <= 0) then Exit;
+  // A release that was in use here already is not a new install.
+  N := FAdded.IndexOf(E.Identity + '|' + E.Commit);
+  if N < 0 then Exit;
+  FAdded.Delete(N);
   try
     Mode := CountMode;
     if Mode = 'off' then Exit;

@@ -5,11 +5,13 @@ interface
 uses Classes, SysUtils, fpjson, DOM;
 
 const
-  ProductName = 'Package Companion';
-  CommandName = 'paspkg';
-  // The window program is the command's name with this added.
-  WindowSuffix = '-gui';
-  WindowName = CommandName + WindowSuffix;
+  ProductName = 'PasPackageBroker';
+  // The short form of the name, for where the long one does not fit.
+  ShortName = 'PPB';
+  // The command line program.  The state folders carry this name too.
+  CommandName = 'ppb';
+  // The window program's file.
+  WindowName = 'PasPackageBroker';
   // The catalog site offered on first start. None is built in yet.
   DefaultSite = '';
   StateName = CommandName;
@@ -73,6 +75,10 @@ function FolderSize(const Path: string): int64;
   ends as they are, for output that has several lines. }
 function Printable(const S: string; KeepLines: boolean = False): string;
 function HasControls(const S: string): boolean;
+{ A text as a sentence: with a period at its end unless it ends in one, or
+  in a question or exclamation mark.  WithoutStop takes those away. }
+function WithStop(const S: string): string;
+function WithoutStop(const S: string): string;
 { S without mail addresses, for text that is shown: "<name@host>" and a
   bare name@host are taken out, with brackets left empty by that. }
 function WithoutAddresses(const S: string): string;
@@ -141,6 +147,18 @@ var
 function FoldCase(const S: string): string;
 begin
   Result := UTF8Encode(TCharacter.ToLower(UTF8Decode(S)));
+end;
+
+function WithoutStop(const S: string): string;
+begin
+  Result := Trim(S);
+  while (Result <> '') and (Result[Length(Result)] in ['.', '!', '?', ' ']) do Delete(Result, Length(Result), 1);
+end;
+
+function WithStop(const S: string): string;
+begin
+  Result := Trim(S);
+  if (Result <> '') and not (Result[Length(Result)] in ['.', '!', '?']) then Result := Result + '.';
 end;
 
 function HasControls(const S: string): boolean;

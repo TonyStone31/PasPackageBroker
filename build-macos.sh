@@ -8,10 +8,8 @@ cd "$(dirname "$0")"
 LAZARUS_DIR=${LAZARUS_DIR:-$HOME/Developer/lazarus}
 export LAZBUILD=${LAZBUILD:-$LAZARUS_DIR/lazbuild}
 product=$(sed -n "s/^  ProductName = '\([^']*\)';/\1/p" src/pcCommon.pas)
-command_name=$(sed -n "s/^  CommandName = '\([^']*\)';/\1/p" src/pcCommon.pas)
-suffix=$(sed -n "s/^  WindowSuffix = '\([^']*\)';/\1/p" src/pcCommon.pas)
-[[ -n "$product" && -n "$command_name" && -n "$suffix" ]]
-name=$command_name$suffix
+name=$(sed -n "s/^  WindowName = '\([^']*\)';/\1/p" src/pcCommon.pas)
+[[ -n "$product" && -n "$name" ]]
 version=$(tr -d '[:space:]' < VERSION)
 # The oldest macOS the program will start on.  Only 15 has been run.  A
 # program linked for a system before 10.14 is never shown dark.
@@ -40,7 +38,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundleExecutable</key>
   <string>$name</string>
   <key>CFBundleIdentifier</key>
-  <string>io.github.tonystone31.$command_name</string>
+  <string>io.github.tonystone31.paspackagebroker</string>
   <key>CFBundleIconFile</key>
   <string>$name</string>
   <key>CFBundlePackageType</key>

@@ -1,4 +1,4 @@
-program companion;
+program paspackagebroker;
 
 {$mode objfpc}{$H+}
 
@@ -16,9 +16,9 @@ uses
   pcwMain;
 
   // The pictures and the version.  build-window.sh lists them in
-  // companion.rc and compiles that into companion.res, which is kept in the
+  // paspackagebroker.rc and compiles that into paspackagebroker.res, which is kept in the
   // repository so that a compiler without a resource compiler can link it.
-  {$R companion.res}
+  {$R paspackagebroker.res}
 
 begin
   RequireDerivedFormResource := True;

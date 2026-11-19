@@ -17,10 +17,10 @@ const
   that are gone and kept answers of programs that are gone.  AllVersions
   also removes the releases kept for a rollback.  A dry run removes
   nothing.  The answer has items (kind, path, bytes) and bytes. }
-function Clean(Engine: TCompanion; DryRun, AllVersions: boolean): TJSONObject;
+function Clean(Engine: TBroker; DryRun, AllVersions: boolean): TJSONObject;
 { One object per thing looked at: area, subject, state (ok, warning,
   problem), text and advice. }
-function Doctor(Engine: TCompanion): TJSONArray;
+function Doctor(Engine: TBroker): TJSONArray;
 { A size for people: bytes, KB, MB or GB. }
 function SizeText(Bytes: int64): string;
 
@@ -62,7 +62,7 @@ begin
   end;
 end;
 
-function Clean(Engine: TCompanion; DryRun, AllVersions: boolean): TJSONObject;
+function Clean(Engine: TBroker; DryRun, AllVersions: boolean): TJSONObject;
 var
   Items: TJSONArray;
   Total: int64;
@@ -230,7 +230,7 @@ begin
   end;
 end;
 
-function Doctor(Engine: TCompanion): TJSONArray;
+function Doctor(Engine: TBroker): TJSONArray;
 var
   Rows: TJSONArray;
   Sites: TStringList;
@@ -432,7 +432,7 @@ begin
       for I := 0 to Items.Count - 1 do
         if Items.Objects[I].Get('kind', '') = 'withdrawn' then
           Add('withdrawn', Items.Objects[I].Get('name', ''), 'problem', 'Release ' + Items.Objects[I].Get('tag', '') +
-            ' is installed and was withdrawn by its site: ' + Items.Objects[I].Get('note', '') + '.', Items.Objects[I].Get('advice', ''))
+            ' is installed and was withdrawn by its site: ' + WithStop(Items.Objects[I].Get('note', '')), Items.Objects[I].Get('advice', ''))
         else
           Add('withdrawn', Items.Objects[I].Get('name', ''), 'warning', 'It is installed and no longer offered by its site.', Items.Objects[I].Get('advice', ''));
       if Items.Count = 0 then Add('withdrawn', 'installed packages', 'ok', 'Nothing installed is withdrawn or removed, by the saved indexes.', '');

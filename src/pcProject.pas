@@ -24,16 +24,16 @@ function ProjectText(Entries: TFPList): string;
   Package limits it to one package of the entry.  What it requires from
   the catalog is recorded before it.  An entry already in the file is
   replaced. }
-procedure ProjectAdd(Engine: TCompanion; const Filename, Name, Ref, Package: string);
+procedure ProjectAdd(Engine: TBroker; const Filename, Name, Ref, Package: string);
 { Installs exactly what the file names.  The index is not needed. }
-procedure ProjectRestore(Engine: TCompanion; const Filename: string; Build: TBuild; const Options: TInstallOptions);
+procedure ProjectRestore(Engine: TBroker; const Filename: string; Build: TBuild; const Options: TInstallOptions);
 { Compares the file with what a build, or compiler-only use, has: one
   object per release with name, site, key, tag, commit, state (ok,
   missing, different, withdrawn) and text. }
-function ProjectCheck(Engine: TCompanion; const Filename: string; Build: TBuild): TJSONArray;
+function ProjectCheck(Engine: TBroker; const Filename: string; Build: TBuild): TJSONArray;
 { Everything a build, or compiler-only use, has from catalogs, as the
   text of a project file.  Left names what could not be written. }
-function ExportText(Engine: TCompanion; Build: TBuild; Left: TStrings): string;
+function ExportText(Engine: TBroker; Build: TBuild; Left: TStrings): string;
 
 implementation
 
@@ -193,7 +193,7 @@ begin
   end;
 end;
 
-procedure ProjectAdd(Engine: TCompanion; const Filename, Name, Ref, Package: string);
+procedure ProjectAdd(Engine: TBroker; const Filename, Name, Ref, Package: string);
 var
   Existing, Added: TObjectList;
   All: TFPList;
@@ -248,7 +248,7 @@ begin
       Wanted := Release;
     end;
     if Engine.Catalog.IsWithdrawn(Wanted.Site, Wanted.Key, Wanted.Commit, Note, Since) then
-      raise EPkgError.Create('Release ' + Wanted.Tag + ' of ' + Wanted.Name + ' was withdrawn by its site: ' + Note + '. It was not recorded.');
+      raise EPkgError.Create('Release ' + Wanted.Tag + ' of ' + Wanted.Name + ' was withdrawn by its site: ' + WithStop(Note) + ' It was not recorded.');
     if Wanted.Packages.Count = 0 then raise EPkgError.Create('Entry has no installable packages: ' + Wanted.Name);
     Found := False;
     for I := 0 to Wanted.Packages.Count - 1 do
@@ -301,7 +301,7 @@ begin
   end;
 end;
 
-procedure ProjectRestore(Engine: TCompanion; const Filename: string; Build: TBuild; const Options: TInstallOptions);
+procedure ProjectRestore(Engine: TBroker; const Filename: string; Build: TBuild; const Options: TInstallOptions);
 var
   Entries: TObjectList;
   List: TFPList;
@@ -323,7 +323,7 @@ begin
   end;
 end;
 
-function ProjectCheck(Engine: TCompanion; const Filename: string; Build: TBuild): TJSONArray;
+function ProjectCheck(Engine: TBroker; const Filename: string; Build: TBuild): TJSONArray;
 var
   Entries: TObjectList;
   Rows: TJSONArray;
@@ -396,7 +396,7 @@ begin
   end;
 end;
 
-function ExportText(Engine: TCompanion; Build: TBuild; Left: TStrings): string;
+function ExportText(Engine: TBroker; Build: TBuild; Left: TStrings): string;
 var
   Rows, Packages: TJSONArray;
   Entries: TObjectList;

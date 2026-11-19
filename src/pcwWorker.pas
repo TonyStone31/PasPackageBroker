@@ -354,7 +354,7 @@ end;
 procedure TPcwWorker.Run(Job: TPcwJob);
 var
   Fetcher: THTTPFetcher;
-  Engine: TCompanion;
+  Engine: TBroker;
   Target: TBuild;
   Left: integer;
 begin
@@ -373,7 +373,7 @@ begin
       end;
       Exit;
     end;
-    Engine := TCompanion.Create(DataRoot, Fetcher);
+    Engine := TBroker.Create(DataRoot, Fetcher);
     try
       Engine.OnLog := @Log;
       Engine.OnConfirmCommands := @Confirm;
@@ -474,7 +474,7 @@ begin
     end;
     // What the window shows afterwards is read with a fresh engine, also
     // after a failure.
-    Engine := TCompanion.Create(DataRoot, Fetcher);
+    Engine := TBroker.Create(DataRoot, Fetcher);
     try
       try
         if Job.Kind in [jkRescan, jkAddBuild, jkAddIni] then Job.Builds := DiscoverBuilds;

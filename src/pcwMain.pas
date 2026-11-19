@@ -126,7 +126,7 @@ type
     // Set when the user picks an installation from the menu.
     FAskChosen: boolean;
     FClosing, FUpdating, FHasBusyPicture, FFilterChosen, FPicturesQueued, FNoticeQueued: boolean;
-    // PASPKG_TIMING in the environment writes how long the list work takes to the log.
+    // PPB_TIMING in the environment writes how long the list work takes to the log.
     FTiming: boolean;
     FDrawCount: integer;
     FDrawFirst, FDrawLast: QWord;
@@ -512,7 +512,7 @@ begin
   end;
   Pages.ActivePage := CatalogTab;
   DetailPages.ActivePage := AboutTab;
-  FTiming := GetEnvironmentVariable('PASPKG_TIMING') <> '';
+  FTiming := GetEnvironmentVariable('PPB_TIMING') <> '';
   FWorker := TPcwWorker.Create;
   FWorker.OnLog := @AddLog;
   FWorker.OnDone := @JobDone;

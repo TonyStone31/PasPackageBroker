@@ -1,8 +1,9 @@
-# Package Companion
+# PasPackageBroker
 
-Package Companion finds packages for the Lazarus and Free Pascal you already
-have and installs them through each build's own lazbuild. It has a window
-for exploring a catalog and a command line that does the same work. The
+PasPackageBroker, PPB for short, finds packages for the Lazarus and Free
+Pascal you already have and installs them through each build's own
+lazbuild. It has a window for exploring a catalog, `PasPackageBroker`, and
+a command line that does the same work, `ppb`. The
 engine under both is plain FPC with no GUI dependencies.
 
 Build with Free Pascal and its RTL and FCL packages, including `fpsha256`.
@@ -10,7 +11,7 @@ Build with Free Pascal and its RTL and FCL packages, including `fpsha256`.
 | Compiler | Command line | Window |
 | --- | --- | --- |
 | FPC 3.3.1 (trunk) | builds on Linux, Windows and macOS | builds with Lazarus trunk |
-| FPC 3.2.2 or 3.2.4 | builds. On Windows it then needs the OpenSSL DLLs, see below | builds with a stock Lazarus, from the `companion.res` in the repository |
+| FPC 3.2.2 or 3.2.4 | builds. On Windows it then needs the OpenSSL DLLs, see below | builds with a stock Lazarus, from the `paspackagebroker.res` in the repository |
 
 HTTPS on Linux and macOS uses the system OpenSSL libraries and certificate
 store. On Windows, built with FPC 3.3.1, it uses the TLS and the
@@ -23,7 +24,7 @@ OpenSSL does not read the Windows certificate store by itself.
 ./build.sh
 # Choose a compiler explicitly when needed
 FPC=/path/to/fpc ./build.sh
-# Copy bin/paspkg to a folder on PATH
+# Copy bin/ppb to a folder on PATH
 ```
 
 The product and command names are defined in `src/pcCommon.pas`.
@@ -127,78 +128,78 @@ package links (open each `.lpk` once in Lazarus, or run
 LAZBUILD=/path/to/lazbuild ./build-window.sh --pcp=/path/to/config
 ```
 
-This builds `bin/paspkg-gui`. `lazbuild companion.lpi` builds it as well.
+This builds `bin/PasPackageBroker`. `lazbuild paspackagebroker.lpi` builds it as well.
 On macOS `./build-macos.sh` builds it for Cocoa and puts it into
-`dist/Package Companion.app`. The program links `companion.res`, which
+`dist/PasPackageBroker.app`. The program links `paspackagebroker.res`, which
 holds the pictures and the version and is kept in the repository, so FPC
 3.2.2 and 3.2.4 build the window without a resource compiler.
-`build-window.sh` writes `companion.rc`, the list of pictures and the
-version, and compiles it into `companion.res` again when something changed
+`build-window.sh` writes `paspackagebroker.rc`, the list of pictures and the
+version, and compiles it into `paspackagebroker.res` again when something changed
 and an `fpcres` that reads `.rc` files is on PATH (it comes with FPC 3.3.1;
 `FPCRES=/path/to/fpcres` names one). Without it the script says so and
-builds with the `companion.res` that is there. `companion.manifest` is the Windows
+builds with the `paspackagebroker.res` that is there. `paspackagebroker.manifest` is the Windows
 manifest listed there: themed controls and sharp text on dense screens. Run it after changing `VERSION` or a
 picture in `images/` or `icons/`. The pictures `images/empty-96.png`,
 `images/building-96.png` and `images/installed-96.png` are optional, as are
 their `-192` versions for dense screens and `icons/companion.ico`, the icon
 Windows shows for the program file. The
-window's name is the command's name plus `WindowSuffix` in
-`src/pcCommon.pas`. The script stops when `companion.lpi` names another
-target.
+window's file name is `WindowName` in `src/pcCommon.pas`, where the
+product and command names are too. The script stops when
+`paspackagebroker.lpi` names another target.
 
 ## Commands
 
 ```sh
-paspkg site add https://example.org
-paspkg site add https://example.org --all
-paspkg site list
-paspkg site remove https://example.org
-paspkg site token https://example.org <token>
-paspkg refresh
-paspkg search graphics units
-paspkg search --works --build my-build
-paspkg search json --untested
-paspkg show repo
-paspkg builds
-paspkg builds add --lazarus /path/to/lazarus --config /path/to/config --name "My build"
-paspkg builds add --fpcupdeluxe /path/to/fpcupdeluxe.ini
-paspkg builds remove "My build"
-paspkg list --build my-build
-paspkg install repo --build my-build --dry-run
-paspkg install repo --build my-build --dry-run --json
-paspkg install repo --lazarus /path/to/lazarus --config /path/to/config --compile
-paspkg install repo --build my-build --compile --allow-commands --report
-paspkg install repo --build my-build --install-ide
-paspkg install repo --build my-build --allow-unreviewed
-paspkg install repo --fpc
-paspkg install repo@v1.2.0 --build my-build
-paspkg install --from https://example.org/thing.zip --build my-build
-paspkg install --from ./thing.zip --package ThingPkg --allow-unlisted --fpc
-paspkg install --from ../some/folder --name Thing --fpc
-paspkg list --fpc
-paspkg versions repo
-paspkg which SynEdit
-paspkg outdated
-paspkg update repo
-paspkg update
-paspkg hold repo
-paspkg unhold repo
-paspkg rollback repo --build my-build
-paspkg remove repo --build my-build
-paspkg remove repo --fpc
-paspkg audit
-paspkg project init
-paspkg project add repo
-paspkg project add repo@v1.2.0
-paspkg project restore --build my-build --compile
-paspkg project check --build my-build
-paspkg export --build my-build > packages.json
-paspkg import packages.json --build other-build
-paspkg clean --dry-run
-paspkg clean --all-versions
-paspkg doctor
-paspkg config count-installs off
-paspkg report
+ppb site add https://example.org
+ppb site add https://example.org --all
+ppb site list
+ppb site remove https://example.org
+ppb site token https://example.org <token>
+ppb refresh
+ppb search graphics units
+ppb search --works --build my-build
+ppb search json --untested
+ppb show repo
+ppb builds
+ppb builds add --lazarus /path/to/lazarus --config /path/to/config --name "My build"
+ppb builds add --fpcupdeluxe /path/to/fpcupdeluxe.ini
+ppb builds remove "My build"
+ppb list --build my-build
+ppb install repo --build my-build --dry-run
+ppb install repo --build my-build --dry-run --json
+ppb install repo --lazarus /path/to/lazarus --config /path/to/config --compile
+ppb install repo --build my-build --compile --allow-commands --report
+ppb install repo --build my-build --install-ide
+ppb install repo --build my-build --allow-unreviewed
+ppb install repo --fpc
+ppb install repo@v1.2.0 --build my-build
+ppb install --from https://example.org/thing.zip --build my-build
+ppb install --from ./thing.zip --package ThingPkg --allow-unlisted --fpc
+ppb install --from ../some/folder --name Thing --fpc
+ppb list --fpc
+ppb versions repo
+ppb which SynEdit
+ppb outdated
+ppb update repo
+ppb update
+ppb hold repo
+ppb unhold repo
+ppb rollback repo --build my-build
+ppb remove repo --build my-build
+ppb remove repo --fpc
+ppb audit
+ppb project init
+ppb project add repo
+ppb project add repo@v1.2.0
+ppb project restore --build my-build --compile
+ppb project check --build my-build
+ppb export --build my-build > packages.json
+ppb import packages.json --build other-build
+ppb clean --dry-run
+ppb clean --all-versions
+ppb doctor
+ppb config count-installs off
+ppb report
 ```
 
 An entry name, package name, or catalog key selects a whole entry. Resolve
@@ -285,7 +286,7 @@ link in Package Links.
 A project file lists the exact releases a project needs, so another
 computer installs the same ones.
 
-- `project init` writes an empty `paspkg.json` in the current folder.
+- `project init` writes an empty `ppb.json` in the current folder.
 - `project add <name>` records the current release of an entry, and
   `project add <name>@<tag or commit>` another one. What the entry requires
   from the catalog is recorded before it. A package name records only that
@@ -545,8 +546,8 @@ on to an http address.
 
 On Linux, settings, index caches, package files, and kept results use the
 XDG config, cache, and data folders. On Windows they are in
-`%LOCALAPPDATA%\paspkg`. On macOS they are in
-`~/Library/Application Support/paspkg` and `~/Library/Caches/paspkg`. `--packages-root /path/to/packages` changes the
+`%LOCALAPPDATA%\ppb`. On macOS they are in
+`~/Library/Application Support/ppb` and `~/Library/Caches/ppb`. `--packages-root /path/to/packages` changes the
 package destination for that invocation. Reuse it for later commands.
 Archives are checked against their pinned size and SHA-256, then unpacked
 under `<packages root>/<entry folder>/<first 12 commit digits>/`. The entry

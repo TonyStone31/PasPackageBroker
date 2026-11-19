@@ -6,11 +6,11 @@
 !/build.sh
 !/build-window.sh
 !/build-macos.sh
-!/companion.lpi
-!/companion.lpr
-!/companion.rc
-!/companion.res
-!/companion.manifest
+!/paspackagebroker.lpi
+!/paspackagebroker.lpr
+!/paspackagebroker.rc
+!/paspackagebroker.res
+!/paspackagebroker.manifest
 !/src/
 !/src/*.pas
 !/src/*.lpr

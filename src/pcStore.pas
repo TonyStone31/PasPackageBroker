@@ -20,7 +20,8 @@ type
       package files found.  Name is the entry's name, '' for the source's own. }
     function FetchUnlisted(const Source, Name: string; E: TCatalogEntry): string;
     function Manifests: TStringList;
-    procedure RecordUse(E: TCatalogEntry; P: TCatalogPackage; Build: TBuild);
+    // Records that a build, or compiler-only use for nil, uses a package.  False when that was recorded already.
+    function RecordUse(E: TCatalogEntry; P: TCatalogPackage; Build: TBuild): boolean;
     procedure WriteCompilerConfig;
     function IsReferenced(const Folder: string; Builds: TObjectList): boolean;
   end;
@@ -610,7 +611,7 @@ begin
   end;
 end;
 
-procedure TPackageStore.RecordUse(E: TCatalogEntry; P: TCatalogPackage; Build: TBuild);
+function TPackageStore.RecordUse(E: TCatalogEntry; P: TCatalogPackage; Build: TBuild): boolean;
 var
   Data: TJSONData;
   O, U: TJSONObject;
@@ -618,6 +619,7 @@ var
   I: integer;
   ID, Filename: string;
 begin
+  Result := False;
   Filename := EntryFolder(E) + PathDelim + ManifestName;
   Data := ReadJSON(Filename);
   try
@@ -639,6 +641,7 @@ begin
     end;
     Users.Add(U);
     WriteJSON(Filename, O);
+    Result := True;
   finally
     Data.Free;
   end;
