@@ -456,7 +456,7 @@ begin
           ;
       end;
     Result.Add(TJSONObject.Create(['name', E.Name, 'key', E.Key, 'site', E.Site, 'identity', E.Identity, 'stars', E.Stars, 'tested', Tested,
-      'named', NamedFor(E, PackageName) >= 2, 'reviewed', E.Offered]));
+      'named', NamedFor(E, PackageName) >= 2, 'reviewed', E.Offered, 'programs', E.Programs]));
   end;
 end;
 

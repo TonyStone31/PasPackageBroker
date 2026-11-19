@@ -203,6 +203,9 @@ type
     // The category links on the About page and where they are drawn.
     FCategoryLinks: array of string;
     FCategoryRects: array of TRect;
+    // The link that opens the list of program files on the About page, and whether it is open.
+    FProgramsRect: TRect;
+    FProgramsOpen: boolean;
     procedure FillCategories(Counts: TStringList);
     function AnySiteWantsAll(out Known: boolean): boolean;
     function CategoryAt(X, Y: integer): string;
@@ -1300,6 +1303,7 @@ begin
   if O.Get('named', False) then Result := Result + ', named for the package'
   else
     Result := Result + ', carries a copy';
+  if O.Get('programs', int64(0)) > 0 then Result := Result + ', contains ' + ProgramCount(O.Get('programs', int64(0)));
 end;
 
 { Only projects the site has not reviewed carry a package the step needs:
@@ -2456,16 +2460,24 @@ end;
 
 procedure TPcwMainForm.DetailPaintMouseMove(Sender: TObject; Shift: TShiftState; X, Y: integer);
 begin
-  if CategoryAt(X, Y) <> '' then DetailPaint.Cursor := crHandPoint
+  if (CategoryAt(X, Y) <> '') or PtInRect(FProgramsRect, Point(X, Y)) then DetailPaint.Cursor := crHandPoint
   else
     DetailPaint.Cursor := crDefault;
 end;
 
-{ A category on the About page narrows the list to it. }
+{ A category on the About page narrows the list to it.  The link after
+  the program files opens or closes their list. }
 procedure TPcwMainForm.DetailPaintMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: integer);
 var
   Category: string;
 begin
+  if (Button = mbLeft) and PtInRect(FProgramsRect, Point(X, Y)) then
+  begin
+    FProgramsOpen := not FProgramsOpen;
+    LayoutAbout;
+    DetailPaint.Invalidate;
+    Exit;
+  end;
   Category := CategoryAt(X, Y);
   if (Button <> mbLeft) or (Category = '') then Exit;
   FCategory := Category;
@@ -2672,6 +2684,7 @@ begin
   if Built > 0 then Inc(W, C.TextWidth(Words) + Scale96ToFont(22));
   if Failed > 0 then Inc(W, C.TextWidth('fails on ' + IntToStr(Failed)) + Scale96ToFont(22));
   if not E.Offered then Inc(W, C.TextWidth('not reviewed') + Scale96ToFont(22));
+  if E.Programs > 0 then Inc(W, C.TextWidth('contains programs') + Scale96ToFont(22));
   if X + W > Right + Scale96ToFont(6) then
   begin
     if Built > 0 then Pill('builds on ' + IntToStr(Built), GreenBase);
@@ -2683,6 +2696,7 @@ begin
     if Failed > 0 then Pill('fails on ' + IntToStr(Failed), RedBase);
   end;
   if not E.Offered then Pill('not reviewed', GrayBase);
+  if E.Programs > 0 then Pill('contains programs', GrayBase);
   C.Brush.Style := bsSolid;
 end;
 
@@ -2768,6 +2782,7 @@ begin
   if E.Identity <> FAboutFor then
   begin
     FAboutFor := E.Identity;
+    FProgramsOpen := False;
     DetailBox.VertScrollBar.Position := 0;
   end;
   LayoutAbout;
@@ -2807,8 +2822,10 @@ var
   Planned, CompilerOnly: boolean;
   Items: TJSONArray;
   O: TJSONObject;
-  Category: string;
+  Category, Link, Path: string;
   Tall: integer;
+  Scan: TArchiveScan;
+  Shade: TColor;
 
   procedure Put(AX, AY: integer; const Body: string; Color: TColor; Bold: boolean = False);
   begin
@@ -3044,6 +3061,7 @@ begin
   B := SelectedBuild;
   FCategoryLinks := nil;
   FCategoryRects := nil;
+  FProgramsRect := Rect(0, 0, 0, 0);
   if E = nil then Exit;
   C.Font.Assign(Font);
   C.Brush.Style := bsClear;
@@ -3101,6 +3119,51 @@ begin
     Words := 'The site lists this package and has not looked at it yet.';
     if E.Requests > 0 then Words := Words + ' ' + Plural(E.Requests, 'member asked', 'members asked') + ' for this to be offered.';
     Inc(Y, Wrapped(X, Y, W - M - X, 2, Words, Fore));
+  end;
+  // What virus scanners said of the archive, and the programs it holds.
+  if E.ZipURL <> '' then
+  begin
+    Shade := Muted;
+    for Scan in E.Scans do
+      if Scan.Outcome = 'found' then Shade := Mix(clWindowText, RedBase, 0.75);
+    Inc(Y, Wrapped(M, Y, W - 2 * M, 2, E.ScanText, Shade));
+  end;
+  Words := E.ProgramsText;
+  if (Words <> '') and E.ProgramsAllNamed then Inc(Y, Wrapped(M, Y, W - 2 * M, 2, Words, Muted))
+  else if Words <> '' then
+  begin
+    // The whole list opens under the line.
+    if FProgramsOpen then Link := 'Hide the list'
+    else
+      Link := 'Show the list';
+    if Wide(Words) + Gap + Wide(Link) <= W - 2 * M then
+    begin
+      Put(M, Y, Words, Muted);
+      X := M + Wide(Words) + Gap;
+    end
+    else
+    begin
+      Inc(Y, Wrapped(M, Y, W - 2 * M, 2, Words, Muted));
+      X := M;
+    end;
+    Put(X, Y, Link, LinkColor);
+    FProgramsRect := Rect(X, Y, X + Wide(Link), Y + LH - Scale96ToFont(4));
+    Inc(Y, LH);
+    if FProgramsOpen then
+    begin
+      for Path in E.ProgramFiles do
+      begin
+        Put(M + Scale96ToFont(16), Y, Fit(C, Path, W - 2 * M - Scale96ToFont(16)), Muted);
+        Inc(Y, C.TextHeight('Ag') + Scale96ToFont(3));
+      end;
+      if E.Programs > Length(E.ProgramFiles) then
+      begin
+        Put(M + Scale96ToFont(16), Y, Fit(C, 'and ' + IntToStr(E.Programs - Length(E.ProgramFiles)) + ' more the site does not name',
+          W - 2 * M - Scale96ToFont(16)), Muted);
+        Inc(Y, C.TextHeight('Ag') + Scale96ToFont(3));
+      end;
+      Inc(Y, Scale96ToFont(6));
+    end;
   end;
   // Mirrors and forks share names: a small line says there are others.
   J := 0;
@@ -4621,6 +4684,13 @@ begin
   StartInstall(Sender = CompileButton, Sender = IDEButton, False);
 end;
 
+{ " It contains 7 program files." for a question, '' without any. }
+function ContainsText(E: TCatalogEntry): string;
+begin
+  Result := '';
+  if E.Programs > 0 then Result := ' It contains ' + ProgramCount(E.Programs) + '.';
+end;
+
 { Confirm asks first in the notice bar, as does an entry the site has not
   reviewed.  An IDE install always asks in a dialog of its own. }
 procedure TPcwMainForm.StartInstall(Compile, IDE, Confirm: boolean);
@@ -4635,7 +4705,7 @@ begin
   if IDE then
   begin
     Body := 'This adds the design-time packages of ' + E.Name + ' to ' + TargetText(B) + ' and rebuilds that IDE.' + LineEnding + LineEnding;
-    if not E.Offered then Body := Body + 'The site has not reviewed ' + E.Name + ' yet.' + LineEnding + LineEnding;
+    if not E.Offered then Body := Body + 'The site has not reviewed ' + E.Name + ' yet.' + ContainsText(E) + LineEnding + LineEnding;
     Body := Body + 'Lazarus folder: ' + B.Directory + LineEnding + 'Config folder: ' + B.Config + LineEnding + LineEnding +
       'The rebuild can take several minutes. Close that IDE first.';
     if QuestionDlg('Rebuild the Lazarus IDE?', Body, mtWarning, [mrYes, 'Rebuild the IDE', mrCancel, 'Cancel', 'IsDefault'], 0) <> mrYes then Exit;
@@ -4649,7 +4719,7 @@ begin
     FInstallAsk.Entry := E.Identity;
     FInstallAsk.Title := E.Name;
     FInstallAsk.Compile := Compile;
-    if not E.Offered then Ask('The site has not reviewed ' + E.Name + ' yet. Install it into ' + TargetText(B) + ' anyway?', mtWarning,
+    if not E.Offered then Ask('The site has not reviewed ' + E.Name + ' yet.' + ContainsText(E) + ' Install it into ' + TargetText(B) + ' anyway?', mtWarning,
         [mrYes, 'Install', mrCancel, 'Cancel'], 'install')
     else
       Ask('Install ' + E.Name + ' into ' + TargetText(B) + '?', mtConfirmation, [mrYes, 'Install', mrCancel, 'Cancel'], 'install');

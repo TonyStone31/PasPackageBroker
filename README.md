@@ -42,7 +42,8 @@ version, summary and rating, and badges that say whether it was reported to
 build with your installation ("works with yours", "fails with yours", "not
 tested with yours"), on how many setups it builds or fails, and whether the
 site has reviewed it. A release its site withdrew has a red "withdrawn"
-badge. Search filters as you type. With "by unit" checked beside the search
+badge, and "contains programs" one whose archive holds program or script
+files. Search filters as you type. With "by unit" checked beside the search
 box, the text is a unit name: the sites are asked which packages have that
 unit, and each package found names it ("has unit BGRABitmap"). The filter
 beside it shows
@@ -52,7 +53,9 @@ of the index, each with the number of packages the other choices leave.
 The list can be sorted by name, rating, stars, or newest release.
 
 Select a package to see it. "About" is its front page: one line that says
-whether it builds with your installation, the release with its date, commit
+whether it builds with your installation, which virus scanners of the site
+looked at its archive and how many program files it holds (with "Show the
+list" for their paths), the release with its date, commit
 and download size, the license, the categories (a click on one narrows the
 list to it), the ratings, and a card for each package
 file with what it requires. A requirement is marked as present in your
@@ -341,7 +344,11 @@ index. Run `refresh` to check for newer releases before `outdated` or
 `site add <url> --all` asks that site for its whole index, including
 entries the site has not reviewed. `search` and `show` mark those entries
 with "(not reviewed)". `show` also prints the build results the site has
-collected, one line per environment.
+collected, one line per environment. `show` and the window say which
+scanners looked at the archive and how many program files it holds. `search --json` and
+`show --json` carry the site's `scans`, `programs` and `program_files`.
+An entry the site has not reviewed and a project offered for a requirement
+say "contains N program files" in the questions about them.
 
 `search --works`, `--untested` and `--fails` list entries by what the site's
 build reports say for the chosen build: a report counts when it was made
@@ -622,6 +629,15 @@ What these questions do not cover:
 - The site decides which archive and which checksum the index names. The
   checksum proves the download is the file the site meant, not that the
   file is harmless.
+- "Scanned by ClamAV on 19 Nov 2026: no known malware found" means the
+  site ran that scanner over the archive on that day, with the signatures
+  it had then, and it named nothing. It does not mean the code is harmless:
+  a scanner knows only malware that was reported before, and source code
+  that does harm when compiled or run is not malware to it. A release a
+  scanner names is hidden by pascal.chat. "Not scanned yet" means the site
+  has no result for that archive. "Program files" are files in the archive
+  that a system can run or load as they are (.exe, .dll, .so, .bat,
+  scripts and the like), counted by their names.
 
 ## Finding Lazarus builds and compilers
 

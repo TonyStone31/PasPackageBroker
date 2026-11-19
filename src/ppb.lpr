@@ -908,6 +908,16 @@ type
     WriteLn(Printable(E.Identity));
     WriteLn(Printable(E.URL));
     WriteLn('Release: ', Printable(E.Tag), ' ', Printable(E.Commit));
+    WriteLn(E.ScanText);
+    if E.ProgramsText <> '' then
+    begin
+      WriteLn(E.ProgramsText);
+      if not E.ProgramsAllNamed then
+      begin
+        for S in E.ProgramFiles do WriteLn('  ', S);
+        if E.Programs > Length(E.ProgramFiles) then WriteLn('  and ', E.Programs - Length(E.ProgramFiles), ' more');
+      end;
+    end;
     WriteLn('License: ', Printable(E.License));
     if E.Categories <> '' then WriteLn('Categories: ', Printable(string.Join(', ', E.CategoryNames)));
     for I := 0 to E.Packages.Count - 1 do

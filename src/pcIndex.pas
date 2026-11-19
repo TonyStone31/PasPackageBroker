@@ -11,6 +11,13 @@ type
   TRequirements = array of TRequirement;
   TCatalogEntry = class;
 
+  // One virus scanner's result for a release's archive, as its site reports
+  // it.  Outcome is clean, error or found.
+  TArchiveScan = record
+    Scanner, Version, Outcome, When: string;
+  end;
+  TArchiveScans = array of TArchiveScan;
+
   TCatalogPackage = class
   public
     Entry: TCatalogEntry;
@@ -40,6 +47,12 @@ type
     // Installs the site has counted and members who asked for the entry.
     Installs, Requests: int64;
     Packages: TObjectList;
+    // The scans of the archive, none when the site has not scanned it.
+    Scans: TArchiveScans;
+    // Programs and scripts in the archive, -1 when the site has not counted
+    // them, and the paths of the first of them.
+    Programs: int64;
+    ProgramFiles: TStringArray;
     constructor Create;
     destructor Destroy; override;
     function Identity: string;
@@ -50,6 +63,13 @@ type
       site's own name and the readable one both match. }
     function InCategory(const Wanted: string): boolean;
     function Mark: string;
+    { "Scanned by ClamAV on 19 Nov 2026: no known malware found.", what
+      could not be scanned, or "Not scanned yet." }
+    function ScanText: string;
+    { "Contains 7 program files (doc/dot.bat, ...).", '' when none are known. }
+    function ProgramsText: string;
+    { True when ProgramsText names every program file. }
+    function ProgramsAllNamed: boolean;
     procedure ResultLines(Lines: TStrings);
     function ToJSON: TJSONObject;
   end;
@@ -141,6 +161,11 @@ const
   // The most a releases or units answer may hold.
   AnswerLimit = 8 * 1024 * 1024;
 
+{ "1 program file", "7 program files". }
+function ProgramCount(N: int64): string;
+{ The scans and program files of a release as the index and the releases
+  route give them, kept on E.  Missing or odd values count as not known. }
+procedure ReadArchiveFacts(E: TCatalogEntry; Release: TJSONObject);
 { The packages of a release as the index and the releases route give
   them, added to E.  Raises for one that cannot be used. }
 procedure ReadPackages(E: TCatalogEntry; Packages: TJSONArray);
@@ -195,7 +220,7 @@ uses fphttpclient,
   // HTTPS: Windows has its own TLS and certificate store, in a unit that
   // came with FPC 3.3.1.  Elsewhere, and with an older compiler, OpenSSL.
   {$if defined(windows) and (FPC_FULLVERSION >= 30301)}schannelsslsockets{$else}opensslsockets{$endif},
-  jsonparser, StrUtils;
+  jsonparser, StrUtils, DateUtils;
 
 type
   TLimitedStream = class(TStream)
@@ -615,6 +640,7 @@ constructor TCatalogEntry.Create;
 begin
   inherited Create;
   Offered := True;
+  Programs := -1;
   Packages := TObjectList.Create(True);
 end;
 
@@ -679,6 +705,123 @@ begin
     Result := ' (not reviewed)';
 end;
 
+function ProgramCount(N: int64): string;
+begin
+  if N = 1 then Result := '1 program file'
+  else
+    Result := IntToStr(N) + ' program files';
+end;
+
+{ "A", "A and B", "A, B and C". }
+function JoinedNames(const Names: TStringArray): string;
+var
+  I: integer;
+begin
+  Result := '';
+  for I := 0 to High(Names) do
+    if I = 0 then Result := Names[I]
+    else if I = High(Names) then Result := Result + ' and ' + Names[I]
+    else
+      Result := Result + ', ' + Names[I];
+end;
+
+function TCatalogEntry.ScanText: string;
+const
+  Months: array[1..12] of string = ('Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec');
+var
+  Clean, Failed, Found: TStringArray;
+  Scan: TArchiveScan;
+  Latest, When: TDateTime;
+  Words: string;
+
+  procedure Add(var Names: TStringArray; const Name: string);
+  begin
+    SetLength(Names, Length(Names) + 1);
+    Names[High(Names)] := Name;
+  end;
+
+begin
+  Clean := nil;
+  Failed := nil;
+  Found := nil;
+  Latest := 0;
+  for Scan in Scans do
+    if Scan.Outcome = 'clean' then
+    begin
+      Add(Clean, Scan.Scanner);
+      if TryISO8601ToDate(Scan.When, When, True) and (When > Latest) then Latest := When;
+    end
+    else if Scan.Outcome = 'error' then Add(Failed, Scan.Scanner)
+    else
+      Add(Found, Scan.Scanner);
+  Result := '';
+  if Found <> nil then Result := JoinedNames(Found) + ' reported known malware in it.';
+  if Clean <> nil then
+  begin
+    Words := 'Scanned by ' + JoinedNames(Clean);
+    if Latest > 0 then Words := Words + ' on ' + IntToStr(DayOf(Latest)) + ' ' + Months[MonthOf(Latest)] + ' ' + IntToStr(YearOf(Latest));
+    Result := Trim(Result + ' ' + Words + ': no known malware found.');
+  end;
+  if Failed <> nil then Result := Trim(Result + ' ' + JoinedNames(Failed) + ' could not scan it fully.');
+  if Result = '' then Result := 'Not scanned yet.';
+end;
+
+function TCatalogEntry.ProgramsAllNamed: boolean;
+begin
+  Result := (Programs = Length(ProgramFiles)) and (Length(ProgramFiles) <= 2);
+end;
+
+function TCatalogEntry.ProgramsText: string;
+begin
+  Result := '';
+  if Programs <= 0 then Exit;
+  Result := 'Contains ' + ProgramCount(Programs);
+  if ProgramsAllNamed then Result := Result + ' (' + string.Join(', ', ProgramFiles) + ')'
+  else if ProgramFiles <> nil then Result := Result + ' (' + ProgramFiles[0] + ', ...)';
+  Result := Result + '.';
+end;
+
+procedure ReadArchiveFacts(E: TCatalogEntry; Release: TJSONObject);
+const
+  // The site sends the first 20 paths.
+  MostFiles = 100;
+var
+  List: TJSONArray;
+  Item: TJSONData;
+  Scan: TArchiveScan;
+  I: integer;
+begin
+  E.Scans := nil;
+  E.Programs := -1;
+  E.ProgramFiles := nil;
+  List := TJSONArray(Release.Find('scans', jtArray));
+  if List <> nil then
+    for I := 0 to List.Count - 1 do
+    begin
+      if not (List[I] is TJSONObject) then Continue;
+      Scan.Scanner := Trim(Printable(TJSONObject(List[I]).Get('scanner', '')));
+      Scan.Version := Printable(TJSONObject(List[I]).Get('version', ''));
+      Scan.Outcome := LowerCase(TJSONObject(List[I]).Get('result', ''));
+      Scan.When := Printable(TJSONObject(List[I]).Get('when', ''));
+      // A result of another kind is not understood: it counts as no scan.
+      if (Scan.Scanner = '') or not AnsiMatchStr(Scan.Outcome, ['clean', 'error', 'found']) then Continue;
+      SetLength(E.Scans, Length(E.Scans) + 1);
+      E.Scans[High(E.Scans)] := Scan;
+    end;
+  Item := Release.Find('programs', jtNumber);
+  if (Item <> nil) and (TJSONNumber(Item).NumberType <> ntFloat) and (Item.AsInt64 >= 0) then E.Programs := Item.AsInt64;
+  if E.Programs < 0 then Exit;
+  List := TJSONArray(Release.Find('program_files', jtArray));
+  if List <> nil then
+    for I := 0 to List.Count - 1 do
+      if (List[I].JSONType = jtString) and (Trim(List[I].AsString) <> '') and (Length(E.ProgramFiles) < MostFiles) then
+      begin
+        SetLength(E.ProgramFiles, Length(E.ProgramFiles) + 1);
+        E.ProgramFiles[High(E.ProgramFiles)] := Printable(List[I].AsString);
+      end;
+  if E.Programs < Length(E.ProgramFiles) then E.Programs := Length(E.ProgramFiles);
+end;
+
 procedure TCatalogEntry.ResultLines(Lines: TStrings);
 var
   I, N: integer;
@@ -705,6 +848,8 @@ var
   A, R: TJSONArray;
   P: TCatalogPackage;
   Q: TRequirement;
+  Scan: TArchiveScan;
+  S: string;
   O, L: TJSONObject;
   I: integer;
 begin
@@ -714,6 +859,20 @@ begin
   L := TJSONObject.Create(['tag', Tag, 'commit', Commit, 'released', Released, 'zip', ZipURL, 'size', Size, 'sha256', SHA256, 'moved', Moved]);
   Result.Add('latest', L);
   if Results <> nil then L.Add('results', Results.Clone);
+  // As the site gives them: absent when not scanned or not counted.
+  if Scans <> nil then
+  begin
+    R := TJSONArray.Create;
+    L.Add('scans', R);
+    for Scan in Scans do R.Add(TJSONObject.Create(['scanner', Scan.Scanner, 'version', Scan.Version, 'result', Scan.Outcome, 'when', Scan.When]));
+  end;
+  if Programs >= 0 then
+  begin
+    L.Add('programs', Programs);
+    R := TJSONArray.Create;
+    L.Add('program_files', R);
+    for S in ProgramFiles do R.Add(S);
+  end;
   A := TJSONArray.Create;
   L.Add('packages', A);
   for I := 0 to Packages.Count - 1 do
@@ -941,6 +1100,7 @@ var
     if E.SHA256 = '' then raise EPkgError.Create('The site has no checksum of its archive yet');
     if not IsHex(E.SHA256, 64, 64) then raise EPkgError.Create('The SHA-256 is malformed');
     if L.Get('results', TJSONArray(nil)) <> nil then E.Results := TJSONArray(L.Arrays['results'].Clone);
+    ReadArchiveFacts(E, L);
     Packages := L.Get('packages', TJSONArray(nil));
     if Packages = nil then Exit;
     ReadPackages(E, Packages);
@@ -1048,6 +1208,7 @@ var
   Data: TJSONData;
   List, Packages: TJSONArray;
   I: integer;
+  Member: string;
   R, Row: TJSONObject;
 begin
   if E.ID <= 0 then raise EPkgError.Create('The index gives no number for ' + E.Name + ', so its releases cannot be asked for.');
@@ -1066,6 +1227,9 @@ begin
       Row := TJSONObject.Create(['tag', R.Get('tag', ''), 'commit', LowerCase(R.Get('commit', '')), 'released', Shown(R, 'released'), 'zip',
         R.Get('zip', ''), 'size', R.Get('size', int64(0)), 'sha256', LowerCase(R.Get('sha256', '')), 'moved', R.Get('moved', False),
         'withdrawn', R.Get('withdrawn', False), 'withdrawn_note', Shown(R, 'withdrawn_note')]);
+      // The scans and program files, read by ReleaseEntry.
+      for Member in ['scans', 'programs', 'program_files'] do
+        if R.Find(Member) <> nil then Row.Add(Member, R.Find(Member).Clone);
       Packages := R.Get('packages', TJSONArray(nil));
       if Packages <> nil then Row.Add('packages', Packages.Clone)
       else
@@ -1105,6 +1269,7 @@ begin
     if not IsHex(Result.SHA256, 64, 64) or (Result.Size <= 0) or (Result.ZipURL = '') then
       raise EPkgError.Create('The site has no archive data for release ' + Printable(Result.Tag) + ' of ' + E.Name + ', so it cannot be installed from the catalog.');
     if HasControls(Result.Tag) or HasControls(Result.ZipURL) then raise EPkgError.Create('Control character in the release');
+    ReadArchiveFacts(Result, Release);
     if Release.Get('packages', TJSONArray(nil)) <> nil then ReadPackages(Result, Release.Arrays['packages']);
   except
     Result.Free;

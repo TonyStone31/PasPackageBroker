@@ -811,6 +811,7 @@ begin
         Reason := Reason + 'from another site';
       end;
       if Reason = '' then Continue;
+      if E.Programs > 0 then Reason := Reason + ', contains ' + ProgramCount(E.Programs);
       Items.Add(TJSONObject.Create(['name', E.Name, 'site', E.Site, 'key', E.Key, 'reason', Reason, 'dependency', E <> Wanted, 'asked',
         (E = Wanted) and Options.WantedAsked]));
       if E = Wanted then Log(E.Name + ' is ' + Reason + ' [' + E.Identity + ']')
@@ -890,6 +891,7 @@ begin
       if C.Get('named', False) then Words := Words + 'named for the package'
       else
         Words := Words + 'carries a copy';
+      if C.Get('programs', int64(0)) > 0 then Words := Words + '  contains ' + ProgramCount(C.Get('programs', int64(0)));
       if J = 0 then Words := Words + '  (first in the usual order)';
       List := List + LineEnding + Words;
     end;
