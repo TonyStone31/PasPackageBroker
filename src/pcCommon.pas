@@ -36,7 +36,17 @@ const
 type
   EPkgError = class(Exception);
   EUsage = class(EPkgError);
+  // A file written a moment ago is gone or cannot be opened: an antivirus took it.
+  EVanished = class(EPkgError)
+  public
+    Path: string;
+  end;
+
   TLogEvent = procedure(const S: string) of object;
+  { What a log line says, for a log that shows it in a color.  The tool
+    kinds are lines of lazbuild and the compiler passed through. }
+  TLogKind = (lkInfo, lkStep, lkCommand, lkSuccess, lkWarning, lkError, lkTool, lkToolError, lkToolWarning, lkToolHint, lkToolQuiet);
+  TLogKindEvent = procedure(Kind: TLogKind; const S: string) of object;
 
 var
   // The most an archive may unpack to.  A test can lower it.
@@ -86,6 +96,24 @@ function FolderSize(const Path: string): int64;
   that reverse or hide text, are shown as codes.  KeepLines leaves line
   ends as they are, for output that has several lines. }
 function Printable(const S: string; KeepLines: boolean = False): string;
+{ Whether a system error says an antivirus blocked or removed the file:
+  ERROR_VIRUS_INFECTED (225) and ERROR_VIRUS_DELETED (226) on Windows. }
+function AntivirusError(Code: integer): boolean;
+{ Whether a program's output says that a file it wanted was blocked or
+  removed by an antivirus, in the words of this system. }
+function AntivirusOutput(const Output: string): boolean;
+{ Who takes such a file away, in the words of this system. }
+function AntivirusName: string;
+{ The sentence after a report of such a file: where the user sees more. }
+function AntivirusMore: string;
+{ S cut into lines at CR LF, LF or a lone CR.  A line end at the very end
+  makes no empty last line. }
+procedure SplitLines(const S: string; Lines: TStrings);
+{ The kind of a line of lazbuild or compiler output, from its words. }
+function ToolLineKind(const Line: string): TLogKind;
+{ The line of tool output that says best why it failed: the first error,
+  else the last line that is not empty. }
+function ToolFailure(const Output: string): string;
 function HasControls(const S: string): boolean;
 { A text as a sentence: with a period at its end unless it ends in one, or
   in a question or exclamation mark.  WithoutStop takes those away. }
@@ -121,8 +149,11 @@ procedure CheckNoLinks(const Path: string);
 procedure DeleteTree(const Path: string);
 { Runs Exe and returns its exit code, with its output and errors in
   Output.  PathFirst, when given, is put in front of PATH for that program
-  alone: the environment of this program is not changed. }
-function RunCommand(const Exe: string; Args: TStrings; out Output: string; const WorkDir: string = ''; TimeoutMS: integer = 0; const PathFirst: string = ''): integer;
+  alone: the environment of this program is not changed.  OnLine, when
+  given, gets each line of the output as it comes.  A program without a
+  console of its own (the window on Windows) starts it with none either. }
+function RunCommand(const Exe: string; Args: TStrings; out Output: string; const WorkDir: string = ''; TimeoutMS: integer = 0;
+  const PathFirst: string = ''; OnLine: TLogEvent = nil): integer;
 function CommandText(const Exe: string; Args: TStrings): string;
 function ExeSuffix: string;
 procedure SplitArguments(const Text: string; Args: TStrings);
@@ -228,7 +259,8 @@ var
 begin
   Result := '';
   Source := S;
-  if KeepLines then Source := StringReplace(Source, #13#10, #10, [rfReplaceAll]);
+  // A lone CR ends a line as well: the log shows each line as one.
+  if KeepLines then Source := StringReplace(StringReplace(Source, #13#10, #10, [rfReplaceAll]), #13, #10, [rfReplaceAll]);
   N := Length(Source);
   I := 1;
   while I <= N do
@@ -255,6 +287,98 @@ begin
     else
       Result := Result + C;
     Inc(I);
+  end;
+end;
+
+function AntivirusError(Code: integer): boolean;
+begin
+  {$ifdef windows}
+  Result := (Code = 225) or (Code = 226);
+  {$else}
+  Result := False;
+  {$endif}
+end;
+
+function AntivirusOutput(const Output: string): boolean;
+begin
+  {$ifdef windows}
+  Result := (Pos(WithoutStop(SysErrorMessage(225)), Output) > 0) or (Pos(WithoutStop(SysErrorMessage(226)), Output) > 0);
+  {$else}
+  Result := False;
+  {$endif}
+end;
+
+function AntivirusName: string;
+begin
+  {$ifdef windows}
+  Result := 'Windows Defender (or your antivirus)';
+  {$else}
+  Result := 'Your antivirus or another program';
+  {$endif}
+end;
+
+function AntivirusMore: string;
+begin
+  {$ifdef windows}
+  Result := ' Windows Security names what it found under Protection history.';
+  {$else}
+  Result := '';
+  {$endif}
+end;
+
+procedure SplitLines(const S: string; Lines: TStrings);
+var
+  I, Start: integer;
+begin
+  Lines.Clear;
+  Start := 1;
+  I := 1;
+  while I <= Length(S) do
+  begin
+    if S[I] in [#10, #13] then
+    begin
+      Lines.Add(Copy(S, Start, I - Start));
+      if (S[I] = #13) and (I < Length(S)) and (S[I + 1] = #10) then Inc(I);
+      Start := I + 1;
+    end;
+    Inc(I);
+  end;
+  if Start <= Length(S) then Lines.Add(Copy(S, Start, MaxInt))
+  else if S = '' then Lines.Add('');
+end;
+
+function ToolLineKind(const Line: string): TLogKind;
+var
+  L: string;
+begin
+  L := LowerCase(Line);
+  // The compiler writes "file(12,3) Error: ...", lazbuild "Error: (lazarus) ...".
+  if (Pos('error:', L) > 0) or (Pos('fatal:', L) > 0) then Result := lkToolError
+  else if Pos('warning:', L) > 0 then Result := lkToolWarning
+  else if (Pos('hint:', L) > 0) or (Pos('note:', L) > 0) then Result := lkToolHint
+  // What every compile says, of no news.
+  else if (Trim(L) = '') or (Pos('lines compiled', L) > 0) or (Pos(' issued', L) > 0) or (Pos('target os:', L) > 0) or (Pos('copyright (c)', L) > 0) or
+    (Pos('free pascal compiler version', L) > 0) or (Pos('compiling ', L) > 0) or (Pos('assembling ', L) > 0) or (Pos('linking ', L) > 0) or (Pos('info: (lazarus)', L) > 0) then
+    Result := lkToolQuiet
+  else
+    Result := lkTool;
+end;
+
+function ToolFailure(const Output: string): string;
+var
+  Lines: TStringList;
+  I: integer;
+begin
+  Result := '';
+  Lines := TStringList.Create;
+  try
+    SplitLines(Output, Lines);
+    for I := 0 to Lines.Count - 1 do
+      if ToolLineKind(Lines[I]) = lkToolError then Exit(Trim(Lines[I]));
+    for I := Lines.Count - 1 downto 0 do
+      if Trim(Lines[I]) <> '' then Exit(Trim(Lines[I]));
+  finally
+    Lines.Free;
   end;
 end;
 
@@ -980,7 +1104,47 @@ begin
   for S in Args do Result := Result + ' ' + AnsiQuotedStr(S, '"');
 end;
 
-function RunCommand(const Exe: string; Args: TStrings; out Output: string; const WorkDir: string; TimeoutMS: integer; const PathFirst: string): integer;
+{$ifdef windows}
+// A job holds the program and everything it starts, so a compiler that
+// lazbuild started ends with it.
+function CreateJobObjectW(Security: pointer; Name: pwidechar): THandle; stdcall; external 'kernel32' Name 'CreateJobObjectW';
+function AssignProcessToJobObject(Job, Process: THandle): longbool; stdcall; external 'kernel32' Name 'AssignProcessToJobObject';
+function TerminateJobObject(Job: THandle; Code: longword): longbool; stdcall; external 'kernel32' Name 'TerminateJobObject';
+function SetInformationJobObject(Job: THandle; InfoClass: longword; Info: pointer; Size: longword): longbool; stdcall;
+  external 'kernel32' Name 'SetInformationJobObject';
+function GetConsoleWindow: THandle; stdcall; external 'kernel32' Name 'GetConsoleWindow';
+
+type
+  {$packrecords c}
+  // JOBOBJECT_EXTENDED_LIMIT_INFORMATION, of which only LimitFlags is set.
+  TJobLimits = record
+    UserTimePerProcess, UserTimePerJob: int64;
+    LimitFlags: longword;
+    MinimumWorkingSet, MaximumWorkingSet: PtrUInt;
+    ActiveProcessLimit: longword;
+    Affinity: PtrUInt;
+    PriorityClass, SchedulingClass: longword;
+    IoCounters: array[0..5] of QWord;
+    ProcessMemoryLimit, JobMemoryLimit, PeakProcessMemoryUsed, PeakJobMemoryUsed: PtrUInt;
+  end;
+  {$packrecords default}
+
+// The job ends what it holds also when this program ends without
+// cleaning up.
+function NewJob: THandle;
+var
+  Limits: TJobLimits;
+begin
+  Result := CreateJobObjectW(nil, nil);
+  if Result = 0 then Exit;
+  Limits := Default(TJobLimits);
+  // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, given as JobObjectExtendedLimitInformation
+  Limits.LimitFlags := $2000;
+  SetInformationJobObject(Result, 9, @Limits, SizeOf(Limits));
+end;
+{$endif}
+
+function RunCommand(const Exe: string; Args: TStrings; out Output: string; const WorkDir: string; TimeoutMS: integer; const PathFirst: string; OnLine: TLogEvent): integer;
 var
   P: TProcess;
   I: integer;
@@ -988,15 +1152,55 @@ var
   Found: boolean;
   Buffer: array[0..8191] of byte;
   N: longint;
-  Chunk: string;
+  Chunk, Pending: string;
   Started: QWord;
+{$ifdef windows}
+  Job: THandle;
+{$endif}
+
+// The complete lines of the output so far go to OnLine, the rest waits.
+  procedure PassLines(Last: boolean);
+  var
+    K: integer;
+  begin
+    K := 1;
+    while K <= Length(Pending) do
+      if Pending[K] in [#10, #13] then
+      begin
+        OnLine(Copy(Pending, 1, K - 1));
+        if (Pending[K] = #13) and (K < Length(Pending)) and (Pending[K + 1] = #10) then Inc(K);
+        Delete(Pending, 1, K);
+        K := 1;
+      end
+      else
+        Inc(K);
+    if Last and (Pending <> '') then
+    begin
+      OnLine(Pending);
+      Pending := '';
+    end;
+  end;
+
 begin
   Output := '';
+  Pending := '';
   P := TProcess.Create(nil);
+  {$ifdef windows}
+  Job := NewJob;
+  {$endif}
   try
     P.Executable := Exe;
     P.Parameters.Assign(Args);
     P.Options := [poUsePipes, poStderrToOutPut];
+    {$ifdef windows}
+    // Without a console of this program's own, Windows would open one for
+    // lazbuild, and leave it standing after a failure.
+    if GetConsoleWindow = 0 then
+    begin
+      P.Options := P.Options + [poNoConsole];
+      P.ShowWindow := swoHide;
+    end;
+    {$endif}
     if WorkDir <> '' then P.CurrentDirectory := WorkDir;
     if PathFirst <> '' then
     begin
@@ -1017,7 +1221,18 @@ begin
       end;
       if not Found then P.Environment.Add('PATH=' + PathFirst);
     end;
-    P.Execute;
+    try
+      P.Execute;
+    except
+      on X: Exception do
+        if AntivirusError(GetLastOSError) then
+          raise EPkgError.Create(AntivirusName + ' blocked ' + Exe + ': it may carry malware.' + AntivirusMore)
+        else
+          raise;
+    end;
+    {$ifdef windows}
+    if Job <> 0 then AssignProcessToJobObject(Job, P.ProcessHandle);
+    {$endif}
     P.CloseInput;
     Started := GetTickCount64;
     repeat
@@ -1034,6 +1249,11 @@ begin
         SetString(Chunk, pansichar(@Buffer[0]), N);
         Output := Output + Chunk;
         if Length(Output) > IndexLimit then Delete(Output, 1, Length(Output) - IndexLimit);
+        if Assigned(OnLine) then
+        begin
+          Pending := Pending + Chunk;
+          PassLines(False);
+        end;
       end;
       if not P.Running then
       begin
@@ -1043,8 +1263,17 @@ begin
         Sleep(10);
     until False;
     P.WaitOnExit;
+    if Assigned(OnLine) then PassLines(True);
     Result := P.ExitCode;
   finally
+    {$ifdef windows}
+    // What the program started and left running ends with it.
+    if Job <> 0 then
+    begin
+      TerminateJobObject(Job, 1);
+      CloseHandle(Job);
+    end;
+    {$endif}
     P.Free;
   end;
 end;

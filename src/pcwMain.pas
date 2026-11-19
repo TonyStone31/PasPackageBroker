@@ -10,7 +10,7 @@ interface
 
 uses
   Classes, SysUtils, Contnrs, Forms, Controls, Graphics, StdCtrls, ExtCtrls, ComCtrls, Dialogs, Menus, Buttons, Grids,
-  IniPropStorage, LCLType, fpjson, InfoBar, Toast, InkPage, pcCommon, pcIndex, pcBuilds, pcResolve, pcReport, pcEngine,
+  IniPropStorage, LCLType, fpjson, InfoBar, Toast, InkPage, InkMemo, pcCommon, pcIndex, pcBuilds, pcResolve, pcReport, pcEngine,
   pcwWorker, pcwBuilds;
 
 type
@@ -40,11 +40,12 @@ type
     CountLabel, DetailEmptyLabel, DetailTitle, EmptyLabel, InstalledEmptyLabel, InstalledLabel, IntroLabel, ListEmptyLabel, OutdatedLabel,
     ReadmeNote, ReadmeSource, SecondLabel, SummaryLabel, TestedEmpty, TestedLegend, TestedNote, TitleLabel, VersionLabel: TLabel;
     DetailBox: TScrollBox;
+    DetailPage: TPanel;
     DetailPages, Pages: TPageControl;
     DetailPaint: TPaintBox;
     Geometry: TIniPropStorage;
     IniDialog, PortfolioOpen: TOpenDialog;
-    Log: TMemo;
+    Log: TInkMemo;
     NoticeBar: TInfoBar;
     NoticeToast: TToast;
     PicturesCheck, UnitsCheck, UnreviewedCheck: TCheckBox;
@@ -59,8 +60,16 @@ type
     ListEmptyImage, OfferImage, PortfolioImage, TestedEmptyImage: TImage;
     PortfolioPanel: TPanel;
     PortfolioNote: TLabel;
+    // A question about a button's action stands under that button's row.
+    DetailAsk, InstalledAsk: TPanel;
+    DetailAskSpace, InstalledAskSpace: TBevel;
+    DetailBar, InstalledBar: TInfoBar;
+    ActionNote: TLabel;
+    LogSide: TPanel;
+    SendLogButton: TButton;
     TestedGrid: TStringGrid;
     TestedHelp, UnreviewedHelp: TButton;
+    procedure SendLogClick(Sender: TObject);
     procedure FormCreate(Sender: TObject);
     procedure FormShow(Sender: TObject);
     procedure FormDestroy(Sender: TObject);
@@ -137,6 +146,8 @@ type
     // Set when the user picks an installation from the menu.
     FAskChosen: boolean;
     FClosing, FUpdating, FHasBusyPicture, FMoving, FLogQueued, FFilterChosen, FPicturesQueued, FNoticeQueued: boolean;
+    // The height the strips of the two button-row questions take.
+    FAskHeight, FInstalledAskHeight: integer;
     // PPB_TIMING in the environment writes how long the list work takes to the log.
     FTiming: boolean;
     FDrawCount: integer;
@@ -159,6 +170,15 @@ type
     FCountAsked: boolean;
     FVersionsRow: integer;
     FInstallAsk, FRemoveAsk: TPcwAsk;
+    FIDEFirst: boolean;
+    // The bar whose first answer is to get the keys once it shows.
+    FFocusWanted: TInfoBar;
+    // The log as plain text, a line each, for sending.
+    FLogPlain: TStringList;
+    // What a failure offer of the log names: the site and the note.
+    FFailSite, FFailNote: string;
+    // The bar a failure is shown in: under the buttons that started the step.
+    FFailBar: TInfoBar;
     FReadmes, FReadmeAsked, FPictures, FPicturesWanted: TStringList;
     // The category the list is narrowed to ('' for all), and the names behind the items of its box.
     FCategory: string;
@@ -185,13 +205,24 @@ type
     function ConfirmSources(Items: TJSONArray): boolean;
     function ConfirmReplace(Item: TJSONObject): boolean;
     procedure AddLog(const S: string);
+    procedure AddLogAs(Kind: TLogKind; const S: string);
+    procedure SendLog(const Site, Note: string);
+    procedure OfferLog(Job: TPcwJob);
+    function BarFor(const Key: string): TInfoBar;
+    function SideBar(Kind: TPcwJobKind): TInfoBar;
+    procedure HideNotice(const Key: string);
+    function Waiting(Bar: TInfoBar): boolean;
+    procedure FocusAnswer(Data: PtrInt);
+    function StripsHeight(Panel: TPanel): integer;
+    function HasDesign(E: TCatalogEntry): boolean;
+    function InIDE(const Package: string): boolean;
     procedure LogToEnd(Data: PtrInt);
     procedure Ask(const Message: string; Kind: TMsgDlgType; const Buttons: array of const; const Key: string);
     procedure Tell(const Message: string; Kind: TMsgDlgType; const Key: string);
     procedure NoticeChanged(Data: PtrInt);
     procedure QueueNoticeChanged;
     procedure SitesLater(Data: PtrInt);
-    procedure ReportError(const Message: string);
+    procedure ReportError(const Message: string; Bar: TInfoBar = nil);
     procedure LoadCatalog;
     procedure ApplyFilter;
     procedure ShowBuilds;
@@ -212,6 +243,7 @@ type
     procedure UpdateControls;
     function DrawAbout(C: TCanvas; W: integer; Draw: boolean): integer;
     procedure LayoutAbout;
+    function PlaceLinks(W, Row: integer; Place: boolean): integer;
     function PlanKey: string;
     function PictureAllowed(const URL: string): boolean;
     function TextHeightOf(FontHeight: integer; Style: TFontStyles): integer;
@@ -223,7 +255,7 @@ type
     procedure LogSkipped;
     {$IFDEF LCLCocoa}
     procedure MakeApplicationMenu;
-    {$ENDIF}
+  {$ENDIF}
     procedure CleanFound(Data: TJSONObject);
     function AskPortfolioFile(Save: boolean; const Title: string; out Filename: string): boolean;
     procedure CheckPortfolio(const Filename: string);
@@ -244,7 +276,8 @@ var
 implementation
 
 uses
-  {$IFDEF LCLGTK3}LazGObject2, LazGLib2, LazGdk3, LazGtk3, gtk3widgets,{$ENDIF} LCLIntf, Clipbrd, Math, StrUtils, jsonparser, pcPortfolio, pcwSites, pcwAddBuild, pcwReport, pcwFrom, pcwLook, pcwPortfolio, pcwAbout;
+  {$IFDEF LCLGTK3}LazGObject2, LazGLib2, LazGdk3, LazGtk3, gtk3widgets,{$ENDIF} LCLIntf, Clipbrd, Math, StrUtils, jsonparser, pcPortfolio, pcwSites, pcwAddBuild, pcwReport, pcwFrom, pcwLook, pcwPortfolio, pcwAbout, pcwSendLog,
+  InterfaceBase, LCLPlatformDef;
 
   {$R *.lfm}
 
@@ -260,6 +293,8 @@ const
   FilterAll = 1;
   FilterUntested = 2;
   FilterFails = 3;
+  // The most lines the log keeps.  A rebuild of the IDE gives a few thousand.
+  LogLimit = 20000;
   // "Works with yours" is the first view once this many entries qualify.
   EnoughReports = 10;
 
@@ -360,6 +395,53 @@ end;
 
 { The first line of a message.  When that line only announces what follows
   ("lazbuild failed with exit code 8:"), the next line that says something is added. }
+{ What Lazarus still holds after a remove, and the steps in Lazarus that
+  let it go.  Notes has one "package=ide" or "package=link" each. }
+function RetainedText(Notes: TStrings; const Target: string): string;
+var
+  I: integer;
+  IDE, Links: string;
+begin
+  IDE := '';
+  Links := '';
+  for I := 0 to Notes.Count - 1 do
+  begin
+    if Notes.ValueFromIndex[I] = 'ide' then
+    begin
+      if IDE <> '' then IDE := IDE + ', ';
+      IDE := IDE + Notes.Names[I];
+    end;
+    if Links <> '' then Links := Links + ', ';
+    Links := Links + Notes.Names[I];
+  end;
+  if IDE <> '' then Result := IDE + ' is in the IDE of ' + Target + ', so its files stay. In that Lazarus: 1. Package, ' +
+      'Install/Uninstall Packages... 2. Select ' + IDE + ' in the list "Install" and press "Uninstall selection". 3. Press "Rebuild IDE" ' +
+      '("Save and rebuild IDE" in older versions). 4. Package, Package Links..., tick ' + Links + ', press "Delete selected". 5. Press "Remove again" here.'
+  else
+    Result := Target + ' still links ' + Links + ', so its files stay. In that Lazarus: Package, Package Links..., tick ' + Links +
+      ', press "Delete selected". Then press "Remove again" here.';
+end;
+
+{ How many lines Text takes when wrapped at spaces into Width. }
+function WrappedLines(C: TCanvas; const Text: string; Width: integer): integer;
+var
+  Words: TStringArray;
+  Line, word: string;
+begin
+  Result := 1;
+  Line := '';
+  Words := Text.Split([' ']);
+  for word in Words do
+    if (Line <> '') and (C.TextWidth(Line + ' ' + word) > Width) then
+    begin
+      Inc(Result);
+      Line := word;
+    end
+    else if Line = '' then Line := word
+    else
+      Line := Line + ' ' + word;
+end;
+
 function FirstLine(const S: string): string;
 var
   Lines: TStringList;
@@ -464,11 +546,6 @@ var
   Created: QWord;
 begin
   Created := GetTickCount64;
-  {$ifdef windows}
-  // Windows scrolls a scroll box by its Increment, three times per wheel
-  // notch; the LCL's 8 pixels made the About page crawl.
-  DetailBox.VertScrollBar.Increment := Scale96ToFont(36);
-  {$endif}
   Caption := ProductName;
   TitleLabel.Caption := ProductName;
   VersionLabel.Caption := '';
@@ -496,6 +573,7 @@ begin
     end;
   end;
   FShown := TFPList.Create;
+  FLogPlain := TStringList.Create;
   FBuilds := TObjectList.Create(True);
   FCurrent := -1;
   FToldUpdates := -1;
@@ -538,7 +616,7 @@ begin
   DetailPages.ActivePage := AboutTab;
   FTiming := GetEnvironmentVariable('PPB_TIMING') <> '';
   FWorker := TPcwWorker.Create;
-  FWorker.OnLog := @AddLog;
+  FWorker.OnLog := @AddLogAs;
   FWorker.OnDone := @JobDone;
   FWorker.OnConfirmCommands := @ConfirmCommands;
   FWorker.OnConfirmSources := @ConfirmSources;
@@ -555,7 +633,7 @@ begin
   // A site whose catalog was never read, or whose copy is gone, is read now.
   if (FSiteCount > 0) and (FCatalog.Entries.Count = 0) then
   begin
-    AddLog('Read the catalog.');
+    AddLogAs(lkStep, 'Read the catalog.');
     Start(NewJob(jkRefresh));
   end;
   if FTiming then AddLog('Timing: window ready ' + IntToStr(GetTickCount64 - Created) + ' ms after it was created');
@@ -592,6 +670,22 @@ begin
   // The README control sets its text size when it is made, and scaling the
   // form on a dense Windows screen then enlarges it a second time.
   ReadmePage.Font.Size := 11;
+  {$IFDEF WINDOWS}
+  // Windows scrolls a scroll box by its Increment three times per wheel
+  // notch: one line of the About page each, as in other programs.
+  DetailBox.VertScrollBar.Increment := TextHeightOf(0, []) + Scale96ToFont(7);
+  {$ENDIF}
+  // The log reads as a terminal does: a font of fixed width.
+  {$IFDEF WINDOWS}
+  Log.Font.Name := 'Consolas';
+  {$ELSE}
+  {$IFDEF DARWIN}
+  Log.Font.Name := 'Menlo';
+  {$ELSE}
+  Log.Font.Name := 'Monospace';
+  {$ENDIF}
+  {$ENDIF}
+  Log.Font.Size := 10;
   if not FWheelKept then
   begin
     FWheelKept := True;
@@ -615,6 +709,7 @@ begin
   end;
   FInstalledPicture.Free;
   FShown.Free;
+  FLogPlain.Free;
   FCatalog.Free;
   FBuilds.Free;
   FKnown.Free;
@@ -657,7 +752,7 @@ begin
     end;
     Geometry.WriteString('ListWidth', IntToStr(MulDiv(ListPanel.Width, 96, Font.PixelsPerInch)));
   except
-    on E: Exception do AddLog('Error: ' + E.Message);
+    on E: Exception do AddLogAs(lkError, 'Error: ' + E.Message);
   end;
 end;
 
@@ -743,42 +838,147 @@ end;
 
 procedure TPcwMainForm.AddLog(const S: string);
 begin
-  // Control characters are shown as codes, as on the command line.
-  Log.Lines.Add(Printable(S, True));
+  AddLogAs(lkInfo, S);
+end;
+
+{ Each line of S as a line of the log, in the color of its kind.  Lines
+  that come together are laid out once, when the window is next idle. }
+procedure TPcwMainForm.AddLogAs(Kind: TLogKind; const S: string);
+var
+  Lines: TStringList;
+  Line: string;
+begin
   {$IFDEF UNIX}
   // Timing lines also go to standard error, where a script can read them.
   if FTiming and (Copy(S, 1, 7) = 'Timing:') then WriteLn(StdErr, S);
   {$ENDIF}
-  // The newest line stays in view.  It is done once more when the window
-  // has laid itself out, because a notice or a dialog can move the log.
-  LogToEnd(0);
   if not FLogQueued then
   begin
     FLogQueued := True;
+    Log.BeginUpdate;
     Application.QueueAsyncCall(@LogToEnd, 0);
   end;
+  Lines := TStringList.Create;
+  try
+    // Control characters are shown as codes, as on the command line.
+    SplitLines(Printable(S, True), Lines);
+    for Line in Lines do Log.Append(LogLineHTML(Kind, Line));
+    FLogPlain.AddStrings(Lines);
+  finally
+    Lines.Free;
+  end;
+  // A long log keeps its newest lines.
+  if Log.Count > LogLimit then
+    while Log.Count > LogLimit - LogLimit div 10 do Log.DeleteBlock(0);
+  while FLogPlain.Count > LogLimit do FLogPlain.Delete(0);
 end;
 
+{ The lines added since the last call are laid out, and the newest stays
+  in view when the end was in view. }
 procedure TPcwMainForm.LogToEnd(Data: PtrInt);
 begin
-  if Data = 0 then FLogQueued := False;
-  Log.SelStart := Length(Log.Text);
-  Log.CaretPos := Point(0, Log.Lines.Count - 1);
+  if not FLogQueued then Exit;
+  FLogQueued := False;
+  Log.EndUpdate;
 end;
 
 { A notice across the top of the content with buttons to answer it. }
 procedure TPcwMainForm.Ask(const Message: string; Kind: TMsgDlgType; const Buttons: array of const; const Key: string);
+var
+  Bar: TInfoBar;
 begin
-  if NoticeBar.Has(Key) then NoticeBar.Hide(Key);
-  NoticeBar.ShowQuestion(Message, Kind, Buttons, Key);
+  HideNotice(Key);
+  Bar := BarFor(Key);
+  Bar.ShowQuestion(Message, Kind, Buttons, Key);
   QueueNoticeChanged;
+  if Bar <> NoticeBar then
+  begin
+    // Said in the log as well, and the first answer takes the keys.
+    if Kind <> mtError then AddLogAs(lkWarning, Message + ' (asked in place of the buttons)');
+    FFocusWanted := Bar;
+    Application.QueueAsyncCall(@FocusAnswer, PtrInt(Bar));
+  end;
 end;
 
 procedure TPcwMainForm.Tell(const Message: string; Kind: TMsgDlgType; const Key: string);
 begin
-  if NoticeBar.Has(Key) then NoticeBar.Hide(Key);
-  NoticeBar.Show(Message, Kind, [], Key);
+  HideNotice(Key);
+  BarFor(Key).Show(Message, Kind, [], Key);
   QueueNoticeChanged;
+end;
+
+{ A question that answers a button stands under that button's row, where
+  the eyes are.  What no button asked for goes across the top. }
+function TPcwMainForm.BarFor(const Key: string): TInfoBar;
+begin
+  if (Key = 'install') or (Key = 'count') or (Key = 'include') then Result := DetailBar
+  else if (Key = 'remove') or (Key = 'rollback') or (Key = 'retained') then Result := InstalledBar
+  else if (Key = 'failed') and (FFailBar <> nil) then Result := FFailBar
+  else
+    Result := NoticeBar;
+end;
+
+{ The bar under the buttons that start a job of this kind. }
+function TPcwMainForm.SideBar(Kind: TPcwJobKind): TInfoBar;
+begin
+  case Kind of
+    jkInstall, jkInstallRelease, jkInstallFrom, jkPortfolioAdd: Result := DetailBar;
+    jkUpdate, jkRemove, jkRollback, jkHold, jkClean, jkReport, jkPortfolioSave, jkPortfolioCheck, jkPortfolioInstall: Result := InstalledBar;
+    else
+      Result := NoticeBar;
+  end;
+end;
+
+procedure TPcwMainForm.HideNotice(const Key: string);
+begin
+  if NoticeBar.Has(Key) then NoticeBar.Hide(Key);
+  if DetailBar.Has(Key) then DetailBar.Hide(Key);
+  if InstalledBar.Has(Key) then InstalledBar.Hide(Key);
+end;
+
+{ Whether the bar holds a question that the buttons above it wait for. }
+function TPcwMainForm.Waiting(Bar: TInfoBar): boolean;
+begin
+  if Bar = DetailBar then Result := Bar.Has('install')
+  else
+    Result := Bar.Has('remove') or Bar.Has('rollback');
+end;
+
+{ The first answer of the newest question in the bar gets the keys. }
+procedure TPcwMainForm.FocusAnswer(Data: PtrInt);
+var
+  Bar: TInfoBar;
+  Host: TWinControl;
+  I, J: integer;
+  Strip: TWinControl;
+begin
+  Bar := TInfoBar(Data);
+  // The panel may be shown only later, when the strip has its height: then it is tried again.
+  if (Bar = nil) or (Bar <> FFocusWanted) or (Bar.Control = nil) or (Bar.Control.Parent = nil) then Exit;
+  Host := Bar.Control.Parent;
+  for I := Host.ControlCount - 1 downto 0 do
+    if (Host.Controls[I].ClassName = 'TInfoBarStrip') and Host.Controls[I].Visible then
+    begin
+      Strip := TWinControl(Host.Controls[I]);
+      for J := 0 to Strip.ControlCount - 1 do
+        if (Strip.Controls[J] is TButton) and TButton(Strip.Controls[J]).CanFocus then
+        begin
+          TButton(Strip.Controls[J]).SetFocus;
+          FFocusWanted := nil;
+          Exit;
+        end;
+    end;
+end;
+
+{ The height the strips in a panel take, with a small gap under them. }
+function TPcwMainForm.StripsHeight(Panel: TPanel): integer;
+var
+  I: integer;
+begin
+  Result := 0;
+  for I := 0 to Panel.ControlCount - 1 do
+    if Panel.Controls[I].Visible and (Panel.Controls[I].ClassName = 'TInfoBarStrip') then Inc(Result, Panel.Controls[I].Height);
+  if Result > 0 then Inc(Result, Scale96ToFont(4));
 end;
 
 procedure TPcwMainForm.QueueNoticeChanged;
@@ -828,6 +1028,34 @@ begin
     if NoticePanel.Height <> Total then NoticePanel.Height := Total;
     NoticePanel.Visible := True;
   end;
+  // A question about a row of buttons stands in that row's place.
+  Total := 0;
+  if DetailBar.Count > 0 then Total := StripsHeight(DetailAsk);
+  if (Total <> FAskHeight) or ((Total > 0) <> DetailAsk.Visible) then
+  begin
+    FAskHeight := Total;
+    DetailAsk.Visible := Total > 0;
+    UpdateControls;
+    LayoutDetail;
+    if Total > 0 then Application.QueueAsyncCall(@FocusAnswer, PtrInt(DetailBar));
+  end;
+  Total := 0;
+  if InstalledBar.Count > 0 then Total := StripsHeight(InstalledAsk);
+  if (Total <> FInstalledAskHeight) or ((Total > 0) <> InstalledAsk.Visible) then
+  begin
+    FInstalledAskHeight := Total;
+    InstalledAsk.Visible := Total > 0;
+    I := Scale96ToFont(52);
+    if Total > 0 then
+    begin
+      I := Max(I, Total + Scale96ToFont(12));
+      InstalledAsk.SetBounds(Scale96ToFont(12), Scale96ToFont(6), InstalledButtons.ClientWidth - Scale96ToFont(24), I - Scale96ToFont(12));
+      InstalledAsk.BringToFront;
+    end;
+    InstalledButtons.Height := I;
+    UpdateControls;
+    if Total > 0 then Application.QueueAsyncCall(@FocusAnswer, PtrInt(InstalledBar));
+  end;
 end;
 
 procedure TPcwMainForm.ContentResize(Sender: TObject);
@@ -844,7 +1072,7 @@ begin
   try
     Geometry.WriteString('ToldGone', FGoneKeys);
   except
-    on E: Exception do AddLog('Error: ' + E.Message);
+    on E: Exception do AddLogAs(lkError, 'Error: ' + E.Message);
   end;
   QueueNoticeChanged;
   // The sites dialog is opened after this returns, so the notice can go first.
@@ -867,7 +1095,7 @@ begin
   begin
     Job := NewJob(jkUpdate);
     Job.Entry := FAuditEntry;
-    AddLog('Update the withdrawn package to the release its site offers now.');
+    AddLogAs(lkStep, 'Update the withdrawn package to the release its site offers now.');
     Start(Job);
   end
   else if (Key = 'rollback') and (Answer = mrYes) and not Busy then
@@ -875,7 +1103,7 @@ begin
     Job := NewJob(jkRollback);
     Job.Entry := FRemoveAsk.Entry;
     Job.Title := FRemoveAsk.Title;
-    AddLog('Roll ' + Job.Title + ' back in ' + Job.Target + '.');
+    AddLogAs(lkStep, 'Roll ' + Job.Title + ' back in ' + Job.Target + '.');
     Start(Job);
   end
   else if Key = 'count' then
@@ -890,20 +1118,29 @@ begin
     end
     else if Answer = mrNo then SetCountMode('off');
   except
-    on E: Exception do AddLog('Error: ' + E.Message);
+    on E: Exception do AddLogAs(lkError, 'Error: ' + E.Message);
   end
   else if (Key = 'include') and (Answer = mrYes) then
   begin
     Clipboard.AsText := '#INCLUDE ' + DataRoot + PathDelim + 'fpc-units.cfg';
     NoticeToast.Show('The line is on the clipboard.');
   end
+  else if (Key = 'failed') and (Answer = mrOk) then SendLog(FFailSite, FFailNote)
+  else if (Key = 'failed') and (Answer = mrIgnore) then
+  try
+    SetOfferSendLog(False);
+    NoticeToast.Show('The log is no longer offered after a failure. Turn it on again under Sites.');
+  except
+    on E: Exception do AddLogAs(lkError, 'Error: ' + E.Message);
+  end
   else if ((Key = 'failed') and (Answer = mrYes)) or ((Key = 'reports') and (Answer = mrNo)) then
   begin
     Log.SetFocus;
-    Log.SelStart := Length(Log.Text);
+    Log.ScrollTo(MaxInt);
   end
   else if (Key = 'install') and (Answer = mrYes) then RunInstall(FInstallAsk.Entry, FInstallAsk.Title, FInstallAsk.Compile, False)
   else if (Key = 'remove') and (Answer = mrYes) then RunRemove(FRemoveAsk.Entry, FRemoveAsk.Title)
+  else if (Key = 'retained') and (Answer = mrRetry) then RunRemove(FRemoveAsk.Entry, FRemoveAsk.Title)
   else if Key = 'closing' then
   begin
     FClosing := False;
@@ -911,14 +1148,113 @@ begin
   end;
 end;
 
+{ A failed step is said where its button was, with the offer to send the
+  log to the site the package came from.  Nothing is sent without the
+  dialog that shows the text. }
+procedure TPcwMainForm.OfferLog(Job: TPcwJob);
+var
+  What, Tagged: string;
+  Sites: TStringList;
+  E: TCatalogEntry;
+  I: integer;
+begin
+  AddLogAs(lkError, 'Error: ' + Job.Error);
+  case Job.Kind of
+    jkInstall:
+      if Job.Options.InstallIDE then What := 'install of ' + Job.Title + ' into the IDE of ' + Job.Target
+      else if Job.Options.Compile then What := 'install and compile of ' + Job.Title + ' in ' + Job.Target
+      else
+        What := 'install of ' + Job.Title + ' into ' + Job.Target;
+    jkUpdate: What := 'update in ' + Job.Target;
+    jkRemove: What := 'removal of ' + Job.Title + ' from ' + Job.Target;
+    jkRollback: What := 'rollback of ' + Job.Title + ' in ' + Job.Target;
+    jkPortfolioInstall: What := 'install of what ' + Job.Title + ' lists into ' + Job.Target;
+    else
+      What := 'install of ' + Job.Title + ' into ' + Job.Target;
+  end;
+  // The site the package came from, else the first one.
+  FFailSite := '';
+  if Pos('|', Job.Entry) > 0 then FFailSite := Copy(Job.Entry, 1, Pos('|', Job.Entry) - 1);
+  if (FFailSite = '') or (FFailSite = UnlistedSite) then
+  begin
+    Sites := LoadSites;
+    try
+      if Sites.Count > 0 then FFailSite := Sites[0];
+    finally
+      Sites.Free;
+    end;
+  end;
+  Tagged := '';
+  for I := 0 to FCatalog.Entries.Count - 1 do
+  begin
+    E := TCatalogEntry(FCatalog.Entries[I]);
+    if E.Identity <> Job.Entry then Continue;
+    if E.Tag <> '' then Tagged := ' ' + E.Tag
+    else
+      Tagged := ' ' + Copy(E.Commit, 1, 12);
+    Break;
+  end;
+  // Files an antivirus took away: the site may want to hide the project.
+  if Pos('it may carry malware', Job.Error) > 0 then FFailNote := 'Antivirus removed files from ' + Job.Title + Tagged
+  else
+    FFailNote := What + Tagged + ' failed: ' + FirstLine(Job.Error);
+  FFailNote[1] := UpCase(FFailNote[1]);
+  FFailBar := SideBar(Job.Kind);
+  Ask('The ' + What + ' failed: ' + WithStop(FirstLine(Job.Error)) + ' Send the log to ' + SiteHost(FFailSite) + ' so it can be looked at?', mtError,
+    [mrOk, 'Send log...', mrYes, 'Show log', mrNo, 'Not now', mrIgnore, 'Don''t ask again'], 'failed');
+end;
+
+{ The Send log dialog for the button by the log. }
+procedure TPcwMainForm.SendLogClick(Sender: TObject);
+var
+  Site: string;
+begin
+  Site := '';
+  if FSelected <> nil then Site := FSelected.Site;
+  SendLog(Site, '');
+end;
+
+{ Shows what would be sent and sends it on the worker when the user says so. }
+procedure TPcwMainForm.SendLog(const Site, Note: string);
+var
+  Sites: TStringList;
+  Chosen, Words, Body, System: string;
+  Job: TPcwJob;
+begin
+  if Busy then Exit;
+  Sites := LoadSites;
+  try
+    if Sites.Count = 0 then
+    begin
+      Tell('Add a catalog site first: the log is sent to one.', mtInformation, 'help');
+      Exit;
+    end;
+    Chosen := Site;
+    Words := Note;
+    if not AskSendLog(Self, Sites, Chosen, Words, FLogPlain.Text, Body) then Exit;
+  finally
+    Sites.Free;
+  end;
+  System := {$I %FPCTARGETOS%} + ' ' + {$I %FPCTARGETCPU%} + ', ' + LCLPlatformDisplayNames[WidgetSet.LCLPlatform];
+  if SelectedBuild <> nil then System := System + ', ' + TargetText(SelectedBuild);
+  Job := NewJob(jkSendLog);
+  Job.Ref := Chosen;
+  Job.Name := System;
+  Job.Title := Words;
+  Job.Text := Body;
+  AddLogAs(lkStep, 'Send the log to ' + Chosen + '.');
+  Start(Job);
+end;
+
 procedure TPcwMainForm.SitesLater(Data: PtrInt);
 begin
   SitesClick(nil);
 end;
 
-procedure TPcwMainForm.ReportError(const Message: string);
+procedure TPcwMainForm.ReportError(const Message: string; Bar: TInfoBar);
 begin
-  AddLog('Error: ' + Message);
+  AddLogAs(lkError, 'Error: ' + Message);
+  FFailBar := Bar;
   Ask(FirstLine(Message), mtError, [mrYes, 'Show log'], 'failed');
 end;
 
@@ -936,8 +1272,8 @@ begin
   begin
     if Job.Kind in [jkInstall, jkUpdate, jkInstallRelease, jkRollback, jkInstallFrom, jkPortfolioInstall] then FMoving := True;
     Inc(FPending);
-    NoticeBar.Hide('failed');
-    NoticeBar.Hide('reports');
+    HideNotice('failed');
+    HideNotice('reports');
     QueueNoticeChanged;
   end;
   FWorker.Add(Job);
@@ -971,7 +1307,7 @@ begin
       FReadmes.AddObject(Job.Entry, R);
     end
     else
-      AddLog('Error: ' + Job.Error);
+      AddLogAs(lkError, 'Error: ' + Job.Error);
     if (FSelected <> nil) and (FSelected.Identity = Job.Entry) then
       if Job.Error = '' then ShowReadme
       else
@@ -1009,7 +1345,7 @@ begin
     if Job.Ref = FUnitsAsked then FUnitsAsked := '';
     FUnitHits.Clear;
     FUnitsFor := Job.Ref;
-    if Job.Error <> '' then AddLog('Error: ' + Job.Error)
+    if Job.Error <> '' then AddLogAs(lkError, 'Error: ' + Job.Error)
     else
       for I := 0 to Job.Data.Count - 1 do
       begin
@@ -1103,11 +1439,13 @@ begin
   UpdateControls;
   if Job.Error <> '' then
   begin
-    if Job.Declined and (Job.DeclinedWhat = 'packages') then AddLog('Canceled: no package file was chosen. Nothing was linked.')
-    else if Job.Declined and (Job.DeclinedWhat = 'sources') then AddLog('Canceled: the entries listed were not allowed. Nothing was fetched.')
-    else if Job.Declined then AddLog('Canceled: the build commands were not allowed. Nothing was linked or compiled.')
+    if Job.Declined and (Job.DeclinedWhat = 'packages') then AddLogAs(lkWarning, 'Canceled: no package file was chosen. Nothing was linked.')
+    else if Job.Declined and (Job.DeclinedWhat = 'sources') then AddLogAs(lkWarning, 'Canceled: the entries listed were not allowed. Nothing was fetched.')
+    else if Job.Declined then AddLogAs(lkWarning, 'Canceled: the build commands were not allowed. Nothing was linked or compiled.')
+    else if (Job.Kind in [jkInstall, jkUpdate, jkRemove, jkInstallRelease, jkRollback, jkInstallFrom, jkPortfolioInstall]) and OfferSendLog then
+      OfferLog(Job)
     else
-      ReportError(Job.Error);
+      ReportError(Job.Error, SideBar(Job.Kind));
   end
   else
     case Job.Kind of
@@ -1115,14 +1453,14 @@ begin
       begin
         // Entries the engine could not use, by reason, then the count of the rest.
         LogSkipped;
-        AddLog('The catalog lists ' + Plural(FCatalog.Installable, 'package', 'packages') + '.');
+        AddLogAs(lkSuccess, 'The catalog lists ' + Plural(FCatalog.Installable, 'package', 'packages') + '.');
         if FCatalog.Skipped.Count = 0 then NoticeToast.Show('The catalog lists ' + Plural(FCatalog.Installable, 'package', 'packages') + '.')
         else
           NoticeToast.Show('The catalog lists ' + Plural(FCatalog.Installable, 'package', 'packages') + '. ' + IntToStr(FCatalog.Skipped.Count) + ' left out, see the log.');
       end;
       jkInstall:
       begin
-        AddLog('Done.');
+        AddLogAs(lkSuccess, 'Done.');
         if Job.NothingDone then NoticeToast.Show('Nothing was installed: ' + Job.Target + ' keeps what it has.')
         else if (Job.Build <> nil) and (Job.Build.Directory = '') then
         begin
@@ -1142,35 +1480,38 @@ begin
       end;
       jkUpdate:
       begin
-        AddLog('Done.');
+        AddLogAs(lkSuccess, 'Done.');
         NoticeToast.Show('Newer releases installed.');
       end;
       jkRemove:
-      begin
-        AddLog('Done.');
-        if Job.Notes.Count = 0 then NoticeToast.Show(Job.Title + ' removed from ' + Job.Target);
-      end;
+        if Job.Notes.Count = 0 then
+        begin
+          AddLogAs(lkSuccess, 'Done.');
+          NoticeToast.Show(Job.Title + ' removed from ' + Job.Target);
+        end
+        else
+          AddLogAs(lkWarning, 'Lazarus still holds ' + Job.Notes.Names[0] + ': its files stay.');
       jkReport:
         if Job.Left = 0 then
         begin
-          AddLog('Done.');
+          AddLogAs(lkSuccess, 'Done.');
           NoticeToast.Show('Build reports sent.');
         end
         else
         begin
-          AddLog(Plural(Job.Left, 'report was', 'reports were') + ' not sent and kept for later.');
+          AddLogAs(lkWarning, Plural(Job.Left, 'report was', 'reports were') + ' not sent and kept for later.');
           Ask(Plural(Job.Left, 'report was', 'reports were') + ' not sent and kept for later. Sending needs your API token for the site, set under Sites.',
             mtWarning, [mrYes, 'Sites...', mrNo, 'Show log'], 'reports');
         end;
       jkAddBuild, jkAddIni: if SelectedBuild <> nil then NoticeToast.Show('Added ' + SelectedBuild.Name + '.');
       jkInstallRelease:
       begin
-        AddLog('Done.');
+        AddLogAs(lkSuccess, 'Done.');
         NoticeToast.Show(Job.Title + ' installed into ' + Job.Target);
       end;
       jkInstallFrom:
       begin
-        AddLog('Done.');
+        AddLogAs(lkSuccess, 'Done.');
         NoticeToast.Show(Job.Title + ' installed into ' + Job.Target + '. It is marked unlisted.');
       end;
       jkHold:
@@ -1179,14 +1520,14 @@ begin
           NoticeToast.Show(Job.Title + ' is no longer held.');
       jkRollback:
       begin
-        AddLog('Done.');
+        AddLogAs(lkSuccess, 'Done.');
         NoticeToast.Show(Job.Title + ' rolled back in ' + Job.Target);
       end;
       jkPortfolioAdd: NoticeToast.Show(Job.Title + ' added to ' + ExtractFileName(Job.Ref));
       jkPortfolioCheck: PortfolioChecked(Job);
       jkPortfolioInstall:
       begin
-        AddLog('Done.');
+        AddLogAs(lkSuccess, 'Done.');
         NoticeToast.Show('What ' + Job.Title + ' lists is installed in ' + Job.Target);
       end;
       jkPortfolioSave: PortfolioRead(Job);
@@ -1194,10 +1535,15 @@ begin
         if Job.Flag then CleanFound(TJSONObject(Job.Data))
         else
         begin
-          AddLog('Done.');
+          AddLogAs(lkSuccess, 'Done.');
           NoticeToast.Show('Cleaned up: ' + SizeText(TJSONObject(Job.Data).Get('bytes', int64(0))) + ' freed');
         end;
       jkDoctor: DoctorFound(TJSONArray(Job.Data));
+      jkSendLog:
+      begin
+        AddLogAs(lkSuccess, 'The site saved the log.');
+        NoticeToast.Show('Log sent, thank you.');
+      end;
       else
         ;
     end;
@@ -1211,8 +1557,11 @@ begin
   ShowAudit;
   // Lazarus still links the package: its lazbuild cannot take a link away.
   if (Job.Kind = jkRemove) and (Job.Notes.Count > 0) then
-    Tell(Job.Title + ' is still linked in ' + Job.Target + ', so its files are kept. Remove the link in Lazarus under Package, Package Links. Then press Remove again.',
-      mtWarning, 'retained');
+  begin
+    FRemoveAsk.Entry := Job.Entry;
+    FRemoveAsk.Title := Job.Title;
+    Ask(RetainedText(Job.Notes, Job.Target), mtWarning, [mrRetry, 'Remove again', mrCancel, 'Close'], 'retained');
+  end;
   // Newer releases are announced once per count.
   if (FOutdated <> nil) and (FOutdated.Count <> FToldUpdates) and not Busy then
   begin
@@ -1313,7 +1662,7 @@ begin
     try
       FCatalog.LoadCache(S);
     except
-      on E: Exception do AddLog('Error: ' + S + ': ' + E.Message);
+      on E: Exception do AddLogAs(lkError, 'Error: ' + S + ': ' + E.Message);
     end;
   finally
     Sites.Free;
@@ -1605,7 +1954,7 @@ begin
     try
       Geometry.WriteString('Installation', B.ID);
     except
-      on E: Exception do AddLog('Error: ' + E.Message);
+      on E: Exception do AddLogAs(lkError, 'Error: ' + E.Message);
     end;
     Job := NewJob(jkState);
     Job.Ask := FAskChosen;
@@ -1636,7 +1985,7 @@ end;
 procedure TPcwMainForm.RescanClick(Sender: TObject);
 begin
   if Busy then Exit;
-  AddLog('Looking for Lazarus builds and compilers.');
+  AddLogAs(lkStep, 'Looking for Lazarus builds and compilers.');
   Start(NewJob(jkRescan));
 end;
 
@@ -1650,7 +1999,7 @@ begin
   Job.Directory := Directory;
   Job.Config := Config;
   Job.Name := BuildName;
-  AddLog('Add the build in ' + Directory + '.');
+  AddLogAs(lkStep, 'Add the build in ' + Directory + '.');
   Start(Job);
 end;
 
@@ -1663,7 +2012,7 @@ begin
   if not IniDialog.Execute then Exit;
   Job := NewJob(jkAddIni);
   Job.Directory := IniDialog.FileName;
-  AddLog('Add the build that ' + IniDialog.FileName + ' names.');
+  AddLogAs(lkStep, 'Add the build that ' + IniDialog.FileName + ' names.');
   Start(Job);
 end;
 
@@ -1707,7 +2056,7 @@ begin
   begin
     if CheckSetup then
     begin
-      AddLog('Check the setup.');
+      AddLogAs(lkStep, 'Check the setup.');
       Start(NewJob(jkDoctor));
     end;
     Exit;
@@ -1765,7 +2114,7 @@ begin
         UnlockState;
       end;
     except
-      on E: Exception do AddLog('Error: ' + E.Message);
+      on E: Exception do AddLogAs(lkError, 'Error: ' + E.Message);
     end;
   finally
     Sites.Free;
@@ -1797,7 +2146,7 @@ begin
   AddLog('Added the catalog site ' + DefaultSite + '.');
   LoadCatalog;
   // Read it after the step that runs now, if one does.
-  AddLog('Read the catalog.');
+  AddLogAs(lkStep, 'Read the catalog.');
   Start(NewJob(jkRefresh));
 end;
 
@@ -1809,7 +2158,7 @@ begin
     SitesClick(nil);
     Exit;
   end;
-  AddLog('Read the catalog.');
+  AddLogAs(lkStep, 'Read the catalog.');
   Start(NewJob(jkRefresh));
 end;
 
@@ -2144,7 +2493,7 @@ begin
   if (N >= 0) and (N < FShown.Count) then FSelected := TCatalogEntry(FShown[N])
   else
     FSelected := nil;
-  NoticeBar.Hide('install');
+  HideNotice('install');
   QueueNoticeChanged;
   ShowDetail;
   UpdateControls;
@@ -2370,6 +2719,7 @@ var
     R: TRequirement;
     Needs, Note, Kind, Why: string;
     Dep: TCatalogPackage;
+    Theirs: TKnownPackage;
     K, Right, Others: integer;
     Asked: boolean;
   begin
@@ -2413,7 +2763,18 @@ var
       if FKnown = nil then Inc(Result, Marked(X, Result, '·', Muted, Needs, ''))
       else
         case RequirementState(FCatalog, FKnown, R, CompilerOnly, E.Site) of
-          rsPresent: Inc(Result, Marked(X, Result, CheckMark, Mix(clWindowText, GreenBase, 0.75), Needs, 'in ' + TargetText(B)));
+          rsPresent:
+          begin
+            // One the user linked from a folder of their own is used as it is.
+            Note := 'in ' + TargetText(B);
+            for K := 0 to FKnown.Count - 1 do
+            begin
+              Theirs := TKnownPackage(FKnown[K]);
+              if SameText(Theirs.Name, R.Name) and Theirs.Linked and not Theirs.Shipped and not Theirs.Managed then
+                Note := Note + ', from your own folder ' + ExtractFileDir(Theirs.Filename);
+            end;
+            Inc(Result, Marked(X, Result, CheckMark, Mix(clWindowText, GreenBase, 0.75), Needs, Note));
+          end;
           rsCatalog:
           begin
             Note := 'will be fetched from the catalog';
@@ -2709,7 +3070,9 @@ begin
   end
   else
     Put(ValueX, Y + (PageButton.Height - LH) div 2 + Scale96ToFont(3), Words, Fore);
-  if ButtonsWide > 0 then Inc(Y, PageButton.Height)
+  // Under the rating the buttons take as many rows as the width asks for.
+  if FLinksBelow then Inc(Y, PlaceLinks(W, 0, False) * (PageButton.Height + Scale96ToFont(8)) - Scale96ToFont(8))
+  else if ButtonsWide > 0 then Inc(Y, PageButton.Height)
   else
     Inc(Y, LH);
   Inc(Y, Scale96ToFont(14));
@@ -2751,21 +3114,15 @@ begin
   Result := Y + Scale96ToFont(6);
 end;
 
-{ Gives the page its height and puts the link buttons on the rating row.
-  The Windows and GTK scroll boxes place children where they are shown,
-  so the scrolled part is taken off.  The Cocoa one places them on the
-  page and scrolls them with it. }
+{ Gives the page its size and puts the link buttons on the rating row.
+  The page is one control in the scroll box and the buttons are its
+  children, so they are placed on the page whatever the scroll position
+  and widgetset. }
 procedure TPcwMainForm.LayoutAbout;
 var
   Bitmap: TBitmap;
-  W, H, X, Y, I, Shift: integer;
-  Links: array[0..3] of TButton;
-  Button: TButton;
+  W, H: integer;
 begin
-  Links[0] := AddPortfolioButton;
-  Links[1] := AskButton;
-  Links[2] := RateButton;
-  Links[3] := PageButton;
   if FSelected = nil then Exit;
   W := Max(DetailBox.ClientWidth, Scale96ToFont(260));
   Bitmap := TBitmap.Create;
@@ -2774,22 +3131,41 @@ begin
   finally
     Bitmap.Free;
   end;
-  {$IFDEF LCLCocoa}
-  Shift := 0;
-  {$ELSE}
-  Shift := DetailBox.VertScrollBar.Position;
-  {$ENDIF}
-  DetailPaint.SetBounds(0, 0, W, H);
-  VersionsButton.SetBounds(W - Scale96ToFont(12) - VersionsButton.Width, FVersionsRow - Scale96ToFont(4) - Shift, VersionsButton.Width, VersionsButton.Height);
-  Y := FLinkRow - Shift;
+  // Only the size: the scroll box keeps the page where it scrolled it.
+  DetailPage.SetBounds(DetailPage.Left, DetailPage.Top, W, H);
+  VersionsButton.SetBounds(W - Scale96ToFont(12) - VersionsButton.Width, FVersionsRow - Scale96ToFont(4), VersionsButton.Width, VersionsButton.Height);
+  PlaceLinks(W, FLinkRow, True);
+end;
+
+{ The link buttons from Row on: at the right of the rating line, or under
+  it from the left in as many rows as the width needs.  Returns the rows. }
+function TPcwMainForm.PlaceLinks(W, Row: integer; Place: boolean): integer;
+var
+  Links: array[0..3] of TButton;
+  Button: TButton;
+  X, Y, I, Gap: integer;
+begin
+  Links[0] := AddPortfolioButton;
+  Links[1] := AskButton;
+  Links[2] := RateButton;
+  Links[3] := PageButton;
+  Gap := Scale96ToFont(8);
+  Result := 1;
+  Y := Row;
   if FLinksBelow then
   begin
     X := Scale96ToFont(12);
     for Button in Links do
       if Button.Visible then
       begin
-        Button.SetBounds(X, Y, Button.Width, Button.Height);
-        Inc(X, Button.Width + Scale96ToFont(8));
+        if (X > Scale96ToFont(12)) and (X + Button.Width > W - Scale96ToFont(12)) then
+        begin
+          X := Scale96ToFont(12);
+          Inc(Y, Button.Height + Gap);
+          Inc(Result);
+        end;
+        if Place then Button.SetBounds(X, Y, Button.Width, Button.Height);
+        Inc(X, Button.Width + Gap);
       end;
   end
   else
@@ -2799,8 +3175,8 @@ begin
       if Links[I].Visible then
       begin
         Dec(X, Links[I].Width);
-        Links[I].SetBounds(X, Y, Links[I].Width, Links[I].Height);
-        Dec(X, Scale96ToFont(8));
+        if Place then Links[I].SetBounds(X, Y, Links[I].Width, Links[I].Height);
+        Dec(X, Gap);
       end;
   end;
 end;
@@ -2815,12 +3191,37 @@ begin
   DrawAbout(DetailPaint.Canvas, DetailPaint.Width, True);
 end;
 
-{ Places the title, the summary and the buttons.  The buttons take a
-  second row when the panel is too narrow for one. }
+{ Whether the chosen installation has the package in its IDE's list. }
+function TPcwMainForm.InIDE(const Package: string): boolean;
+var
+  I: integer;
+begin
+  Result := False;
+  if (FKnown = nil) or (Package = '') then Exit;
+  for I := 0 to FKnown.Count - 1 do
+    if TKnownPackage(FKnown[I]).Installed and SameText(TKnownPackage(FKnown[I]).Name, Package) then Exit(True);
+end;
+
+{ Whether a package of the entry has parts for the form designer. }
+function TPcwMainForm.HasDesign(E: TCatalogEntry): boolean;
+var
+  I: integer;
+begin
+  Result := False;
+  if E <> nil then
+    for I := 0 to E.Packages.Count - 1 do
+      if TCatalogPackage(E.Packages[I]).Kind in [0, 1] then Exit(True);
+end;
+
+{ Places the title, the summary, the buttons and the line under them.  The
+  buttons take a second row when the panel is too narrow for one.  For a
+  package with parts for the form designer the IDE install comes first.
+  A question about the buttons stands in their place until answered. }
 procedure TPcwMainForm.LayoutDetail;
 var
-  W, X, Y, H, Gap, Line: integer;
+  W, X, Y, H, Gap, Line, RowTop, Tall: integer;
   Bitmap: TBitmap;
+  IDEFirst: boolean;
 
   procedure Place(Button: TButton; Width: integer; Glue: boolean);
   begin
@@ -2835,12 +3236,21 @@ var
     if not Glue then Inc(X, Gap);
   end;
 
+  function Wide(Button: TButton): integer;
+  begin
+    if fsBold in Button.Font.Style then Bitmap.Canvas.Font.Style := [fsBold]
+    else
+      Bitmap.Canvas.Font.Style := [];
+    Result := Bitmap.Canvas.TextWidth(StringReplace(Button.Caption, '&', '', [])) + Scale96ToFont(36);
+  end;
+
 begin
   if not DetailHeader.Visible then Exit;
   W := DetailHeader.ClientWidth;
   Gap := Scale96ToFont(8);
   H := Scale96ToFont(34);
   Line := TextHeightOf(0, []);
+  IDEFirst := IDEButton.Visible and (fsBold in IDEButton.Font.Style);
   DetailTitle.SetBounds(0, 0, W, DetailTitle.Height);
   X := 0;
   Bitmap := TBitmap.Create;
@@ -2851,19 +3261,47 @@ begin
     else
       SummaryLabel.SetBounds(0, DetailTitle.Height + Scale96ToFont(4), W, 2 * Line + Scale96ToFont(2));
     Y := SummaryLabel.Top + SummaryLabel.Height + Scale96ToFont(12);
-    Bitmap.Canvas.Font.Style := [fsBold];
-    // The primary button and its arrow are one unit.
-    PrimaryButton.SetBounds(X, Y, Min(Bitmap.Canvas.TextWidth(StringReplace(PrimaryButton.Caption, '&', '', [])) + Scale96ToFont(40), W - Scale96ToFont(34)), H);
-    Inc(X, PrimaryButton.Width);
-    TargetButton.SetBounds(X + Scale96ToFont(1), Y, Scale96ToFont(32), H);
-    Inc(X, Scale96ToFont(33) + Gap);
-    Bitmap.Canvas.Font.Style := [];
-    Place(CompileButton, Bitmap.Canvas.TextWidth(StringReplace(CompileButton.Caption, '&', '', [])) + Scale96ToFont(36), False);
-    Place(IDEButton, Bitmap.Canvas.TextWidth(StringReplace(IDEButton.Caption, '&', '', [])) + Scale96ToFont(36), False);
+    RowTop := Y;
+    if IDEFirst then Place(IDEButton, Wide(IDEButton), False);
+    // The install button and its arrow are one unit.
+    Place(PrimaryButton, Min(Wide(PrimaryButton) + Scale96ToFont(4), W - Scale96ToFont(34)), True);
+    Inc(X, Scale96ToFont(1));
+    Place(TargetButton, Scale96ToFont(32), False);
+    Place(CompileButton, Wide(CompileButton), False);
+    if not IDEFirst then Place(IDEButton, Wide(IDEButton), False);
   finally
     Bitmap.Free;
   end;
-  DetailHeader.Height := Y + H + Scale96ToFont(12);
+  Inc(Y, H);
+  // A question or a failure stands where the buttons are, at least one row
+  // tall and as tall as its text needs.  The buttons wait under it.
+  if DetailAsk.Visible then
+  begin
+    Tall := Max(FAskHeight, H);
+    IDEButton.SetBounds(0, RowTop, IDEButton.Width, H);
+    PrimaryButton.SetBounds(0, RowTop, PrimaryButton.Width, H);
+    TargetButton.SetBounds(0, RowTop, TargetButton.Width, H);
+    CompileButton.SetBounds(0, RowTop, CompileButton.Width, H);
+    DetailAsk.SetBounds(0, RowTop, W, Tall);
+    DetailAsk.BringToFront;
+    Y := RowTop + Tall;
+  end;
+  if ActionNote.Caption <> '' then
+  begin
+    Bitmap := TBitmap.Create;
+    try
+      Bitmap.Canvas.Font.Assign(ActionNote.Font);
+      Line := WrappedLines(Bitmap.Canvas, ActionNote.Caption, W);
+    finally
+      Bitmap.Free;
+    end;
+    ActionNote.SetBounds(0, Y + Scale96ToFont(8), W, Line * (TextHeightOf(0, []) + Scale96ToFont(2)) + Scale96ToFont(4));
+    ActionNote.Visible := True;
+    Y := ActionNote.Top + ActionNote.Height;
+  end
+  else
+    ActionNote.Visible := False;
+  DetailHeader.Height := Y + Scale96ToFont(12);
 end;
 
 procedure TPcwMainForm.DetailResize(Sender: TObject);
@@ -3017,7 +3455,7 @@ begin
   end;
   Address := LowerCase(Copy(Link.URL, 1, 8));
   if (Copy(Address, 1, 8) <> 'https://') and (Copy(Address, 1, 7) <> 'http://') then Exit;
-  if not OpenURL(Link.URL) then AddLog('Could not open a browser. The link is ' + Link.URL);
+  if not OpenURL(Link.URL) then AddLogAs(lkWarning, 'Could not open a browser. The link is ' + Link.URL);
 end;
 
 { A picture is fetched over https, or from the entry's own catalog site
@@ -3081,7 +3519,7 @@ begin
   if FSelected = nil then Exit;
   Address := FSelected.Page;
   if Address = '' then Address := FSelected.URL;
-  if not OpenURL(Address) then AddLog('Could not open a browser. The page is at ' + Address);
+  if not OpenURL(Address) then AddLogAs(lkWarning, 'Could not open a browser. The page is at ' + Address);
 end;
 
 { One small rounded badge in a list row.  X moves past it.  A badge that
@@ -3239,6 +3677,8 @@ begin
   if Row.Get('withdrawn', False) then RowPill(C, X, Y, H, Right, 'withdrawn', RedBase, Selected);
   if Row.Get('removed', False) then RowPill(C, X, Y, H, Right, 'no longer on the site', RedBase, Selected);
   if Row.Get('held', False) then RowPill(C, X, Y, H, Right, 'held', AmberBase, Selected);
+  // Remove waits until it is taken out of the IDE in Lazarus.
+  if InIDE(Row.Get('name', '')) then RowPill(C, X, Y, H, Right, 'in the IDE', clHighlight, Selected);
   if Row.Get('unlisted', False) then RowPill(C, X, Y, H, Right, 'unlisted', GrayBase, Selected);
   Newer := OutdatedRow(Row);
   if Newer <> nil then
@@ -3251,6 +3691,11 @@ end;
 
 procedure TPcwMainForm.InstalledListSelect(Sender: TObject; User: boolean);
 begin
+  // A question about the row that was selected goes with it.
+  HideNotice('remove');
+  HideNotice('rollback');
+  HideNotice('retained');
+  QueueNoticeChanged;
   UpdateControls;
 end;
 
@@ -3410,7 +3855,7 @@ begin
   if Busy then Exit;
   Job := NewJob(jkClean);
   Job.Flag := True;
-  AddLog('Look for what a clean up would remove.');
+  AddLogAs(lkStep, 'Look for what a clean up would remove.');
   Start(Job);
 end;
 
@@ -3439,7 +3884,7 @@ begin
   end;
   Job := NewJob(jkClean);
   Job.Flag := False;
-  AddLog('Clean up.');
+  AddLogAs(lkStep, 'Clean up.');
   Start(Job);
 end;
 
@@ -3483,7 +3928,7 @@ begin
   try
     Geometry.WriteString('PortfolioFile', Filename);
   except
-    on E: Exception do AddLog('Error: ' + E.Message);
+    on E: Exception do AddLogAs(lkError, 'Error: ' + E.Message);
   end;
 end;
 
@@ -3499,7 +3944,7 @@ begin
   Job.Entry := FSelected.Identity;
   Job.Title := FSelected.Name;
   Job.Ref := Filename;
-  AddLog('Add ' + FSelected.Name + ' to the portfolio ' + ExtractFileName(Filename) + '.');
+  AddLogAs(lkStep, 'Add ' + FSelected.Name + ' to the portfolio ' + ExtractFileName(Filename) + '.');
   Start(Job);
 end;
 
@@ -3507,7 +3952,7 @@ end;
 procedure TPcwMainForm.SavePortfolioClick(Sender: TObject);
 begin
   if Busy or (SelectedBuild = nil) then Exit;
-  AddLog('Read what is installed in ' + TargetText(SelectedBuild) + ', for a portfolio.');
+  AddLogAs(lkStep, 'Read what is installed in ' + TargetText(SelectedBuild) + ', for a portfolio.');
   Start(NewJob(jkPortfolioSave));
 end;
 
@@ -3542,7 +3987,7 @@ begin
     if not AskPortfolioFile(True, 'Save the portfolio of ' + Job.Target, Filename) then Exit;
     try
       WriteText(Filename, Job.Text);
-      AddLog('Portfolio of ' + Job.Target + ' written to ' + Filename);
+      AddLogAs(lkSuccess, 'Portfolio of ' + Job.Target + ' written to ' + Filename);
       NoticeToast.Show('Portfolio saved to ' + ExtractFileName(Filename));
     except
       on E: Exception do ReportError(E.Message);
@@ -3574,7 +4019,7 @@ var
 begin
   Job := NewJob(jkPortfolioCheck);
   Job.Ref := Filename;
-  AddLog('See how ' + ExtractFileName(Filename) + ' stands with ' + TargetText(SelectedBuild) + '.');
+  AddLogAs(lkStep, 'See how ' + ExtractFileName(Filename) + ' stands with ' + TargetText(SelectedBuild) + '.');
   Start(Job);
 end;
 
@@ -3631,7 +4076,7 @@ begin
   Follow := NewJob(jkPortfolioInstall);
   Follow.Ref := Job.Ref;
   Follow.Title := ExtractFileName(Job.Ref);
-  AddLog('Install what ' + Follow.Title + ' lists into ' + Follow.Target + '.');
+  AddLogAs(lkStep, 'Install what ' + Follow.Title + ' lists into ' + Follow.Target + '.');
   Start(Follow);
 end;
 
@@ -3737,7 +4182,7 @@ begin
   Named := Rows.Objects[Chosen].Get('tag', '');
   if Named = '' then Named := Copy(Follow.Ref, 1, 12);
   Follow.Title := Job.Title + ' ' + Named;
-  AddLog('Install ' + Follow.Title + ' into ' + Follow.Target + '.');
+  AddLogAs(lkStep, 'Install ' + Follow.Title + ' into ' + Follow.Target + '.');
   Start(Follow);
 end;
 
@@ -3758,7 +4203,7 @@ begin
   Job.Title := ExtractFileName(ExcludeTrailingPathDelimiter(Source));
   // The dialog said that no catalog has checked it.
   Job.Options.AllowUnlisted := True;
-  AddLog('Install from ' + Source + ' into ' + TargetText(SelectedBuild) + '. No catalog has checked it.');
+  AddLogAs(lkStep, 'Install from ' + Source + ' into ' + TargetText(SelectedBuild) + '. No catalog has checked it.');
   Start(Job);
 end;
 
@@ -3813,11 +4258,9 @@ begin
   E := FSelected;
   Idle := not Busy and not FClosing;
   Lazarus := (B <> nil) and (B.Directory <> '');
-  CanInstall := Idle and (B <> nil) and (E <> nil) and (E.Packages.Count > 0);
-  Design := False;
-  if E <> nil then
-    for I := 0 to E.Packages.Count - 1 do
-      if TCatalogPackage(E.Packages[I]).Kind in [0, 1] then Design := True;
+  // While a question stands in place of the buttons, they wait for it.
+  CanInstall := Idle and (B <> nil) and (E <> nil) and (E.Packages.Count > 0) and not DetailAsk.Visible;
+  Design := HasDesign(E);
   SitesButton.Enabled := Idle;
   // The first step works while the computer is still looked through.
   AddSiteButton.Enabled := True;
@@ -3840,14 +4283,43 @@ begin
     IDEButton.Visible := (B = nil) or Lazarus;
     LayoutDetail;
   end;
+  // The button a package needs most is the bold one, and the line under
+  // the buttons says why.
+  if Lazarus and (E <> nil) and Design then
+  begin
+    Words := E.Name + ' has parts for the form designer: "Install into the IDE..." puts them on the component palette and rebuilds the IDE. ' +
+      'The other two buttons only let your projects use its units.';
+    IDEButton.Font.Style := [fsBold];
+    PrimaryButton.Font.Style := [];
+  end
+  else
+  begin
+    if Lazarus and (E <> nil) and (E.Packages.Count > 0) then
+      Words := E.Name + ' has nothing for the form designer. "' + PrimaryButton.Caption + '" is all it needs: your projects can use its units then.'
+    else
+      Words := '';
+    IDEButton.Font.Style := [];
+    PrimaryButton.Font.Style := [fsBold];
+  end;
+  if (Words <> ActionNote.Caption) or ((fsBold in IDEButton.Font.Style) <> FIDEFirst) then
+  begin
+    ActionNote.Caption := Words;
+    FIDEFirst := fsBold in IDEButton.Font.Style;
+    LayoutDetail;
+  end;
+  PrimaryButton.Default := not FIDEFirst;
+  IDEButton.Default := FIDEFirst;
   PrimaryButton.Enabled := Idle and ((B = nil) or CanInstall);
-  TargetButton.Enabled := Idle;
+  TargetButton.Enabled := Idle and not DetailAsk.Visible;
   CompileButton.Enabled := CanInstall and Lazarus;
   IDEButton.Enabled := CanInstall and Lazarus and Design;
+  CompileButton.Hint := 'Install and compile: the same as Install, then this Lazarus compiles the package now, to show whether it builds ' +
+    'with yours. Pick it to check a package before you use it. The result is kept as a build report you can send.';
   if (E <> nil) and Lazarus and not Design then IDEButton.Hint :=
       'This package has nothing for the form designer, so there is nothing to put into the IDE. "Install" is all it needs.'
   else
-    IDEButton.Hint := 'Install into the IDE: for packages with components for the form designer. Adds them to this Lazarus and rebuilds its IDE, which takes minutes. You are asked first.';
+    IDEButton.Hint := 'Install into the IDE: for packages with components for the form designer. Adds them to this Lazarus and ' +
+      'rebuilds its IDE, which takes minutes, so they show on the component palette. You are asked first.';
   // The heading names the installation the tab shows.  The button beside it switches.
   if B = nil then
   begin
@@ -3866,6 +4338,8 @@ begin
   else
     InstalledTarget.Hint := 'Choose the Lazarus build or compiler whose packages to show.';
   InstalledTarget.Enabled := Idle;
+  // A question stands in place of the Installed tab's buttons until answered.
+  if InstalledAsk.Visible then Idle := False;
   UpdateButton.Enabled := Idle and (OutdatedRow(SelectedRow) <> nil);
   UpdateAllButton.Enabled := Idle and (FOutdated <> nil) and (FOutdated.Count > 0);
   RemoveButton.Enabled := Idle and (SelectedRow <> nil);
@@ -3968,9 +4442,11 @@ begin
   Job.Options.InstallIDE := IDE;
   // An entry the site has not reviewed was asked about before this point.
   Job.Options.WantedAsked := True;
-  if B.Directory = '' then AddLog('Add ' + Title + ' to the compiler paths of ' + TargetText(B) + '.')
+  if B.Directory = '' then AddLogAs(lkStep, 'Add ' + Title + ' to the compiler paths of ' + TargetText(B) + '.')
+  else if IDE then AddLogAs(lkStep, 'Install ' + Title + ' into the IDE of ' + TargetText(B) + '.')
+  else if Compile then AddLogAs(lkStep, 'Install and compile ' + Title + ' in ' + TargetText(B) + '.')
   else
-    AddLog('Install ' + Title + ' into ' + TargetText(B) + '.');
+    AddLogAs(lkStep, 'Install ' + Title + ' into ' + TargetText(B) + '.');
   Start(Job);
 end;
 
@@ -3984,14 +4460,14 @@ begin
   Job := NewJob(jkUpdate);
   Job.Entry := Row.Get('site', '') + '|' + Row.Get('key', '');
   Job.Title := Row.Get('name', '');
-  AddLog('Update ' + Row.Get('name', '') + '.');
+  AddLogAs(lkStep, 'Update ' + Row.Get('name', '') + '.');
   Start(Job);
 end;
 
 procedure TPcwMainForm.UpdateAllClick(Sender: TObject);
 begin
   if Busy then Exit;
-  AddLog('Update every package that has a newer release.');
+  AddLogAs(lkStep, 'Update every package that has a newer release.');
   Start(NewJob(jkUpdate));
 end;
 
@@ -4016,14 +4492,14 @@ begin
   Job := NewJob(jkRemove);
   Job.Entry := Entry;
   Job.Title := Title;
-  AddLog('Remove ' + Title + ' from ' + TargetText(SelectedBuild) + '.');
+  AddLogAs(lkStep, 'Remove ' + Title + ' from ' + TargetText(SelectedBuild) + '.');
   Start(Job);
 end;
 
 procedure TPcwMainForm.ReportClick(Sender: TObject);
 begin
   if Busy then Exit;
-  AddLog('Send build reports.');
+  AddLogAs(lkStep, 'Send build reports.');
   Start(NewJob(jkReport));
 end;
 

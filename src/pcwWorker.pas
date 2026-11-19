@@ -12,7 +12,7 @@ uses
 
 type
   TPcwJobKind = (jkRescan, jkAddBuild, jkAddIni, jkState, jkRefresh, jkInstall, jkUpdate, jkRemove, jkReport, jkReadme, jkPictures, jkPlan, jkVersions, jkInstallRelease,
-    jkHold, jkRollback, jkWhich, jkPortfolioAdd, jkPortfolioCheck, jkPortfolioInstall, jkPortfolioSave, jkClean, jkDoctor, jkInstallFrom, jkCount);
+    jkHold, jkRollback, jkWhich, jkPortfolioAdd, jkPortfolioCheck, jkPortfolioInstall, jkPortfolioSave, jkClean, jkDoctor, jkInstallFrom, jkCount, jkSendLog);
 
   TPcwJob = class
   public
@@ -81,7 +81,7 @@ type
     FReadmes: TReadmes;
     procedure ReadReadme(Job: TPcwJob; Fetcher: TFetcher);
     procedure ReadPictures(Job: TPcwJob; Fetcher: TFetcher);
-    procedure Log(const S: string);
+    procedure Log(Kind: TLogKind; const S: string);
     procedure Flush;
     procedure Deliver;
     procedure AskMain;
@@ -97,7 +97,7 @@ type
     procedure Execute; override;
   public
     // All three are called on the main thread.
-    OnLog: TLogEvent;
+    OnLog: TLogKindEvent;
     OnDone: TPcwJobEvent;
     OnConfirmCommands: TConfirmCommands;
     OnConfirmSources: TConfirmSources;
@@ -219,23 +219,23 @@ begin
   end;
 end;
 
-{ Lines are collected here and shown by the main thread in one go. }
-procedure TPcwWorker.Log(const S: string);
+{ Lines are collected here and shown by the main thread in one go.  The
+  kind of each line is stored in its object slot. }
+procedure TPcwWorker.Log(Kind: TLogKind; const S: string);
 begin
   FLock.Acquire;
   try
-    FLines.Add(S);
+    FLines.AddObject(S, TObject(PtrInt(Ord(Kind))));
   finally
     FLock.Release;
   end;
-  if (FCurrent <> nil) and (FCurrent.Kind = jkRemove) and (Pos('Link retained', S) = 1) then FCurrent.Notes.Add(S);
   Queue(@Flush);
 end;
 
 procedure TPcwWorker.Flush;
 var
   Lines: TStringList;
-  S: string;
+  I: integer;
 begin
   Lines := TStringList.Create;
   try
@@ -247,7 +247,7 @@ begin
       FLock.Release;
     end;
     if Assigned(OnLog) then
-      for S in Lines do OnLog(S);
+      for I := 0 to Lines.Count - 1 do OnLog(TLogKind(PtrInt(Lines.Objects[I])), Lines[I]);
   finally
     Lines.Free;
   end;
@@ -399,7 +399,8 @@ begin
     end;
     Engine := TBroker.Create(DataRoot, Fetcher);
     try
-      Engine.OnLog := @Log;
+      Engine.OnLogKind := @Log;
+      Engine.PassOutput := True;
       Engine.Hints := False;
       Engine.OnConfirmCommands := @Confirm;
       Engine.OnConfirmSources := @ConfirmSources;
@@ -484,12 +485,21 @@ begin
             Engine.LoadCatalog;
             Engine.CountIfAllowed(Engine.Catalog.FindEntry(Job.Entry));
           end;
-          jkRemove: Engine.Remove(Job.Entry, Target, Target = nil, False);
+          jkRemove:
+          begin
+            try
+              Engine.Remove(Job.Entry, Target, Target = nil, False);
+            finally
+              Job.Notes.Assign(Engine.Retained);
+            end;
+          end;
           jkReport:
           begin
             Left := Engine.Report(0, False);
             Job.Left := Left;
           end;
+          // Ref is the site, Name the system, Title the note, Text the log.
+          jkSendLog: Job.Error := SendLog(Fetcher, Job.Ref, Job.Name, Job.Title, Job.Text);
           else
             ;
         end;
@@ -506,7 +516,7 @@ begin
     try
       try
         if Job.Kind in [jkRescan, jkAddBuild, jkAddIni] then Job.Builds := DiscoverBuilds;
-        if (Job.Build <> nil) and not (Job.Kind in [jkPlan, jkVersions, jkWhich, jkCount, jkDoctor, jkPortfolioCheck, jkPortfolioSave]) then
+        if (Job.Build <> nil) and not (Job.Kind in [jkPlan, jkVersions, jkWhich, jkCount, jkDoctor, jkSendLog, jkPortfolioCheck, jkPortfolioSave]) then
         begin
           if Job.Ask then AskBuild(Job.Build);
           Job.Known := Job.Build.Inventory(Engine.Store.Root);

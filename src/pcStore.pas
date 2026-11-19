@@ -10,8 +10,11 @@ type
     Root: string;
     Fetcher: TFetcher;
     OnLog: TLogEvent;
+    // When set, lines go here with their kind instead of to OnLog.
+    OnLogKind: TLogKindEvent;
     constructor Create(const PackagesRoot: string; AFetcher: TFetcher);
     procedure Log(const S: string);
+    procedure LogAs(Kind: TLogKind; const S: string);
     function EntryFolder(E: TCatalogEntry): string;
     function FetchEntry(E: TCatalogEntry): string;
     { Brings in a package that is in no catalog, from a zip address, a zip
@@ -29,6 +32,12 @@ type
 { Unpacks an archive with every check.  The archive needs one top folder,
   which is left out.  AnyLayout also takes an archive without one. }
 procedure ExtractSafe(const ZipFile, Destination: string; AnyLayout: boolean = False);
+{ Unpacks an archive whose SHA-256 is Expected, or any when Expected is
+  empty, and returns the SHA-256.  Nothing is unpacked before the sum is
+  right.  A file an antivirus takes away while or right after it is
+  written stops it, with nothing kept, and is said in plain words; What
+  names the package and its release. }
+function UnpackChecked(const ZipFile, Destination: string; AnyLayout: boolean; const What, Expected: string): string;
 { Copies a folder with the rules for archives: no links, safe names, the
   size limit.  Version control folders are left out. }
 procedure CopyTreeSafe(const Source, Destination: string);
@@ -81,9 +90,13 @@ type
     // Name and size of each entry as the central directory gives them.
     CentralNames: array of string;
     CentralSizes: array of int64;
+    // Each file written, with its size in the object slot.
+    Files: TStringList;
     procedure CreateStream(Sender: TObject; var Stream: TStream; Item: TFullZipFileEntry);
     procedure DoneStream(Sender: TObject; var Stream: TStream; Item: TFullZipFileEntry);
     function RelativeName(Item: TFullZipFileEntry): string;
+    procedure Vanished(const Rel: string);
+    procedure CheckWritten;
   end;
 
 constructor TCappedFile.Create(const APath: string; Limit: int64; Owner: TSafeExtractor);
@@ -142,13 +155,62 @@ begin
   begin
     CheckNoLinks(Dest);
     if not ForceDirectories(ExtractFileDir(Dest)) then raise EPkgError.Create('Cannot create folder');
-    Stream := TCappedFile.Create(Dest, Item.Size, Self);
+    try
+      Stream := TCappedFile.Create(Dest, Item.Size, Self);
+    except
+      on EStreamError do
+        if AntivirusError(GetLastOSError) then Vanished(Rel)
+        else
+          raise;
+    end;
+    Files.AddObject(Rel, TObject(PtrInt(Item.Size)));
   end;
 end;
 
 procedure TSafeExtractor.DoneStream(Sender: TObject; var Stream: TStream; Item: TFullZipFileEntry);
 begin
-  FreeAndNil(Stream);
+  try
+    FreeAndNil(Stream);
+  except
+    on EStreamError do
+      if AntivirusError(GetLastOSError) then Vanished(RelativeName(Item))
+      else
+        raise;
+  end;
+end;
+
+procedure TSafeExtractor.Vanished(const Rel: string);
+var
+  X: EVanished;
+begin
+  X := EVanished.Create('A file was taken away while it was written: ' + Rel);
+  X.Path := Rel;
+  raise X;
+end;
+
+{ Every file written can still be opened and has its size.  An antivirus
+  can take one away, or refuse to open it, a moment after it was closed. }
+procedure TSafeExtractor.CheckWritten;
+var
+  I: integer;
+  H: THandle;
+  Size: int64;
+begin
+  {$ifdef windows}
+  if Files.Count > 0 then Sleep(300);
+  {$endif}
+  for I := 0 to Files.Count - 1 do
+  begin
+    // Opening a file is what makes a scanner look at it again.
+    H := FileOpen(IncludeTrailingPathDelimiter(Root) + Files[I], fmOpenRead or fmShareDenyNone);
+    if H = feInvalidHandle then Vanished(Files[I]);
+    try
+      Size := FileSeek(H, int64(0), fsFromEnd);
+    finally
+      FileClose(H);
+    end;
+    if Size <> int64(PtrInt(Files.Objects[I])) then Vanished(Files[I]);
+  end;
 end;
 
 procedure ExtractSafe(const ZipFile, Destination: string; AnyLayout: boolean);
@@ -160,11 +222,13 @@ var
   Name, Rel: string;
   Keep: TStringList;
   Names: TFPStringHashTable;
+  Code: integer;
 begin
   if DirectoryExists(Destination) then raise EPkgError.Create('Extraction folder already exists');
   CheckNoLinks(Destination);
   Z := TUnZipper.Create;
   Guard := TSafeExtractor.Create;
+  Guard.Files := TStringList.Create;
   Names := TFPStringHashTable.Create;
   Keep := TStringList.Create;
   try
@@ -207,15 +271,49 @@ begin
     if not ForceDirectories(Destination) then raise EPkgError.Create('Cannot create extraction folder');
     try
       if Keep.Count > 0 then Z.UnZipFiles(Keep);
+      Guard.CheckWritten;
     except
-      DeleteTree(Destination);
-      raise;
+      on X: Exception do
+      begin
+        Code := GetLastOSError;
+        DeleteTree(Destination);
+        if (X is EStreamError) and AntivirusError(Code) then Guard.Vanished('a file of the archive');
+        raise;
+      end;
     end;
   finally
     Keep.Free;
     Names.Free;
+    Guard.Files.Free;
     Guard.Free;
     Z.Free;
+  end;
+end;
+
+function UnpackChecked(const ZipFile, Destination: string; AnyLayout: boolean; const What, Expected: string): string;
+
+  procedure Gone(const Words: string);
+  begin
+    if DirectoryExists(Destination) then DeleteTree(Destination);
+    raise EPkgError.Create(AntivirusName + ' blocked or removed ' + Words + ': it may carry malware. Nothing was installed.' + AntivirusMore);
+  end;
+
+begin
+  Result := '';
+  if not FileExists(ZipFile) then Gone('the archive of ' + What + ' right after it was downloaded');
+  try
+    Result := HashFile(ZipFile);
+  except
+    on EStreamError do
+      if AntivirusError(GetLastOSError) or not FileExists(ZipFile) then Gone('the archive of ' + What + ' right after it was downloaded')
+      else
+        raise;
+  end;
+  if (Expected <> '') and not SameText(Result, Expected) then raise EPkgError.Create('SHA-256 mismatch for ' + What);
+  try
+    ExtractSafe(ZipFile, Destination, AnyLayout);
+  except
+    on X: EVanished do Gone(X.Path + ' from ' + What + ' while unpacking');
   end;
 end;
 
@@ -389,7 +487,13 @@ end;
 
 procedure TPackageStore.Log(const S: string);
 begin
-  if Assigned(OnLog) then OnLog(S);
+  LogAs(lkInfo, S);
+end;
+
+procedure TPackageStore.LogAs(Kind: TLogKind; const S: string);
+begin
+  if Assigned(OnLogKind) then OnLogKind(Kind, S)
+  else if Assigned(OnLog) then OnLog(S);
 end;
 
 function TPackageStore.EntryFolder(E: TCatalogEntry): string;
@@ -445,10 +549,9 @@ begin
       FileClose(Stream.Handle);
       Stream.Free;
     end;
-    if not SameText(HashFile(Temp), E.SHA256) then raise EPkgError.Create('SHA-256 mismatch for ' + E.Name);
-    ExtractSafe(Temp, Stage);
+    UnpackChecked(Temp, Stage, False, Trim(E.Name + ' ' + E.Tag), E.SHA256);
     // The plan named the address, the sum and the folder.  This line says it is done.
-    Log('Got ' + E.Name + ': ' + IntToStr(E.Size) + ' bytes, the SHA-256 is right, unpacked.');
+    LogAs(lkSuccess, 'Got ' + E.Name + ': ' + IntToStr(E.Size) + ' bytes, the SHA-256 is right, unpacked.');
     O := E.ToJSON;
     try
       O.Add('tag', E.Tag);
@@ -515,7 +618,7 @@ begin
     begin
       Stream := NewPrivateFile(Parent, '.download-', False, Temp);
       try
-        Log('Fetch ' + From);
+        LogAs(lkCommand, 'Fetch ' + From);
         Status := Fetcher.Fetch(From, '', Stream, ArchiveLimit, ETag);
         if Status <> 200 then raise EPkgError.CreateFmt('Archive request failed: HTTP %d', [Status]);
         E.Size := Stream.Size;
@@ -523,8 +626,7 @@ begin
         FileClose(Stream.Handle);
         Stream.Free;
       end;
-      E.SHA256 := HashFile(Temp);
-      ExtractSafe(Temp, Stage, True);
+      E.SHA256 := UnpackChecked(Temp, Stage, True, Given, '');
     end
     else if DirectoryExists(From) then
     begin
@@ -534,9 +636,8 @@ begin
     end
     else
     begin
-      E.SHA256 := HashFile(From);
       E.Size := Length(ReadText(From));
-      ExtractSafe(From, Stage, True);
+      E.SHA256 := UnpackChecked(From, Stage, True, Given, '');
     end;
     // No commit comes with it: the SHA-256 names the release.
     E.Commit := E.SHA256;
@@ -576,6 +677,8 @@ begin
     Skipped.Free;
     if (Temp <> '') and FileExists(Temp) then DeleteFile(Temp);
     if DirectoryExists(Stage) then DeleteTree(Stage);
+    // A folder made for this source and left empty goes too.
+    RemoveDir(Parent);
   end;
 end;
 

@@ -35,6 +35,7 @@
       <Unit><Filename Value="src/pcwLook.pas"/><IsPartOfProject Value="True"/></Unit>
       <Unit><Filename Value="src/pcwAbout.pas"/><IsPartOfProject Value="True"/><ComponentName Value="PcwAboutForm"/><HasResources Value="True"/><ResourceBaseClass Value="Form"/></Unit>
       <Unit><Filename Value="src/pcwFrom.pas"/><IsPartOfProject Value="True"/><ComponentName Value="PcwFromForm"/><HasResources Value="True"/><ResourceBaseClass Value="Form"/></Unit>
+      <Unit><Filename Value="src/pcwSendLog.pas"/><IsPartOfProject Value="True"/><ComponentName Value="PcwSendLogForm"/><HasResources Value="True"/><ResourceBaseClass Value="Form"/></Unit>
       <Unit><Filename Value="src/pcwAddBuild.pas"/><IsPartOfProject Value="True"/><ComponentName Value="PcwAddBuildForm"/><HasResources Value="True"/><ResourceBaseClass Value="Form"/></Unit>
       <Unit><Filename Value="src/pcwWorker.pas"/><IsPartOfProject Value="True"/></Unit>
       <Unit><Filename Value="src/pcCommon.pas"/><IsPartOfProject Value="True"/></Unit>

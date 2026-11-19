@@ -1,0 +1,107 @@
+object PcwSendLogForm: TPcwSendLogForm
+  Left = 10
+  Top = 10
+  Width = 760
+  Height = 600
+  Caption = 'Send the log to a catalog site'
+  Constraints.MinHeight = 460
+  Constraints.MinWidth = 560
+  Position = poMainFormCenter
+  ShowHint = True
+  OnShow = FormShow
+  object IntroLabel: TLabel
+    Left = 16
+    Top = 12
+    Width = 728
+    Height = 40
+    Anchors = [akTop, akLeft, akRight]
+    AutoSize = False
+    Caption = 'The site keeps what you send for the people who look after the catalog, so they can see what went wrong. Nothing else about you or this computer is sent.'
+    WordWrap = True
+  end
+  object SiteLabel: TLabel
+    Left = 16
+    Top = 64
+    Caption = 'Send to'
+    FocusControl = SiteCombo
+  end
+  object SiteCombo: TComboBox
+    Left = 120
+    Top = 58
+    Width = 360
+    Height = 32
+    ItemHeight = 0
+    Style = csDropDownList
+    TabOrder = 0
+    OnChange = SiteChange
+  end
+  object NoteLabel: TLabel
+    Left = 16
+    Top = 100
+    Caption = 'What were you doing?'
+    FocusControl = NoteEdit
+  end
+  object NoteEdit: TMemo
+    Left = 16
+    Top = 122
+    Width = 728
+    Height = 60
+    Anchors = [akTop, akLeft, akRight]
+    ScrollBars = ssAutoVertical
+    TabOrder = 1
+    OnChange = TextChange
+  end
+  object TextLabel: TLabel
+    Left = 16
+    Top = 194
+    Width = 728
+    Height = 20
+    Anchors = [akTop, akLeft, akRight]
+    AutoSize = False
+    Caption = 'This is sent exactly as shown. Cut anything you do not want to send.'
+    FocusControl = TextMemo
+  end
+  object TextMemo: TMemo
+    Left = 16
+    Top = 218
+    Width = 728
+    Height = 290
+    Anchors = [akTop, akLeft, akRight, akBottom]
+    ScrollBars = ssAutoBoth
+    TabOrder = 2
+    WordWrap = False
+    OnChange = TextChange
+  end
+  object SizeLabel: TLabel
+    Left = 16
+    Top = 516
+    Width = 480
+    Height = 20
+    Anchors = [akLeft, akRight, akBottom]
+    AutoSize = False
+    Font.Color = clGrayText
+    ParentFont = False
+  end
+  object SendButton: TButton
+    Left = 536
+    Top = 552
+    Width = 100
+    Height = 32
+    Anchors = [akRight, akBottom]
+    Caption = 'Send'
+    Default = True
+    ModalResult = 1
+    TabOrder = 3
+  end
+  object CancelButton: TButton
+    Left = 644
+    Top = 552
+    Width = 100
+    Height = 32
+    Anchors = [akRight, akBottom]
+    Cancel = True
+    Caption = 'Cancel'
+    ModalResult = 2
+    TabOrder = 4
+  end
+end

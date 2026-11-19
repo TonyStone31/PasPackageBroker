@@ -287,7 +287,7 @@ begin
     Client.VerifySSLCertificate := True;
     Client.AddHeader('User-Agent', CommandName + '/1');
     Client.AddHeader('Content-Type', 'application/json');
-    Client.AddHeader('Authorization', 'Bearer ' + Token);
+    if Token <> '' then Client.AddHeader('Authorization', 'Bearer ' + Token);
     Client.RequestBody := Request;
     Client.HTTPMethod('POST', URL, Bounded, []);
     Result := Client.ResponseStatusCode;

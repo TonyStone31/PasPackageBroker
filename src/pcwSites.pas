@@ -19,7 +19,7 @@ type
     AddButton, CancelButton, CheckButton, OKButton, RemoveButton: TButton;
     CountCombo: TComboBox;
     AddressEdit, TokenEdit: TEdit;
-    AllCheck: TCheckBox;
+    AllCheck, OfferLogCheck: TCheckBox;
     SiteList: TListBox;
     AllNote, AuthorsLink, CountLabel, CountNote, ErrorLabel, SitesLabel, TokenLabel, TokenNote: TLabel;
     procedure AuthorsClick(Sender: TObject);
@@ -106,6 +106,7 @@ begin
   else if CountMode = 'off' then CountCombo.ItemIndex := 2
   else
     CountCombo.ItemIndex := 0;
+  OfferLogCheck.Checked := OfferSendLog;
   AddressEdit.SetFocus;
 end;
 
@@ -298,6 +299,7 @@ begin
       else
         if CountMode <> 'ask' then SetCountMode('ask');
     end;
+    if OfferLogCheck.Checked <> OfferSendLog then SetOfferSendLog(OfferLogCheck.Checked);
   except
     on E: Exception do
     begin

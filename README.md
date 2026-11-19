@@ -75,9 +75,12 @@ environment, with the rows that match your installation in bold.
 Where a package installs is chosen on the install button. The arrow beside
 it lists every Lazarus build and compiler that was found, and lets you add
 a build by its folder or from an `fpcupdeluxe.ini`, look again, or manage
-the list. "Install" downloads the package and adds its link. "Install and
-compile" also compiles it. "Install into the IDE..." adds design-time
-packages and rebuilds that IDE after you confirm. For a compiler alone the
+the list. "Install" downloads the package and adds its link, so your
+projects can use its units. "Install and compile" also compiles it, to show
+whether it builds with yours. "Install into the IDE..." adds design-time
+packages and rebuilds that IDE after you confirm, so their components show
+on the palette. For a package with parts for the form designer that button
+comes first and in bold, and a line under the buttons says why. For a compiler alone the
 button reads "Add to compiler paths". The last item of the arrow's menu,
 "Install from a file, folder or address...", installs a zip file, a folder
 or the address of a zip that no catalog lists. The dialog says that nobody
@@ -117,8 +120,21 @@ notice asks once: "Count this install for the package's popularity? Nothing
 about you is sent or kept." Nothing is sent before you say yes. "Check
 setup..." in the same dialog lists what the program found when it looked at
 its folders, its sites and your installations, each line marked ok, warning
-or problem, with a button that copies the list. Every step and every
-lazbuild command is written to the log at the bottom.
+or problem, with a button that copies the list.
+
+A question about something you pressed, such as installing a package the
+site has not reviewed or removing one, takes the place of the row of
+buttons it came from until you answer it. So does a failure. The log at the
+bottom has every step, every lazbuild command and lazbuild's own output as
+it comes, a line each, colored by kind: errors red, warnings and questions
+amber, results green, commands and downloads teal, compiler output gray with
+its errors, warnings and hints in their colors. Copying from it gives plain
+text. "Send log..." beside it sends the end of the log to a catalog site, so
+the people who look after the catalog can see what went wrong: the dialog
+shows the exact text first, with your home folder written as `~` and stored
+tokens taken out, and you can cut anything from it. After a step fails the
+window offers the same, with a note filled in. "Don't ask again" stops the
+offer, and the Sites dialog turns it back on.
 
 Keys: F1 or "About" at the top right shows the version, the license and
 where to report a fault. Ctrl+F puts the cursor in the search box, Escape clears it, and Down
@@ -694,9 +710,15 @@ use `-Fu` and include paths use `-Fi`. Target macros map to `$FPCCPU` and
 Packages that require LCL still need that dependency to be available.
 
 Lazarus changes go through the selected build's lazbuild. Its command line
-has no link-removal operation. When a package remains linked or installed
-in the IDE, `remove` retains the files and explains how to remove the link
-and IDE installation in Lazarus. Run `remove` again afterward. Updates put
+has no link-removal operation, and the program does not edit Lazarus files
+itself. When a package remains linked or installed in the IDE, `remove`
+retains the files and names the package and the steps in Lazarus: for one
+in the IDE, Package, Install/Uninstall Packages..., select it in the
+"Install" list, "Uninstall selection", then "Rebuild IDE"; for the link,
+Package, Package Links..., tick it, "Delete selected". Run `remove` again
+afterward. A package another project needs, which you linked yourself, is
+never touched. The "Installed" tab marks a package that is in the IDE with
+"in the IDE". Updates put
 the new release beside the old one and keep the old one for a rollback
 until `clean`. Removal does not automatically remove dependencies.
 
@@ -705,6 +727,16 @@ The lock records the process that made it. A lock whose process is gone is
 taken over by the next run, and `clean` removes it. Settings, the site list
 and kept results are changed under a second, short lock, so two copies
 running at once do not lose each other's changes.
+
+When an antivirus takes a file of a package away while it is unpacked or
+right after, or Windows refuses to open or start a file because it holds a
+virus (Windows errors 225 and 226; every unpacked file is opened once more
+to let the scanner look at it), the install stops, what was unpacked
+for it is deleted, nothing is linked, and the message names the file and
+the package. On Windows, Windows Security lists the finding under
+Protection history. If PasPackageBroker or ppb itself is gone after an
+install, look there too: it was most likely removed together with a
+package's files.
 
 Text from a site, an archive or a program that ran is printed with its
 control characters shown as codes such as `\x1B`, on the command line and

@@ -41,6 +41,25 @@ function UnsentResults: integer;
   of the newest.  Returns how many remain unsent among those tried. }
 function SendResults(Fetcher: TFetcher; Newest: integer; DryRun: boolean; Log: TLogEvent): integer;
 
+const
+  // What a site takes of a log from someone not signed in, and with a token.
+  LogSendLimit = 56 * 1024;
+  LogSendLimitSigned = 240 * 1024;
+
+{ A log as it may leave the computer: the home folder written as ~, lines
+  that name an Authorization header or a bearer token left out, and every
+  stored site token replaced.  Line ends become LF. }
+function LogForSending(const Text: string): string;
+{ The end of Text, at most Limit bytes, starting at a line. }
+function LogTail(const Text: string; Limit: integer): string;
+{ How many bytes of log Site takes beside the note and the system line:
+  more with a token the site can be sent. }
+function LogRoom(const Site: string): integer;
+{ Sends a log to Site's /api/catalog/logs with the program, the system and
+  the user's note.  A stored token goes along to an https site.  Returns ''
+  when the site saved it, else its reason. }
+function SendLog(Fetcher: TFetcher; const Site, System, Note, LogText: string): string;
+
 implementation
 
 uses DateUtils, jsonparser;
@@ -352,6 +371,91 @@ begin
     NoToken.Free;
     List.Free;
   end;
+end;
+
+function LogForSending(const Text: string): string;
+var
+  Lines: TStringList;
+  Homes: array of string;
+  Home, Line, Low: string;
+  Settings: TJSONObject;
+  Tokens: TJSONData;
+  I, J: integer;
+begin
+  Result := '';
+  SetLength(Homes, 2);
+  Homes[0] := ExcludeTrailingPathDelimiter(UserHome);
+  Homes[1] := ExcludeTrailingPathDelimiter(GetUserDir);
+  Settings := LoadSettings;
+  Lines := TStringList.Create;
+  try
+    Tokens := Settings.Find('tokens');
+    SplitLines(Text, Lines);
+    for Line in Lines do
+    begin
+      Low := LowerCase(Line);
+      if (Pos('authorization', Low) > 0) or (Pos('bearer ', Low) > 0) then Continue;
+      Result := Result + Line + #10;
+    end;
+    if Tokens is TJSONObject then
+      for I := 0 to Tokens.Count - 1 do
+        if (Tokens.Items[I].JSONType = jtString) and (Length(Tokens.Items[I].AsString) >= 8) then
+          Result := StringReplace(Result, Tokens.Items[I].AsString, '[token]', [rfReplaceAll]);
+    for J := 0 to High(Homes) do
+    begin
+      Home := Homes[J];
+      // A home of a letter or two would replace too much.
+      if Length(Home) < 4 then Continue;
+      Result := StringReplace(Result, Home, '~', [rfReplaceAll, rfIgnoreCase]);
+      {$ifdef windows}
+      Result := StringReplace(Result, StringReplace(Home, '\', '/', [rfReplaceAll]), '~', [rfReplaceAll, rfIgnoreCase]);
+      {$endif}
+    end;
+  finally
+    Lines.Free;
+    Settings.Free;
+  end;
+end;
+
+function LogTail(const Text: string; Limit: integer): string;
+var
+  Start: integer;
+begin
+  if Length(Text) <= Limit then Exit(Text);
+  Start := Length(Text) - Limit + 1;
+  // From the next line on, so no line is cut in two.
+  while (Start <= Length(Text)) and (Text[Start - 1] <> #10) do Inc(Start);
+  Result := Copy(Text, Start, MaxInt);
+end;
+
+function LogRoom(const Site: string): integer;
+begin
+  // The note is cut at 2000 bytes, the system line at 300.
+  if TokenAllowed(Site) and (SiteToken(Site) <> '') then Result := LogSendLimitSigned - 3000
+  else
+    Result := LogSendLimit - 3000;
+end;
+
+function SendLog(Fetcher: TFetcher; const Site, System, Note, LogText: string): string;
+var
+  Body: TJSONObject;
+  Token, Answer, Address: string;
+  Status: integer;
+begin
+  Token := '';
+  if TokenAllowed(Site) then Token := SiteToken(Site);
+  Address := Site;
+  while (Address <> '') and (Address[Length(Address)] = '/') do Delete(Address, Length(Address), 1);
+  Body := TJSONObject.Create(['program', ProductName + ' ' + ProductVersion, 'system', Copy(System, 1, 300), 'note', Copy(Note, 1, 2000),
+    'log', LogTail(StringReplace(LogText, #13#10, #10, [rfReplaceAll]), LogRoom(Site))]);
+  try
+    Status := Fetcher.Post(Address + '/api/catalog/logs', Token, Body.AsJSON, Answer);
+  finally
+    Body.Free;
+  end;
+  if (Status = 200) and Saved(Answer) then Result := ''
+  else
+    Result := Refusal(Status, Answer);
 end;
 
 end.

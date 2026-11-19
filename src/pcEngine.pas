@@ -65,6 +65,7 @@ type
     procedure ReviewCommands(Commands: TJSONArray; Checked: boolean; Build: TBuild; const Options: TInstallOptions);
     procedure ReviewSources(Plan: TInstallPlan; Wanted: TCatalogEntry; const Options: TInstallOptions);
     procedure ReviewLinks(Plan: TInstallPlan; Build: TBuild; Known: TObjectList; const Options: TInstallOptions);
+    procedure LogTheirs(Plan: TInstallPlan; Known: TObjectList);
     procedure SetAside(const ManifestFile, UserID, NewCommit: string; DryRun: boolean);
     function HoldsFile: string;
     function KnownFor(Build: TBuild; const Options: TInstallOptions): TObjectList;
@@ -73,11 +74,20 @@ type
     procedure DoUpdate(const Name: string; const Options: TInstallOptions);
     procedure DoRemove(const Name: string; Build: TBuild; FPCOnly, DryRun: boolean);
     procedure RetireUse(const ManifestFile, UserID, PackageName: string; DryRun: boolean);
+    procedure ToolLine(const S: string);
   public
     Catalog: TCatalog;
     Store: TPackageStore;
     Readmes: TReadmes;
     OnLog: TLogEvent;
+    { With this set, each line goes here with its kind instead of to OnLog. }
+    OnLogKind: TLogKindEvent;
+    // On for the window: lazbuild's output goes to the log line by line as
+    // it comes, and its failure message names only the error.
+    PassOutput: boolean;
+    { After a remove: the packages Lazarus still holds, one
+      "package=ide" (in the IDE's install list) or "package=link" each. }
+    Retained: TStringList;
     OnConfirmCommands: TConfirmCommands;
     OnConfirmSources: TConfirmSources;
     OnConfirmUnlisted: TConfirmUnlisted;
@@ -92,7 +102,9 @@ type
     // Set by an install whose plan was left with nothing to link.
     NothingDone: boolean;
     { Text when Hints is on, else ''. }
-    function Hint(const Text: string): string;
+    function Hint(const Text: string): string; overload;
+    { Text when Hints is on, else Instead: the window's words for it. }
+    function Hint(const Text, Instead: string): string; overload;
     // The package lock.  Dry runs take none.
     procedure BeginMutation(DryRun: boolean);
     procedure EndMutation(DryRun: boolean);
@@ -139,6 +151,7 @@ type
     constructor Create(const PackagesRoot: string; Fetcher: TFetcher);
     destructor Destroy; override;
     procedure Log(const S: string);
+    procedure LogAs(Kind: TLogKind; const S: string);
     procedure LoadCatalog;
     // The entry's README from its site, asked for once and then remembered.
     function Readme(E: TCatalogEntry): TReadme;
@@ -157,6 +170,9 @@ type
 { Whether installs are counted: on, off or ask (not decided yet). }
 function CountMode: string;
 procedure SetCountMode(const Mode: string);
+{ Whether the window offers to send the log after a step failed. }
+function OfferSendLog: boolean;
+procedure SetOfferSendLog(Offer: boolean);
 
 implementation
 
@@ -193,6 +209,35 @@ begin
   end;
 end;
 
+function OfferSendLog: boolean;
+var
+  Settings: TJSONObject;
+begin
+  Settings := LoadSettings;
+  try
+    Result := Settings.Get('offer_send_log', True);
+  finally
+    Settings.Free;
+  end;
+end;
+
+procedure SetOfferSendLog(Offer: boolean);
+var
+  Settings: TJSONObject;
+begin
+  Settings := nil;
+  LockState;
+  try
+    Settings := LoadSettings;
+    if Settings.Find('offer_send_log') <> nil then Settings.Delete('offer_send_log');
+    Settings.Add('offer_send_log', Offer);
+    SaveSettings(Settings);
+  finally
+    Settings.Free;
+    UnlockState;
+  end;
+end;
+
 function NewerEntry(E: TCatalogEntry; Manifest: TJSONObject): boolean;
 var
   Previous: TJSONObject;
@@ -219,8 +264,10 @@ begin
   Catalog := TCatalog.Create;
   Store := TPackageStore.Create(PackagesRoot, Fetcher);
   Store.OnLog := @Log;
+  Store.OnLogKind := @LogAs;
   Readmes := TReadmes.Create;
   FAdded := TStringList.Create;
+  Retained := TStringList.Create;
   Hints := True;
 end;
 
@@ -231,9 +278,17 @@ begin
     Result := '';
 end;
 
+function TBroker.Hint(const Text, Instead: string): string;
+begin
+  if Hints then Result := Text
+  else
+    Result := Instead;
+end;
+
 destructor TBroker.Destroy;
 begin
   FAdded.Free;
+  Retained.Free;
   Readmes.Free;
   Store.Free;
   Catalog.Free;
@@ -242,8 +297,31 @@ end;
 
 procedure TBroker.Log(const S: string);
 begin
+  LogAs(lkInfo, S);
+end;
+
+procedure TBroker.LogAs(Kind: TLogKind; const S: string);
+var
+  Lines: TStringList;
+  Line: string;
+begin
   // Every line may hold text from a site, an archive or a program that ran.
-  if Assigned(OnLog) then OnLog(Printable(S, True));
+  if Assigned(OnLogKind) then
+  begin
+    Lines := TStringList.Create;
+    try
+      SplitLines(Printable(S, True), Lines);
+      for Line in Lines do OnLogKind(Kind, Line);
+    finally
+      Lines.Free;
+    end;
+  end
+  else if Assigned(OnLog) then OnLog(Printable(S, True));
+end;
+
+procedure TBroker.ToolLine(const S: string);
+begin
+  LogAs(ToolLineKind(S), S);
 end;
 
 function TBroker.Readme(E: TCatalogEntry): TReadme;
@@ -277,9 +355,9 @@ begin
       Address := S + '/catalog-index.json';
       if SiteWantsAll(S) then Address := Address + '?scope=all';
       // One request a site.  The saved copy's ETag lets the site answer that nothing changed.
-      if FileExists(CacheFile(S)) then Log('GET ' + Address + ' with the ETag of the saved copy')
+      if FileExists(CacheFile(S)) then LogAs(lkCommand, 'GET ' + Address + ' with the ETag of the saved copy')
       else
-        Log('GET ' + Address + ', no saved copy yet');
+        LogAs(lkCommand, 'GET ' + Address + ', no saved copy yet');
       if not DryRun then Catalog.Refresh(S, Store.Fetcher, SiteWantsAll(S));
     end;
     // What is installed is compared with what the sites pulled or no longer offer.
@@ -315,7 +393,7 @@ begin
     if Widgetset <> '' then Args.Add('--widgetset=' + Widgetset);
     if Action <> '' then Args.Add(Action);
     if Filename <> '' then Args.Add(Filename);
-    Log(CommandText(Build.Lazbuild, Args));
+    LogAs(lkCommand, CommandText(Build.Lazbuild, Args));
     if FPlan <> nil then
     begin
       Planned := TJSONArray.Create;
@@ -326,10 +404,18 @@ begin
     if not DryRun then
     begin
       // lazbuild looks for fpc on PATH (fppkg does), and many installs have none there.
-      Status := RunCommand(Build.Lazbuild, Args, Output, '', 0, CompilerFolder(Build));
+      if PassOutput then Status := RunCommand(Build.Lazbuild, Args, Output, '', 0, CompilerFolder(Build), @ToolLine)
+      else
+        Status := RunCommand(Build.Lazbuild, Args, Output, '', 0, CompilerFolder(Build));
+      // A program that lazbuild started was blocked by an antivirus: said as such.
+      if (Status <> 0) and AntivirusOutput(Output) then
+        raise ELazbuild.Create(AntivirusName + ' blocked a program while lazbuild worked on ' + ExtractFileName(Filename) + ': it may carry malware.' + AntivirusMore);
       if Status <> 0 then
       begin
-        Failure := ELazbuild.CreateFmt('lazbuild failed with exit code %d:%s%s', [Status, LineEnding, Output]);
+        // The log has the output already: the message names the error.
+        if PassOutput then Failure := ELazbuild.CreateFmt('lazbuild failed with exit code %d: %s', [Status, ToolFailure(Output)])
+        else
+          Failure := ELazbuild.CreateFmt('lazbuild failed with exit code %d:%s%s', [Status, LineEnding, Output]);
         Failure.Output := Output;
         raise Failure;
       end;
@@ -712,6 +798,7 @@ begin
           Choices.Objects[I].Get('reason', '') + '.' + Hint(' Name another with --provider ' + Choices.Objects[I].Get('package', '') + '=<key>'));
       if FPlan <> nil then
         for I := 0 to Choices.Count - 1 do FPlan.Arrays['provider_choices'].Add(Choices[I].Clone);
+      LogTheirs(Plan, Known);
     finally
       Choices.Free;
       Overrides.Free;
@@ -723,6 +810,36 @@ begin
   finally
     Plan.Free;
     Known.Free;
+  end;
+end;
+
+{ Says which requirements of the plan the installation has from a folder
+  of the user's own: those are used as they are, never fetched or changed. }
+procedure TBroker.LogTheirs(Plan: TInstallPlan; Known: TObjectList);
+var
+  I, J: integer;
+  R: TRequirement;
+  K: TKnownPackage;
+  Told: TStringList;
+begin
+  if Known = nil then Exit;
+  Told := TStringList.Create;
+  try
+    for I := 0 to Plan.Packages.Count - 1 do
+      for R in TCatalogPackage(Plan.Packages[I]).Requires do
+      begin
+        if Told.IndexOf(LowerCase(R.Name)) >= 0 then Continue;
+        for J := 0 to Known.Count - 1 do
+        begin
+          K := TKnownPackage(Known[J]);
+          if not SameText(K.Name, R.Name) or K.Shipped or not K.Linked or not FileExists(K.Filename) or PathInside(Store.Root, K.Filename) then Continue;
+          Told.Add(LowerCase(R.Name));
+          Log(K.Name + ' is already in this Lazarus, from ' + K.Filename + ': used as it is.');
+          Break;
+        end;
+      end;
+  finally
+    Told.Free;
   end;
 end;
 
@@ -813,9 +930,9 @@ begin
       if FPlan <> nil then
         FPlan.Arrays['withdrawn'].Add(TJSONObject.Create(['name', Entry.Name, 'site', Entry.Site, 'key', Entry.Key, 'tag', Entry.Tag,
           'commit', Entry.Commit, 'note', Note, 'when', Since]));
-      if Options.AllowWithdrawn then Log('Warning: release ' + Entry.Tag + ' of ' + Entry.Name + ' was withdrawn by its site (' +
+      if Options.AllowWithdrawn then LogAs(lkWarning, 'Warning: release ' + Entry.Tag + ' of ' + Entry.Name + ' was withdrawn by its site (' +
           WithoutStop(Note) + '). Installed because it was allowed.')
-      else if Options.DryRun then Log('Refused when run: release ' + Entry.Tag + ' of ' + Entry.Name + ' was withdrawn by its site (' + WithoutStop(Note) + ').')
+      else if Options.DryRun then LogAs(lkWarning, 'Refused when run: release ' + Entry.Tag + ' of ' + Entry.Name + ' was withdrawn by its site (' + WithoutStop(Note) + ').')
       else
         raise EPkgError.Create('Release ' + Entry.Tag + ' of ' + Entry.Name + ' was withdrawn by its site: ' + WithStop(Note) +
           ' Nothing was installed.' + Hint(' Run refresh and install again for a newer release, or see: ' + CommandName + ' versions ' + Entry.Name));
@@ -923,10 +1040,13 @@ function TBroker.InstallPlan(E: TCatalogEntry; Build: TBuild; const Options: TIn
 var
   O: TInstallOptions;
   SavedLog: TLogEvent;
+  SavedKind: TLogKindEvent;
 begin
   O := Options;
   O.DryRun := True;
   SavedLog := OnLog;
+  SavedKind := OnLogKind;
+  OnLogKind := nil;
   OnLog := nil;
   FPlan := TJSONObject.Create(['entry', E.Identity, 'entries', TJSONArray.Create, 'packages', TJSONArray.Create, 'commands', TJSONArray.Create,
     'withdrawn', TJSONArray.Create, 'replaces_link', TJSONArray.Create, 'provider_choices', TJSONArray.Create]);
@@ -944,6 +1064,7 @@ begin
   finally
     FPlan := nil;
     OnLog := SavedLog;
+    OnLogKind := SavedKind;
   end;
 end;
 
@@ -1243,7 +1364,7 @@ var
   O, U: TJSONObject;
   Users: TJSONArray;
   I: integer;
-  Match, Found, Linked, Changed: boolean;
+  Match, Found, Linked, InIDE, Changed: boolean;
   Known: TObjectList;
   J: integer;
   Folder: string;
@@ -1253,6 +1374,7 @@ begin
   else
     ID := '';
   Found := False;
+  Retained.Clear;
   Files := Store.Manifests;
   try
     for S in Files do
@@ -1293,6 +1415,7 @@ begin
           if (ID <> '') and (U.Get('id', '') <> ID) then Continue;
           Found := True;
           Linked := False;
+          InIDE := False;
           Folder := ExtractFileDir(S);
           if U.Get('id', '') <> 'fpc' then
           begin
@@ -1304,8 +1427,10 @@ begin
                 Known := Inventory(Store.Root);
                 try
                   for J := 0 to Known.Count - 1 do
-                    if (TKnownPackage(Known[J]).Linked and PathInside(Folder, TKnownPackage(Known[J]).Filename)) or
-                      (TKnownPackage(Known[J]).Installed and SameText(TKnownPackage(Known[J]).Name, U.Get('package', ''))) then Linked := True;
+                  begin
+                    if TKnownPackage(Known[J]).Linked and PathInside(Folder, TKnownPackage(Known[J]).Filename) then Linked := True;
+                    if TKnownPackage(Known[J]).Installed and SameText(TKnownPackage(Known[J]).Name, U.Get('package', '')) then InIDE := True;
+                  end;
                 finally
                   Known.Free;
                 end;
@@ -1314,9 +1439,19 @@ begin
               end;
             end;
           end;
+          if InIDE then
+          begin
+            Retained.Values[U.Get('package', '')] := 'ide';
+            LogAs(lkWarning, 'Kept: ' + U.Get('package', '') + ' is installed in the IDE of that Lazarus. In Lazarus, choose Package, ' +
+              'Install/Uninstall Packages..., select ' + U.Get('package', '') + ' in the list "Install", press "Uninstall selection", ' +
+              'then "Rebuild IDE". After that, remove its link under Package, Package Links..., then ' + Hint('run remove again.', 'press Remove again.'));
+            Continue;
+          end;
           if Linked then
           begin
-            Log('Link retained for ' + U.Get('package', '') + '. Remove it in Lazarus Package Links, remove it from the IDE install list if needed, then run remove again.');
+            Retained.Values[U.Get('package', '')] := 'link';
+            LogAs(lkWarning, 'Kept: that Lazarus still links ' + U.Get('package', '') + '. In Lazarus, choose Package, Package Links..., tick ' +
+              U.Get('package', '') + ', press "Delete selected", then ' + Hint('run remove again.', 'press Remove again.'));
             Continue;
           end;
           RetireUse(S, U.Get('id', ''), U.Get('package', ''), DryRun);
@@ -1464,10 +1599,10 @@ begin
       begin
         Note := O.Get('note', '');
         if Note = '' then Note := 'no reason given';
-        Log('Warning: ' + O.Get('name', '') + ' ' + O.Get('tag', '') + ' is installed and was withdrawn by its site: ' + WithStop(Note) + ' ' + O.Get('advice', ''));
+        LogAs(lkWarning, 'Warning: ' + O.Get('name', '') + ' ' + O.Get('tag', '') + ' is installed and was withdrawn by its site: ' + WithStop(Note) + ' ' + O.Get('advice', ''));
       end
       else
-        Log('Warning: ' + O.Get('name', '') + ' is installed and is no longer offered by its site. ' + O.Get('advice', ''));
+        LogAs(lkWarning, 'Warning: ' + O.Get('name', '') + ' is installed and is no longer offered by its site. ' + O.Get('advice', ''));
     end;
   finally
     Items.Free;

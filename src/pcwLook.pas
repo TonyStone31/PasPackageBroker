@@ -9,7 +9,7 @@ unit pcwLook;
 interface
 
 uses
-  Classes, SysUtils, LCLType, LCLIntf, Graphics, Controls, ExtCtrls;
+  Classes, SysUtils, LCLType, LCLIntf, Graphics, Controls, ExtCtrls, pcCommon;
 
 const
   // Base colors of the badges.  Each is mixed with the system's window
@@ -18,6 +18,13 @@ const
   RedBase = TColor($003336DA);
   AmberBase = TColor($00148CD2);
 
+  // The log is dark in either theme, as a terminal is.  Its colors by kind of line.
+  LogBackground = TColor($00211E1E);
+  LogText = TColor($00D4D4D4);
+
+{ A line of the log as one line of HTML for the log control: in the color
+  of its kind, web addresses in their own. }
+function LogLineHTML(Kind: TLogKind; const Line: string): string;
 { A color between A and B: T = 0 gives A, T = 1 gives B. }
 function Mix(A, B: TColor; T: double): TColor;
 { The base of a gray badge: halfway between the window's text and its
@@ -43,6 +50,65 @@ function LoadPicture(Image: TImage; const Name: string): boolean;
 function PictureOf(Owner: TControl; const Name: string): TPortableNetworkGraphic;
 
 implementation
+
+uses InkDraw;
+
+function LogColor(Kind: TLogKind): TColor;
+begin
+  case Kind of
+    lkStep: Result := TColor($00FFFFFF);
+    lkCommand: Result := TColor($00C8C94E);
+    lkSuccess: Result := TColor($0068CF6E);
+    lkWarning: Result := TColor($0050C0F0);
+    lkError: Result := TColor($006060F4);
+    lkTool: Result := TColor($00A8A8A8);
+    lkToolError: Result := TColor($007474F2);
+    lkToolWarning: Result := TColor($007DBAD7);
+    lkToolHint: Result := TColor($00C49A7F);
+    lkToolQuiet: Result := TColor($00787878);
+    else
+      Result := LogText;
+  end;
+end;
+
+function HexColor(C: TColor): string;
+begin
+  C := ColorToRGB(C);
+  Result := '#' + IntToHex(Red(C), 2) + IntToHex(Green(C), 2) + IntToHex(Blue(C), 2);
+end;
+
+{ Text for HTML, a tab as four spaces. }
+function Kept(const Text: string): string;
+begin
+  Result := HTMLEscape(StringReplace(Text, #9, '    ', [rfReplaceAll]));
+end;
+
+function LogLineHTML(Kind: TLogKind; const Line: string): string;
+var
+  Rest, Part: string;
+  At, Stop: integer;
+begin
+  Result := '';
+  Rest := Line;
+  // Each web address in the line in its own color; the rest in the kind's.
+  repeat
+    At := Pos('https://', Rest);
+    if (At = 0) or ((Pos('http://', Rest) > 0) and (Pos('http://', Rest) < At)) then At := Pos('http://', Rest);
+    if At = 0 then Part := Rest
+    else
+      Part := Copy(Rest, 1, At - 1);
+    if Part <> '' then Result := Result + Kept(Part);
+    if At = 0 then Break;
+    Stop := At;
+    while (Stop <= Length(Rest)) and not (Rest[Stop] in [' ', #9, '"', '''', '<', '>', ')', ']']) do Inc(Stop);
+    Result := Result + '<font color="' + HexColor(TColor($00EFAF61)) + '">' + Kept(Copy(Rest, At, Stop - At)) + '</font>';
+    Delete(Rest, 1, Stop - 1);
+  until Rest = '';
+  // An empty line keeps its height, and spaces are kept as they are.
+  if Result = '' then Result := ' ';
+  Result := '<span style="white-space: pre-wrap; color: ' + HexColor(LogColor(Kind)) + '">' + Result + '</span>';
+  if Kind = lkStep then Result := '<b>' + Result + '</b>';
+end;
 
 function Mix(A, B: TColor; T: double): TColor;
 var

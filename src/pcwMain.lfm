@@ -141,18 +141,42 @@ object PcwMainForm: TPcwMainForm
       Stretch = True
       Visible = False
     end
-    object Log: TMemo
+    object LogSide: TPanel
+      Left = 968
+      Top = 12
+      Width = 132
+      Height = 94
+      Align = alRight
+      BevelOuter = bvNone
+      TabOrder = 2
+      object SendLogButton: TButton
+        Left = 8
+        Top = 0
+        Width = 108
+        Height = 30
+        Caption = 'Send log...'
+        Hint = 'Sends the end of this log to a catalog site, so the people who look after it can see what went wrong. You see the text first and can cut from it.'
+        TabOrder = 0
+        OnClick = SendLogClick
+      end
+    end
+    object Log: TInkMemo
       Left = 128
       Top = 12
       Width = 956
       Height = 94
       Align = alClient
       BorderSpacing.Left = 16
-      BorderSpacing.Right = 16
       BorderSpacing.Bottom = 12
-      ReadOnly = True
-      ScrollBars = ssAutoVertical
+      Borders.Left = 8
+      Borders.Right = 8
+      Color = 2170398
+      Font.Color = 14210256
+      ParentColor = False
+      ParentFont = False
+      SelectionColor = 7362630
       TabOrder = 1
+      WordWrap = True
     end
   end
   object LogSplitter: TSplitter
@@ -649,6 +673,33 @@ object PcwMainForm: TPcwMainForm
                 TabOrder = 3
                 OnClick = InstallClick
               end
+              object ActionNote: TLabel
+                Left = 0
+                Top = 122
+                Width = 654
+                Height = 18
+                AutoSize = False
+                Font.Color = clGrayText
+                ParentFont = False
+                WordWrap = True
+              end
+              object DetailAsk: TPanel
+                Left = 0
+                Top = 146
+                Width = 654
+                Height = 40
+                BevelOuter = bvNone
+                TabOrder = 4
+                Visible = False
+                object DetailAskSpace: TBevel
+                  Left = 0
+                  Top = 0
+                  Width = 654
+                  Height = 40
+                  Align = alClient
+                  Shape = bsSpacer
+                end
+              end
             end
             object DetailPages: TPageControl
               Left = 0
@@ -675,64 +726,74 @@ object PcwMainForm: TPcwMainForm
                   BorderStyle = bsNone
                   TabOrder = 0
                   OnResize = DetailBoxResize
-                  object DetailPaint: TPaintBox
+                  object DetailPage: TPanel
                     Left = 0
                     Top = 0
                     Width = 646
                     Height = 252
-                    OnMouseMove = DetailPaintMouseMove
-                    OnMouseUp = DetailPaintMouseUp
-                    OnPaint = DetailPaintPaint
-                  end
-                  object VersionsButton: TButton
-                    Left = 480
-                    Top = 60
-                    Width = 152
-                    Height = 28
-                    Caption = 'Other versions...'
-                    Hint = 'The other releases of this package its site knows. One of them can be installed.'
-                    TabOrder = 2
-                    OnClick = VersionsClick
-                  end
-                  object AskButton: TButton
-                    Left = 230
-                    Top = 110
-                    Width = 132
-                    Height = 28
-                    Caption = 'Ask on the site'
-                    Hint = 'Asking for a package to be offered happens on the catalog site. This opens the package''s page there.'
-                    TabOrder = 3
-                    OnClick = PageLinkClick
-                  end
-                  object AddPortfolioButton: TButton
-                    Left = 40
-                    Top = 110
-                    Width = 196
-                    Height = 28
-                    Caption = 'Add to a portfolio file...'
-                    Hint = 'A portfolio is a list of installed packages with their exact versions, in a file that sets up another Lazarus, machine or teammate the same way. This adds this package to one.'
-                    TabOrder = 4
-                    OnClick = AddPortfolioClick
-                  end
-                  object RateButton: TButton
-                    Left = 370
-                    Top = 110
-                    Width = 140
-                    Height = 28
-                    Caption = 'Rate it on the site'
-                    Hint = 'Rating happens on the catalog site. This opens the package''s page there in your browser.'
+                    BevelOuter = bvNone
+                    ParentColor = True
                     TabOrder = 0
-                    OnClick = PageLinkClick
-                  end
-                  object PageButton: TButton
-                    Left = 518
-                    Top = 110
-                    Width = 114
-                    Height = 28
-                    Caption = 'Open its page'
-                    Hint = 'Opens this package''s page on the catalog site in your browser.'
-                    TabOrder = 1
-                    OnClick = PageLinkClick
+                    object DetailPaint: TPaintBox
+                      Left = 0
+                      Top = 0
+                      Width = 646
+                      Height = 252
+                      Align = alClient
+                      OnMouseMove = DetailPaintMouseMove
+                      OnMouseUp = DetailPaintMouseUp
+                      OnPaint = DetailPaintPaint
+                    end
+                    object VersionsButton: TButton
+                      Left = 480
+                      Top = 60
+                      Width = 152
+                      Height = 28
+                      Caption = 'Other versions...'
+                      Hint = 'The other releases of this package its site knows. One of them can be installed.'
+                      TabOrder = 2
+                      OnClick = VersionsClick
+                    end
+                    object AskButton: TButton
+                      Left = 230
+                      Top = 110
+                      Width = 132
+                      Height = 28
+                      Caption = 'Ask on the site'
+                      Hint = 'Asking for a package to be offered happens on the catalog site. This opens the package''s page there.'
+                      TabOrder = 3
+                      OnClick = PageLinkClick
+                    end
+                    object AddPortfolioButton: TButton
+                      Left = 40
+                      Top = 110
+                      Width = 196
+                      Height = 28
+                      Caption = 'Add to a portfolio file...'
+                      Hint = 'A portfolio is a list of installed packages with their exact versions, in a file that sets up another Lazarus, machine or teammate the same way. This adds this package to one.'
+                      TabOrder = 4
+                      OnClick = AddPortfolioClick
+                    end
+                    object RateButton: TButton
+                      Left = 370
+                      Top = 110
+                      Width = 140
+                      Height = 28
+                      Caption = 'Rate it on the site'
+                      Hint = 'Rating happens on the catalog site. This opens the package''s page there in your browser.'
+                      TabOrder = 0
+                      OnClick = PageLinkClick
+                    end
+                    object PageButton: TButton
+                      Left = 518
+                      Top = 110
+                      Width = 114
+                      Height = 28
+                      Caption = 'Open its page'
+                      Hint = 'Opens this package''s page on the catalog site in your browser.'
+                      TabOrder = 1
+                      OnClick = PageLinkClick
+                    end
                   end
                 end
               end
@@ -1060,6 +1121,24 @@ object PcwMainForm: TPcwMainForm
             TabOrder = 6
             OnClick = ReportClick
           end
+          object InstalledAsk: TPanel
+            Left = 12
+            Top = 46
+            Width = 1036
+            Height = 40
+            Anchors = [akTop, akLeft, akRight]
+            BevelOuter = bvNone
+            TabOrder = 7
+            Visible = False
+            object InstalledAskSpace: TBevel
+              Left = 0
+              Top = 0
+              Width = 1036
+              Height = 40
+              Align = alClient
+              Shape = bsSpacer
+            end
+          end
         end
         object OutdatedLabel: TLabel
           Left = 12
@@ -1199,6 +1278,20 @@ object PcwMainForm: TPcwMainForm
     MaxVisible = 2
     OnAnswer = NoticeAnswer
     Left = 368
+    Top = 64
+  end
+  object DetailBar: TInfoBar
+    Control = DetailAskSpace
+    MaxVisible = 2
+    OnAnswer = NoticeAnswer
+    Left = 528
+    Top = 64
+  end
+  object InstalledBar: TInfoBar
+    Control = InstalledAskSpace
+    MaxVisible = 2
+    OnAnswer = NoticeAnswer
+    Left = 608
     Top = 64
   end
   object NoticeToast: TToast
