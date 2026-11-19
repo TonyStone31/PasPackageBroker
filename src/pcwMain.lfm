@@ -192,17 +192,19 @@ object PcwMainForm: TPcwMainForm
           Left = 0
           Top = 0
           Width = 1060
-          Height = 92
+          Height = 84
           Align = alTop
+          AutoSize = True
           BevelOuter = bvNone
           TabOrder = 0
           object SearchEdit: TEdit
             Left = 12
             Top = 10
             Width = 736
-            Height = 32
+            Height = 28
             Anchors = [akTop, akLeft, akRight]
-            AutoSize = False
+            BorderSpacing.Left = 12
+            BorderSpacing.Top = 10
             Hint = 'Type words from a package''s name or summary. With "by unit" checked, type the name of a unit instead. Ctrl+F puts the cursor here.'
             TabOrder = 0
             TextHint = 'Search packages'
@@ -210,8 +212,10 @@ object PcwMainForm: TPcwMainForm
             OnKeyDown = SearchKeyDown
           end
           object UnitsCheck: TCheckBox
+            AnchorSideTop.Control = SearchEdit
+            AnchorSideTop.Side = asrCenter
             Left = 758
-            Top = 14
+            Top = 12
             Width = 86
             Height = 24
             Anchors = [akTop, akRight]
@@ -221,32 +225,45 @@ object PcwMainForm: TPcwMainForm
             OnChange = UnitsChange
           end
           object RefreshButton: TButton
+            AnchorSideTop.Control = SearchEdit
+            AnchorSideBottom.Control = SearchEdit
+            AnchorSideBottom.Side = asrBottom
             Left = 852
             Top = 10
             Width = 94
-            Height = 32
-            Anchors = [akTop, akRight]
+            Height = 28
+            Anchors = [akTop, akRight, akBottom]
             Caption = 'Refresh'
             Hint = 'Read the catalog again from its sites (F5).'
             TabOrder = 2
             OnClick = RefreshClick
           end
           object SitesButton: TButton
+            AnchorSideTop.Control = SearchEdit
+            AnchorSideBottom.Control = SearchEdit
+            AnchorSideBottom.Side = asrBottom
             Left = 954
             Top = 10
             Width = 94
-            Height = 32
-            Anchors = [akTop, akRight]
+            Height = 28
+            Anchors = [akTop, akRight, akBottom]
             Caption = 'Sites...'
             Hint = 'Catalog sites are where the list of packages comes from. Add or remove sites here, enter your token for sending build reports, and check the setup.'
             TabOrder = 3
             OnClick = SitesClick
           end
           object CategoryCombo: TComboBox
+            AnchorSideTop.Control = SearchEdit
+            AnchorSideTop.Side = asrBottom
             Left = 12
-            Top = 50
+            Top = 46
             Width = 250
-            Height = 32
+            Height = 28
+            BorderSpacing.Left = 12
+            BorderSpacing.Top = 8
+            BorderSpacing.Bottom = 10
+            Constraints.MaxWidth = 250
+            Constraints.MinWidth = 250
             DropDownCount = 20
             Hint = 'Show only the packages of one category. The number is how many packages of it the other choices here leave in the list.'
             ItemHeight = 0
@@ -258,10 +275,16 @@ object PcwMainForm: TPcwMainForm
             OnChange = CategoryChange
           end
           object TestedCombo: TComboBox
+            AnchorSideLeft.Control = CategoryCombo
+            AnchorSideLeft.Side = asrBottom
+            AnchorSideTop.Control = CategoryCombo
             Left = 272
-            Top = 50
+            Top = 46
             Width = 196
-            Height = 32
+            Height = 28
+            BorderSpacing.Left = 10
+            Constraints.MaxWidth = 196
+            Constraints.MinWidth = 196
             Hint = 'Show only the packages that someone reported to build with the Lazarus and FPC you chose, or all of them.'
             ItemHeight = 0
             Items.Strings = (
@@ -275,21 +298,29 @@ object PcwMainForm: TPcwMainForm
             OnChange = FilterChange
           end
           object TestedHelp: TButton
+            AnchorSideLeft.Control = TestedCombo
+            AnchorSideLeft.Side = asrBottom
+            AnchorSideTop.Control = TestedCombo
+            AnchorSideTop.Side = asrCenter
             Left = 472
-            Top = 52
+            Top = 46
             Width = 28
             Height = 28
+            BorderSpacing.Left = 4
             Caption = '?'
             Hint = '"Works with yours" means someone reported that the package built with the same Lazarus and FPC versions as the installation you chose. "Fails with yours" means a build was reported to fail there. "Not tested with yours" means nobody has reported either yet, so the package may still build. This is about building. Whether the site has looked at a package is "reviewed": see the ? under the list.'
             TabOrder = 6
             OnClick = HelpClick
           end
           object SortCombo: TComboBox
+            AnchorSideTop.Control = CategoryCombo
             Left = 872
-            Top = 50
+            Top = 46
             Width = 176
-            Height = 32
+            Height = 28
             Anchors = [akTop, akRight]
+            Constraints.MaxWidth = 176
+            Constraints.MinWidth = 176
             Hint = 'The order of the list.'
             ItemHeight = 0
             Items.Strings = (

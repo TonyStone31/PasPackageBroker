@@ -43,8 +43,7 @@ object PcwSitesForm: TPcwSitesForm
     Left = 16
     Top = 162
     Width = 340
-    Height = 32
-    AutoSize = False
+    Height = 28
     Hint = 'The address of a catalog site, starting with https:// or http://'
     TextHint = 'https://'
     OnChange = AddressChange
@@ -52,19 +51,27 @@ object PcwSitesForm: TPcwSitesForm
     TabOrder = 1
   end
   object AddButton: TButton
+    AnchorSideTop.Control = AddressEdit
+    AnchorSideBottom.Control = AddressEdit
+    AnchorSideBottom.Side = asrBottom
     Left = 364
     Top = 162
     Width = 96
-    Height = 32
+    Height = 28
+    Anchors = [akTop, akLeft, akBottom]
     Caption = 'Add'
     OnClick = AddClick
     TabOrder = 2
   end
   object RemoveButton: TButton
+    AnchorSideTop.Control = AddressEdit
+    AnchorSideBottom.Control = AddressEdit
+    AnchorSideBottom.Side = asrBottom
     Left = 468
     Top = 162
     Width = 96
-    Height = 32
+    Height = 28
+    Anchors = [akTop, akLeft, akBottom]
     Caption = 'Remove'
     Hint = 'Remove the selected site and its token. Installed packages are kept.'
     OnClick = RemoveClick
@@ -100,8 +107,7 @@ object PcwSitesForm: TPcwSitesForm
     Left = 16
     Top = 312
     Width = 548
-    Height = 32
-    AutoSize = False
+    Height = 28
     EchoMode = emPassword
     PasswordChar = '*'
     Hint = 'Your own token from the selected site. You get it on that site, in your account there. Leave it empty to send nothing.'

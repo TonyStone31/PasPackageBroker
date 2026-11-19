@@ -43,9 +43,11 @@ type
     constructor Create;
     destructor Destroy; override;
     function Identity: string;
-    { The categories the site gave, one name each, in the site's order. }
+    { The categories the site gave, one name each, in the site's order,
+      each as CategoryTitle gives it. }
     function CategoryNames: TStringArray;
-    { True when Wanted is one of them, compared without letter case. }
+    { True when Wanted is one of them, compared without letter case.  The
+      site's own name and the readable one both match. }
     function InCategory(const Wanted: string): boolean;
     function Mark: string;
     procedure ResultLines(Lines: TStrings);
@@ -107,6 +109,8 @@ type
     function Search(const Words: string): TFPList;
     { True when an entry has the category Name. }
     function HasCategory(const Name: string): boolean;
+    { Every category of the entries, as CategoryTitle gives it, sorted. }
+    function CategoryList: TStringArray;
     { The entry a name stands for.  A key, or site|key, comes first, then
       an entry's own name, then the name of a package.  Several entries at
       the same step raise EAmbiguous. }
@@ -154,6 +158,9 @@ function CountInstall(E: TCatalogEntry; Fetcher: TFetcher): boolean;
 function URLEncoded(const S: string): string;
 { The file a site's index is kept in between runs. }
 function CacheFile(const Site: string): string;
+{ A category as a reader names it.  Some names of the Lazarus package
+  manager's list are run together: DataControls is "Data controls". }
+function CategoryTitle(const Name: string): string;
 
 function NormalizeSite(const URL: string): string;
 function LoadSites: TStringList;
@@ -621,6 +628,23 @@ begin
   Result := Site + '|' + Key;
 end;
 
+function CategoryTitle(const Name: string): string;
+const
+  // The site's name, then the one shown.
+  Titles: array[0..7] of string = ('DataControls', 'Data controls', 'GUIContainers', 'GUI containers', 'LazIDEPlugins', 'IDE plugins',
+    'ListViews and TreeViews', 'List views and tree views');
+var
+  I: integer;
+begin
+  Result := Trim(Name);
+  I := 0;
+  while I < High(Titles) do
+  begin
+    if SameText(Result, Titles[I]) then Exit(Titles[I + 1]);
+    Inc(I, 2);
+  end;
+end;
+
 function TCatalogEntry.CategoryNames: TStringArray;
 var
   Part: string;
@@ -632,7 +656,7 @@ begin
     if Trim(Part) <> '' then
     begin
       SetLength(Result, N + 1);
-      Result[N] := Trim(Part);
+      Result[N] := CategoryTitle(Part);
       Inc(N);
     end;
 end;
@@ -643,7 +667,7 @@ var
 begin
   Result := False;
   for Part in CategoryNames do
-    if SameText(Part, Trim(Wanted)) then Exit(True);
+    if SameText(Part, CategoryTitle(Wanted)) then Exit(True);
 end;
 
 function TCatalogEntry.Mark: string;
@@ -1203,6 +1227,27 @@ begin
   Result := False;
   for I := 0 to Entries.Count - 1 do
     if TCatalogEntry(Entries[I]).InCategory(Name) then Exit(True);
+end;
+
+function TCatalog.CategoryList: TStringArray;
+var
+  Names: TStringList;
+  Name: string;
+  I: integer;
+begin
+  Names := TStringList.Create;
+  try
+    Names.Sorted := True;
+    Names.CaseSensitive := False;
+    Names.Duplicates := dupIgnore;
+    for I := 0 to Entries.Count - 1 do
+      for Name in TCatalogEntry(Entries[I]).CategoryNames do Names.Add(Name);
+    Result := nil;
+    SetLength(Result, Names.Count);
+    for I := 0 to Names.Count - 1 do Result[I] := Names[I];
+  finally
+    Names.Free;
+  end;
 end;
 
 function TCatalog.Search(const Words: string): TFPList;

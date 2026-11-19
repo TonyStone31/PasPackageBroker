@@ -307,7 +307,10 @@ and widgetset where both sides name them. When no report has exactly those
 versions, reports with the same major and minor versions are used and a
 line says so. With one of these the search words may be left out.
 `search --category <name>` lists the entries of one category, letter case
-aside, and can be combined with words and with a tested filter.
+aside, and can be combined with words and with a tested filter. Categories
+are shown in words, "Data controls" for the site's `DataControls`, and
+either name is accepted. A category no entry has is answered with the list
+of those there are.
 `ppb --version` prints the name and the version.
 
 An entry of the index that cannot be used is left out and named with the

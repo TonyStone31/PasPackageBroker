@@ -101,6 +101,10 @@ procedure TPcwReportForm.FormShow(Sender: TObject);
 var
   Shift: integer;
 begin
+  {$IFDEF LCLCocoa}
+  // The last column is cut rather than scrolled: the selected row's last cell is shown whole below.
+  Rows.ScrollBars := ssAutoVertical;
+  {$ENDIF}
   if (FPicture <> '') and LoadPicture(Picture, FPicture) then
   begin
     FPicture := '';
@@ -170,6 +174,10 @@ begin
   if Rows.Columns.Count = 0 then Exit;
   // Room for a vertical scroll bar, so the last column never asks for a horizontal one.
   Rest := Rows.ClientWidth - Scale96ToFont(8) - GetSystemMetrics(SM_CXVSCROLL);
+  {$IFDEF LCLCocoa}
+  // The Cocoa table pads its rows at both ends, which ClientWidth leaves in.
+  Dec(Rest, Scale96ToFont(32));
+  {$ENDIF}
   Most := Rest * 2 div 5;
   for I := 0 to Rows.Columns.Count - 2 do
   begin

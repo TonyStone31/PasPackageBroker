@@ -1495,8 +1495,12 @@ var
     D: TXMLDocument;
     P: TDOMNode;
     Known: TKnownPackage;
+    J: integer;
   begin
     if not FileExists(Path) then Exit;
+    // Lazarus can hold two global links to one package file (lazllms-1.lpl and lazllms-1.0.lpl).
+    for J := 0 to Result.Count - 1 do
+      if TKnownPackage(Result[J]).Shipped and SamePath(TKnownPackage(Result[J]).Filename, Path) then Exit;
     ReadXMLFile(D, Path);
     try
       P := Child(D.DocumentElement, 'Package');

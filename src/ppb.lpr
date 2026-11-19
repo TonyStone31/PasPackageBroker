@@ -1052,7 +1052,11 @@ type
               Data := nil;
             end;
             if (Category <> '') and not Engine.Catalog.HasCategory(Category) then
+            begin
               WriteLn(StdErr, 'No entry of the catalog has the category "', Printable(Category), '".');
+              if Length(Engine.Catalog.CategoryList) > 0 then
+                WriteLn(StdErr, 'Its categories: ', Printable(string.Join(', ', Engine.Catalog.CategoryList)), '.');
+            end;
             if Loose then WriteLn(StdErr, 'Some entries have no report for exactly these versions. Reports with the same major and minor versions were used for them.');
           finally
             Data.Free;

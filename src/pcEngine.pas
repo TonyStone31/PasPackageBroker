@@ -267,16 +267,19 @@ end;
 procedure TBroker.Refresh(DryRun: boolean);
 var
   Sites: TStringList;
-  S: string;
+  S, Address: string;
 begin
   Sites := LoadSites;
   try
     if Sites.Count = 0 then raise EPkgError.Create('No sites configured. Use ' + CommandName + ' site add <url>.');
     for S in Sites do
     begin
-      if SiteWantsAll(S) then Log('GET ' + S + '/catalog-index.json?scope=all with cached ETag')
+      Address := S + '/catalog-index.json';
+      if SiteWantsAll(S) then Address := Address + '?scope=all';
+      // One request a site.  The saved copy's ETag lets the site answer that nothing changed.
+      if FileExists(CacheFile(S)) then Log('GET ' + Address + ' with the ETag of the saved copy')
       else
-        Log('GET ' + S + '/catalog-index.json with cached ETag');
+        Log('GET ' + Address + ', no saved copy yet');
       if not DryRun then Catalog.Refresh(S, Store.Fetcher, SiteWantsAll(S));
     end;
     // What is installed is compared with what the sites pulled or no longer offer.

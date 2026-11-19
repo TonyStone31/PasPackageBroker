@@ -17,17 +17,20 @@ object PcwAddBuildForm: TPcwAddBuildForm
     Left = 16
     Top = 38
     Width = 480
-    Height = 32
-    AutoSize = False
+    Height = 28
     Hint = 'The folder that holds lazbuild.'
     OnChange = LazarusChange
     TabOrder = 0
   end
   object BrowseLazarus: TButton
+    AnchorSideTop.Control = LazarusEdit
+    AnchorSideBottom.Control = LazarusEdit
+    AnchorSideBottom.Side = asrBottom
     Left = 504
     Top = 38
     Width = 100
-    Height = 32
+    Height = 28
+    Anchors = [akTop, akLeft, akBottom]
     Caption = 'Browse...'
     OnClick = BrowseClick
     TabOrder = 1
@@ -42,17 +45,20 @@ object PcwAddBuildForm: TPcwAddBuildForm
     Left = 16
     Top = 108
     Width = 480
-    Height = 32
-    AutoSize = False
+    Height = 28
     Hint = 'The folder this build keeps its settings in. Package links are added there by its lazbuild.'
     TextHint = 'Empty: the one this build starts with'
     TabOrder = 2
   end
   object BrowseConfig: TButton
+    AnchorSideTop.Control = ConfigEdit
+    AnchorSideBottom.Control = ConfigEdit
+    AnchorSideBottom.Side = asrBottom
     Left = 504
     Top = 108
     Width = 100
-    Height = 32
+    Height = 28
+    Anchors = [akTop, akLeft, akBottom]
     Caption = 'Browse...'
     OnClick = BrowseClick
     TabOrder = 3
@@ -67,8 +73,7 @@ object PcwAddBuildForm: TPcwAddBuildForm
     Left = 16
     Top = 178
     Width = 480
-    Height = 32
-    AutoSize = False
+    Height = 28
     TextHint = 'Empty: named after the folder'
     TabOrder = 4
   end

@@ -142,6 +142,8 @@ function CloseHandle(H: THandle): longbool; stdcall; external 'kernel32' Name 'C
 function GetCurrentProcess: THandle; stdcall; external 'kernel32' Name 'GetCurrentProcess';
 function GetStdHandle(Which: longword): THandle; stdcall; external 'kernel32' Name 'GetStdHandle';
 function GetFileType(H: THandle): longword; stdcall; external 'kernel32' Name 'GetFileType';
+function GetConsoleOutputCP: longword; stdcall; external 'kernel32' Name 'GetConsoleOutputCP';
+function SetConsoleOutputCP(CodePage: longword): longbool; stdcall; external 'kernel32' Name 'SetConsoleOutputCP';
 function LocalFree(P: pointer): pointer; stdcall; external 'kernel32' Name 'LocalFree';
 function OpenProcessToken(Process: THandle; Access: longword; out Token: THandle): longbool; stdcall; external 'advapi32' Name 'OpenProcessToken';
 function GetTokenInformation(Token: THandle; InfoClass: longword; Info: pointer; Size: longword; out Needed: longword): longbool;
@@ -1056,14 +1058,37 @@ begin
   {$endif}
 end;
 
+{$ifdef windows}
+var
+  // The console's code page before this program, given back at its end.
+  ConsoleCodePage: longword = 0;
+{$endif}
+
 initialization
   InitCriticalSection(StateGuard);
-  {$ifdef windows}
-  // Names and text here are UTF-8.  Windows would read them as its own code page.
+  // Names and text here are UTF-8.  Windows would read them as its own code
+  // page, and macOS and Linux as ASCII when no locale is set (over ssh).
   SetMultiByteConversionCodePage(CP_UTF8);
   SetMultiByteRTLFileSystemCodePage(CP_UTF8);
-  {$endif}
+  // Output is written as UTF-8 to a console, a pipe or a file alike.  The
+  // RTL gave the standard files the system's code page before this ran.
+  if IsConsole then
+  begin
+    {$ifdef windows}
+    ConsoleCodePage := GetConsoleOutputCP;
+    if (ConsoleCodePage <> 0) and (ConsoleCodePage <> CP_UTF8) then SetConsoleOutputCP(CP_UTF8)
+    else
+      ConsoleCodePage := 0;
+    {$endif}
+    SetTextCodePage(Output, CP_UTF8);
+    SetTextCodePage(StdOut, CP_UTF8);
+    SetTextCodePage(ErrOutput, CP_UTF8);
+    SetTextCodePage(StdErr, CP_UTF8);
+  end;
 
 finalization
+  {$ifdef windows}
+  if ConsoleCodePage <> 0 then SetConsoleOutputCP(ConsoleCodePage);
+  {$endif}
   DoneCriticalSection(StateGuard);
 end.

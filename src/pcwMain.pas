@@ -129,7 +129,7 @@ type
     FPlanFor, FAboutFor: string;
     // Where the two link buttons go on the About page.
     FLinkRow: integer;
-    FLinksBelow, FWheelKept, FIncludeTold: boolean;
+    FLinksBelow, FWheelKept, FDetailWheelKept, FIncludeTold: boolean;
     FMatches: array of boolean;
     FPending, FUnsent, FSiteCount, FToldUpdates: integer;
     FWantedBuild: string;
@@ -521,7 +521,8 @@ begin
     Body := Geometry.ReadString('Tested', '');
     FFilterChosen := Body <> '';
     TestedCombo.ItemIndex := EnsureRange(StrToIntDef(Body, FilterAll), 0, TestedCombo.Items.Count - 1);
-    FCategory := Geometry.ReadString('Category', '');
+    // An earlier version kept the site's own name of the category.
+    FCategory := CategoryTitle(Geometry.ReadString('Category', ''));
     SortCombo.ItemIndex := EnsureRange(StrToIntDef(Geometry.ReadString('Sort', '0'), 0), 0, SortCombo.Items.Count - 1);
     ListPanel.Width := EnsureRange(Scale96ToFont(StrToIntDef(Geometry.ReadString('ListWidth', ''), 370)), Scale96ToFont(260), Scale96ToFont(700));
   finally
@@ -582,13 +583,6 @@ begin
   CatalogList.ItemHeight := RowHeight;
   InstalledList.ItemHeight := RowHeight;
   MakeFullyVisible;
-  // A combo box keeps the height of its font.  The second row of the
-  // filters is placed under the search box, the "?" centered beside it.
-  CategoryCombo.Top := SearchEdit.Top + SearchEdit.Height + Scale96ToFont(8);
-  TestedCombo.Top := CategoryCombo.Top;
-  SortCombo.Top := CategoryCombo.Top;
-  TestedHelp.Top := CategoryCombo.Top + (CategoryCombo.Height - TestedHelp.Height) div 2;
-  FilterPanel.Height := CategoryCombo.Top + CategoryCombo.Height + Scale96ToFont(10);
   // The README control sets its text size when it is made, and scaling the
   // form on a dense Windows screen then enlarges it a second time.
   ReadmePage.Font.Size := 11;
@@ -596,7 +590,6 @@ begin
   begin
     FWheelKept := True;
     KeepTabOnWheel(Pages);
-    KeepTabOnWheel(DetailPages);
   end;
   LayoutDetail;
   // The keys go to the first step, or to the search box once there is a list.
@@ -2169,6 +2162,12 @@ begin
   DetailEmpty.Visible := E = nil;
   DetailHeader.Visible := E <> nil;
   DetailPages.Visible := E <> nil;
+  // Once shown: GTK3 complains when a hidden tab control is given a size.
+  if (E <> nil) and not FDetailWheelKept then
+  begin
+    FDetailWheelKept := True;
+    KeepTabOnWheel(DetailPages);
+  end;
   DetailTimer.Enabled := False;
   if E = nil then
   begin
@@ -2721,11 +2720,14 @@ begin
   Result := Y + Scale96ToFont(6);
 end;
 
-{ Gives the page its height and puts the two link buttons on the rating row. }
+{ Gives the page its height and puts the link buttons on the rating row.
+  The Windows and GTK scroll boxes place children where they are shown,
+  so the scrolled part is taken off.  The Cocoa one places them on the
+  page and scrolls them with it. }
 procedure TPcwMainForm.LayoutAbout;
 var
   Bitmap: TBitmap;
-  W, H, X, Y, I: integer;
+  W, H, X, Y, I, Shift: integer;
   Links: array[0..3] of TButton;
   Button: TButton;
 begin
@@ -2741,10 +2743,14 @@ begin
   finally
     Bitmap.Free;
   end;
+  {$IFDEF LCLCocoa}
+  Shift := 0;
+  {$ELSE}
+  Shift := DetailBox.VertScrollBar.Position;
+  {$ENDIF}
   DetailPaint.SetBounds(0, 0, W, H);
-  VersionsButton.SetBounds(W - Scale96ToFont(12) - VersionsButton.Width, FVersionsRow - Scale96ToFont(4) - DetailBox.VertScrollBar.Position,
-    VersionsButton.Width, VersionsButton.Height);
-  Y := FLinkRow - DetailBox.VertScrollBar.Position;
+  VersionsButton.SetBounds(W - Scale96ToFont(12) - VersionsButton.Width, FVersionsRow - Scale96ToFont(4) - Shift, VersionsButton.Width, VersionsButton.Height);
+  Y := FLinkRow - Shift;
   if FLinksBelow then
   begin
     X := Scale96ToFont(12);
