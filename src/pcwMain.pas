@@ -34,7 +34,7 @@ type
     BodyPanel, BottomPanel, ContentPanel, DetailEmpty, DetailEmptyBox, DetailHeader, DetailPanel, EmptyBox, EmptyPanel, FilterPanel,
     HeaderPanel, InstalledButtons, InstalledEmpty, InstalledEmptyBox, InstalledHost, InstalledTop, ListFooter, ListPanel, NoticePanel, ProgressPanel, ReadmeTop: TPanel;
     NoticeSpace: TBevel;
-    CatalogList: TListBox;
+    CatalogList, InstalledList: TListBox;
     CatalogSplitter, LogSplitter: TSplitter;
     CountLabel, DetailEmptyLabel, DetailTitle, EmptyLabel, InstalledEmptyLabel, InstalledLabel, IntroLabel, ListEmptyLabel, OutdatedLabel,
     ReadmeNote, ReadmeSource, SecondLabel, SummaryLabel, TestedEmpty, TestedLegend, TestedNote, TitleLabel, VersionLabel: TLabel;
@@ -42,18 +42,20 @@ type
     DetailPages, Pages: TPageControl;
     DetailPaint: TPaintBox;
     Geometry: TIniPropStorage;
-    IniDialog: TOpenDialog;
-    InstalledList: TListView;
+    IniDialog, ProjectOpen: TOpenDialog;
     Log: TMemo;
     NoticeBar: TInfoBar;
     NoticeToast: TToast;
-    PicturesCheck, UnreviewedCheck: TCheckBox;
+    PicturesCheck, UnitsCheck, UnreviewedCheck: TCheckBox;
     Progress: TProgressBar;
     ReadmePage: TInkPage;
     SearchEdit: TEdit;
     DetailTimer, NoticeTimer, SearchTimer: TTimer;
     SortCombo, TestedCombo: TComboBox;
-    TargetMenu: TPopupMenu;
+    ProjectMenu, TargetMenu: TPopupMenu;
+    ProjectAddItem, ProjectCheckItem, ProjectExportItem, ProjectImportItem, ProjectRestoreItem, ProjectSeparator: TMenuItem;
+    ProjectSave: TSaveDialog;
+    AskButton, CleanButton, HoldButton, ProjectButton, RollbackButton, VersionsButton: TButton;
     TestedGrid: TStringGrid;
     TestedHelp, UnreviewedHelp: TButton;
     procedure FormCreate(Sender: TObject);
@@ -61,7 +63,6 @@ type
     procedure FormDestroy(Sender: TObject);
     procedure FormCloseQuery(Sender: TObject; var CanClose: boolean);
     procedure FormKeyDown(Sender: TObject; var Key: word; Shift: TShiftState);
-    procedure GeometryRestore(Sender: TObject);
     procedure NoticeAnswer(Sender: TObject; const Key: string; Answer: TModalResult);
     procedure ContentResize(Sender: TObject);
     procedure SitesClick(Sender: TObject);
@@ -90,9 +91,16 @@ type
     procedure ReadmeLink(Sender: TObject; const Link: TInkLinkInfo; var Handled: boolean);
     procedure ReadmeResource(Sender: TObject; const URL: string; Destination: TStream; var Handled: boolean);
     procedure TestedPrepare(Sender: TObject; aCol, aRow: integer; aState: TGridDrawState);
-    procedure InstalledListSelect(Sender: TObject; Item: TListItem; Selected: boolean);
+    procedure InstalledListDrawItem(Control: TWinControl; Index: integer; ARect: TRect; State: TOwnerDrawState);
+    procedure InstalledListSelect(Sender: TObject; User: boolean);
     procedure InstalledListKeyDown(Sender: TObject; var Key: word; Shift: TShiftState);
-    procedure ListResize(Sender: TObject);
+    procedure HoldClick(Sender: TObject);
+    procedure RollbackClick(Sender: TObject);
+    procedure CleanClick(Sender: TObject);
+    procedure ProjectButtonClick(Sender: TObject);
+    procedure ProjectItemClick(Sender: TObject);
+    procedure VersionsClick(Sender: TObject);
+    procedure UnitsChange(Sender: TObject);
     procedure UpdateClick(Sender: TObject);
     procedure UpdateAllClick(Sender: TObject);
     procedure RemoveClick(Sender: TObject);
@@ -123,6 +131,16 @@ type
     FDrawCount: integer;
     FDrawFirst, FDrawLast: QWord;
     FManage: TPcwBuildsForm;
+    // What is installed that its site withdrew or no longer offers, and what was said about it.
+    FAudit: TJSONArray;
+    FAuditEntry, FToldAudit: string;
+    // The unit search: the entries that hold the unit, as identity=unit names, for which text, and the text asked for.
+    FUnitHits: TStringList;
+    FUnitsFor, FUnitsAsked: string;
+    // The install the count question is about.
+    FCountEntry, FGoneKeys: string;
+    FCountAsked: boolean;
+    FVersionsRow: integer;
     FInstallAsk, FRemoveAsk: TPcwAsk;
     FReadmes, FReadmeAsked, FPictures, FPicturesWanted: TStringList;
     function Busy: boolean;
@@ -168,6 +186,17 @@ type
     function TextHeightOf(FontHeight: integer; Style: TFontStyles): integer;
     function RowHeight: integer;
     procedure StartInstall(Compile, IDE, Confirm: boolean);
+    procedure RowPill(C: TCanvas; var X: integer; Y, H, Right: integer; const Words: string; Base: TColor; Selected: boolean);
+    function InstalledRowOf(E: TCatalogEntry): TJSONObject;
+    procedure ShowAudit;
+    procedure CleanFound(Data: TJSONObject);
+    function AskProjectFile(Save: boolean; const Title: string; out Filename: string): boolean;
+    procedure ProjectChecked(Job: TPcwJob);
+    procedure DoctorFound(Rows: TJSONArray);
+    procedure VersionsFound(Job: TPcwJob);
+    procedure FromClick(Sender: TObject);
+    function ChoosePackages(Names: TStrings): boolean;
+    procedure AskUnits;
     procedure RunInstall(const Entry, Title: string; Compile, IDE: boolean);
     procedure RunRemove(const Entry, Title: string);
   end;
@@ -178,7 +207,7 @@ var
 implementation
 
 uses
-  {$IFDEF LCLGTK3}LazGObject2, LazGLib2, LazGdk3, LazGtk3, gtk3widgets,{$ENDIF} LCLIntf, Clipbrd, Math, StrUtils, pcwSites, pcwAddBuild;
+  {$IFDEF LCLGTK3}LazGObject2, LazGLib2, LazGdk3, LazGtk3, gtk3widgets,{$ENDIF} LCLIntf, Clipbrd, Math, StrUtils, pcwSites, pcwAddBuild, pcwReport, pcwFrom;
 
   {$R *.lfm}
 
@@ -267,6 +296,7 @@ begin
   if E.Stars > 0 then Result := Result + Dot + Plural(E.Stars, 'star', 'stars') + ' on its code host';
   if E.Interest = 1 then Result := Result + Dot + '1 finds it interesting'
   else if E.Interest > 1 then Result := Result + Dot + IntToStr(E.Interest) + ' find it interesting';
+  if E.Installs > 0 then Result := Result + Dot + Plural(E.Installs, 'install', 'installs') + ' in the last 30 days';
 end;
 
 function RatingValue(E: TCatalogEntry): double;
@@ -451,6 +481,7 @@ begin
   FBuilds := TObjectList.Create(True);
   FCurrent := -1;
   FToldUpdates := -1;
+  FUnitHits := TStringList.Create;
   FReadmes := TStringList.Create;
   FReadmes.OwnsObjects := True;
   FReadmeAsked := TStringList.Create;
@@ -460,6 +491,14 @@ begin
   ForceDirectories(ConfigRoot);
   Geometry.IniFileName := ConfigRoot + PathDelim + 'window.ini';
   FWantedBuild := Geometry.ReadString('Installation', '');
+  // The window's size is kept in design units, so it comes back the same
+  // on a screen with another density.  The form is not scaled yet here.
+  if StrToIntDef(Geometry.ReadString('Width96', ''), 0) > 0 then
+  begin
+    Position := poDesigned;
+    SetBounds(StrToIntDef(Geometry.ReadString('Left', ''), Left), StrToIntDef(Geometry.ReadString('Top', ''), Top),
+      Max(StrToIntDef(Geometry.ReadString('Width96', ''), Width), Constraints.MinWidth), Max(StrToIntDef(Geometry.ReadString('Height96', ''), Height), Constraints.MinHeight));
+  end;
   FUpdating := True;
   try
     UnreviewedCheck.Checked := Geometry.ReadString('ShowNotReviewed', '0') = '1';
@@ -479,6 +518,7 @@ begin
   FWorker.OnDone := @JobDone;
   FWorker.OnConfirmCommands := @ConfirmCommands;
   FWorker.OnConfirmSources := @ConfirmSources;
+  FWorker.OnChoosePackages := @ChoosePackages;
   LoadCatalog;
   ShowInstalled;
   BuildMenu;
@@ -494,6 +534,8 @@ begin
   // The larger mascot is for screens where the badge covers more pixels.
   if (Badge.Width <= 144) or not LoadPicture(Badge, 'PCWMASCOT288') then LoadPicture(Badge, 'PCWMASCOT144');
   CatalogList.ItemHeight := RowHeight;
+  InstalledList.ItemHeight := RowHeight;
+  MakeFullyVisible;
   // A combo box keeps the height of its font.  Center it in the row.
   TestedCombo.Top := SearchEdit.Top + (SearchEdit.Height - TestedCombo.Height) div 2;
   SortCombo.Top := TestedCombo.Top;
@@ -534,6 +576,8 @@ begin
   FInstalled.Free;
   FOutdated.Free;
   FPlan.Free;
+  FAudit.Free;
+  FUnitHits.Free;
   FReadmes.Free;
   FReadmeAsked.Free;
   FPictures.Free;
@@ -557,6 +601,13 @@ begin
     Geometry.WriteString('ShowNotReviewed', BoolToStr(UnreviewedCheck.Checked, '1', '0'));
     if FFilterChosen then Geometry.WriteString('Tested', IntToStr(TestedCombo.ItemIndex));
     Geometry.WriteString('Sort', IntToStr(SortCombo.ItemIndex));
+    if WindowState = wsNormal then
+    begin
+      Geometry.WriteString('Left', IntToStr(Left));
+      Geometry.WriteString('Top', IntToStr(Top));
+      Geometry.WriteString('Width96', IntToStr(MulDiv(Width, 96, PixelsPerInch)));
+      Geometry.WriteString('Height96', IntToStr(MulDiv(Height, 96, PixelsPerInch)));
+    end;
     Geometry.WriteString('ListWidth', IntToStr(MulDiv(ListPanel.Width, 96, Font.PixelsPerInch)));
   except
     on E: Exception do AddLog('Error: ' + E.Message);
@@ -577,15 +628,6 @@ begin
     Key := 0;
     if RefreshButton.Enabled then RefreshClick(nil);
   end;
-end;
-
-{ The size was saved in screen pixels and the form is scaled for the
-  screen's density after this, so the size is taken back to design units. }
-procedure TPcwMainForm.GeometryRestore(Sender: TObject);
-begin
-  if (PixelsPerInch > 0) and (Screen.PixelsPerInch <> PixelsPerInch) then
-    SetBounds(Left, Top, MulDiv(Width, PixelsPerInch, Screen.PixelsPerInch), MulDiv(Height, PixelsPerInch, Screen.PixelsPerInch));
-  MakeFullyVisible;
 end;
 
 function TPcwMainForm.Busy: boolean;
@@ -662,7 +704,9 @@ begin
   // Timing lines also go to standard error, where a script can read them.
   if FTiming and (Copy(S, 1, 7) = 'Timing:') then WriteLn(StdErr, S);
   {$ENDIF}
+  // The newest line stays in view.
   Log.SelStart := Length(Log.Text);
+  Log.CaretPos := Point(0, Log.Lines.Count - 1);
 end;
 
 { A notice across the top of the content with buttons to answer it. }
@@ -735,11 +779,62 @@ begin
 end;
 
 procedure TPcwMainForm.NoticeAnswer(Sender: TObject; const Key: string; Answer: TModalResult);
+var
+  I: integer;
+  Job: TPcwJob;
 begin
+  if Key = 'gone' then
+  try
+    Geometry.WriteString('ToldGone', FGoneKeys);
+  except
+    on E: Exception do AddLog('Error: ' + E.Message);
+  end;
   QueueNoticeChanged;
   // The sites dialog is opened after this returns, so the notice can go first.
   if ((Key = 'nosite') or (Key = 'reports')) and (Answer = mrYes) then Application.QueueAsyncCall(@SitesLater, 0)
   else if (Key = 'updates') and (Answer = mrYes) then UpdateAllClick(nil)
+  else if ((Key = 'withdrawn') or (Key = 'gone')) and (Answer = mrYes) then
+  begin
+    // Show: the Installed tab, with the first package the notice is about.
+    Pages.ActivePage := InstalledTab;
+    if FInstalled <> nil then
+      for I := 0 to FInstalled.Count - 1 do
+        if ((Key = 'withdrawn') and FInstalled.Objects[I].Get('withdrawn', False)) or ((Key = 'gone') and FInstalled.Objects[I].Get('removed', False)) then
+        begin
+          InstalledList.ItemIndex := I;
+          Break;
+        end;
+    UpdateControls;
+  end
+  else if (Key = 'withdrawn') and (Answer = mrNo) and not Busy and (FAuditEntry <> '') then
+  begin
+    Job := NewJob(jkUpdate);
+    Job.Entry := FAuditEntry;
+    AddLog('Update the withdrawn package to the release its site offers now.');
+    Start(Job);
+  end
+  else if (Key = 'rollback') and (Answer = mrYes) and not Busy then
+  begin
+    Job := NewJob(jkRollback);
+    Job.Entry := FRemoveAsk.Entry;
+    Job.Title := FRemoveAsk.Title;
+    AddLog('Roll ' + Job.Title + ' back in ' + Job.Target + '.');
+    Start(Job);
+  end
+  else if Key = 'count' then
+  try
+    if Answer = mrYes then
+    begin
+      SetCountMode('on');
+      Job := NewJob(jkCount);
+      Job.Entry := FCountEntry;
+      Start(Job);
+      NoticeToast.Show('Installs are counted from now on. Change it under Sites.');
+    end
+    else if Answer = mrNo then SetCountMode('off');
+  except
+    on E: Exception do AddLog('Error: ' + E.Message);
+  end
   else if (Key = 'include') and (Answer = mrYes) then
   begin
     Clipboard.AsText := '#INCLUDE ' + DataRoot + PathDelim + 'fpc-units.cfg';
@@ -796,6 +891,7 @@ var
   Current: TBuild;
   I, N: integer;
   R: TPcwReadme;
+  Words: string;
 begin
   if not Job.Light then Dec(FPending);
   if Job.Kind = jkReadme then
@@ -835,6 +931,34 @@ begin
     end;
     Exit;
   end;
+  if Job.Kind = jkVersions then
+  begin
+    VersionsButton.Enabled := True;
+    if Job.Error <> '' then ReportError(Job.Error)
+    else
+      VersionsFound(Job);
+    Exit;
+  end;
+  if Job.Kind = jkWhich then
+  begin
+    if Job.Ref = FUnitsAsked then FUnitsAsked := '';
+    FUnitHits.Clear;
+    FUnitsFor := Job.Ref;
+    if Job.Error <> '' then AddLog('Error: ' + Job.Error)
+    else
+      for I := 0 to Job.Data.Count - 1 do
+      begin
+        // One line per entry: its identity and the units found in it.
+        Words := TJSONObject(Job.Data.Items[I]).Get('site', '') + '|' + TJSONObject(Job.Data.Items[I]).Objects['entry'].Get('key', '');
+        N := FUnitHits.IndexOfName(Words);
+        if N < 0 then FUnitHits.Add(Words + '=' + TJSONObject(Job.Data.Items[I]).Get('unit', ''))
+        else if Pos(TJSONObject(Job.Data.Items[I]).Get('unit', ''), FUnitHits.ValueFromIndex[N]) = 0 then
+          FUnitHits[N] := FUnitHits[N] + ', ' + TJSONObject(Job.Data.Items[I]).Get('unit', '');
+      end;
+    if UnitsCheck.Checked then ApplyFilter;
+    Exit;
+  end;
+  if Job.Kind = jkCount then Exit;
   if Job.Kind = jkPictures then
   begin
     FPicturesQueued := False;
@@ -856,7 +980,7 @@ begin
   end;
   FUnsent := Job.Unsent;
   // What an install would do may have changed: the archive is unpacked now, or gone.
-  if Job.Kind in [jkInstall, jkUpdate, jkRemove, jkRefresh] then FPlanFor := '';
+  if Job.Kind in [jkInstall, jkUpdate, jkRemove, jkRefresh, jkInstallRelease, jkRollback, jkInstallFrom, jkProjectRestore, jkClean] then FPlanFor := '';
   if Job.Kind = jkRefresh then LoadCatalog;
   if Job.Builds <> nil then
   begin
@@ -900,6 +1024,12 @@ begin
       FOutdated.Free;
       FOutdated := Job.Outdated;
       Job.Outdated := nil;
+      if Job.Audit <> nil then
+      begin
+        FAudit.Free;
+        FAudit := Job.Audit;
+        Job.Audit := nil;
+      end;
     end;
   end;
   ShowInstalled;
@@ -908,7 +1038,8 @@ begin
   UpdateControls;
   if Job.Error <> '' then
   begin
-    if Job.Declined and (Job.DeclinedWhat = 'sources') then AddLog('Canceled: the entries listed were not allowed. Nothing was fetched.')
+    if Job.Declined and (Job.DeclinedWhat = 'packages') then AddLog('Canceled: no package file was chosen. Nothing was linked.')
+    else if Job.Declined and (Job.DeclinedWhat = 'sources') then AddLog('Canceled: the entries listed were not allowed. Nothing was fetched.')
     else if Job.Declined then AddLog('Canceled: the build commands were not allowed. Nothing was linked or compiled.')
     else
       ReportError(Job.Error);
@@ -966,11 +1097,58 @@ begin
             mtWarning, [mrYes, 'Sites...', mrNo, 'Show log'], 'reports');
         end;
       jkAddBuild, jkAddIni: if SelectedBuild <> nil then NoticeToast.Show('Added ' + SelectedBuild.Name + '.');
+      jkInstallRelease:
+      begin
+        AddLog('Done.');
+        NoticeToast.Show(Job.Title + ' installed into ' + Job.Target);
+      end;
+      jkInstallFrom:
+      begin
+        AddLog('Done.');
+        NoticeToast.Show(Job.Title + ' installed into ' + Job.Target + '. It is marked unlisted.');
+      end;
+      jkHold:
+        if Job.Flag then NoticeToast.Show(Job.Title + ' is held. Update all skips it.')
+        else
+          NoticeToast.Show(Job.Title + ' is no longer held.');
+      jkRollback:
+      begin
+        AddLog('Done.');
+        NoticeToast.Show(Job.Title + ' rolled back in ' + Job.Target);
+      end;
+      jkProjectAdd: NoticeToast.Show(Job.Title + ' added to ' + ExtractFileName(Job.Ref));
+      jkProjectCheck: ProjectChecked(Job);
+      jkProjectRestore:
+      begin
+        AddLog('Done.');
+        NoticeToast.Show('What ' + Job.Title + ' lists is installed in ' + Job.Target);
+      end;
+      jkExport:
+      begin
+        NoticeToast.Show('Installed packages written to ' + ExtractFileName(Job.Ref));
+        if Job.Notes.Count > 0 then Tell('Not written to the file: ' + StringReplace(Trim(Job.Notes.Text), LineEnding, ', ', [rfReplaceAll]), mtWarning, 'help');
+      end;
+      jkClean:
+        if Job.Flag then CleanFound(TJSONObject(Job.Data))
+        else
+        begin
+          AddLog('Done.');
+          NoticeToast.Show('Cleaned up: ' + SizeText(TJSONObject(Job.Data).Get('bytes', int64(0))) + ' freed');
+        end;
+      jkDoctor: DoctorFound(TJSONArray(Job.Data));
       else
         ;
     end;
+  // The first install from a catalog asks once whether installs may be counted.
+  if (Job.Error = '') and (Job.Kind in [jkInstall, jkInstallRelease]) and not FCountAsked and (CountMode = 'ask') then
+  begin
+    FCountAsked := True;
+    FCountEntry := Job.Entry;
+    Ask('Count this install for the package''s popularity? Nothing about you is sent or kept.', mtConfirmation, [mrYes, 'Yes, count installs', mrNo, 'No'], 'count');
+  end;
+  ShowAudit;
   // Lazarus still links the package: its lazbuild cannot take a link away.
-  if Job.Notes.Count > 0 then
+  if (Job.Kind = jkRemove) and (Job.Notes.Count > 0) then
     Tell(Job.Title + ' is still linked in ' + Job.Target + ', so its files are kept. Remove the link in Lazarus under Package, Package Links. Then press Remove again.',
       mtWarning, 'retained');
   // Newer releases are announced once per count.
@@ -1096,7 +1274,16 @@ begin
         TestedCombo.ItemIndex := FilterAll;
     end;
     FShown.Clear;
-    Found := FCatalog.Search(SearchEdit.Text);
+    if UnitsCheck.Checked and (Trim(SearchEdit.Text) <> '') then
+    begin
+      // The entries the sites named for this unit.  Asked for when not known yet.
+      Found := TFPList.Create;
+      if FUnitsFor = Trim(SearchEdit.Text) then
+        for I := 0 to FCatalog.Entries.Count - 1 do
+          if FUnitHits.IndexOfName(TCatalogEntry(FCatalog.Entries[I]).Identity) >= 0 then Found.Add(FCatalog.Entries[I]);
+    end
+    else
+      Found := FCatalog.Search(SearchEdit.Text);
     try
       for I := 0 to Found.Count - 1 do
       begin
@@ -1151,7 +1338,14 @@ begin
     EmptyLabel.Caption := 'The catalog has not been read yet. Press Refresh.';
   ListEmptyLabel.Visible := FShown.Count = 0;
   CatalogList.Visible := FShown.Count > 0;
-  if (Trim(SearchEdit.Text) <> '') and (TestedCombo.ItemIndex <> FilterAll) then
+  if UnitsCheck.Checked and (Trim(SearchEdit.Text) <> '') and (FUnitsFor <> Trim(SearchEdit.Text)) then
+  begin
+    ListEmptyLabel.Caption := 'Asking the sites which packages have this unit.';
+    AskUnits;
+  end
+  else if UnitsCheck.Checked and (Trim(SearchEdit.Text) <> '') then ListEmptyLabel.Caption :=
+      'No listed package has a unit of that name. Unit names are matched as the site knows them.'
+  else if (Trim(SearchEdit.Text) <> '') and (TestedCombo.ItemIndex <> FilterAll) then
     ListEmptyLabel.Caption := 'No package in this view matches the search. Choose "All" above to search every package.'
   else if Trim(SearchEdit.Text) <> '' then ListEmptyLabel.Caption := 'No package matches the search.'
   else if TestedCombo.ItemIndex <> FilterAll then ListEmptyLabel.Caption := 'No package in this view. Choose "All" above.'
@@ -1221,6 +1415,8 @@ begin
   Add('Add from an fpcupdeluxe.ini...', @AddIniClick);
   Add('Rescan this computer', @RescanClick);
   Add('Manage installations...', @ManageClick);
+  Add('-', nil);
+  Add('Install from a file, folder or address...', @FromClick);
 end;
 
 { The chosen installation changed: what it holds is read again. }
@@ -1341,8 +1537,19 @@ begin
 end;
 
 procedure TPcwMainForm.SitesClick(Sender: TObject);
+var
+  CheckSetup: boolean;
 begin
-  if Busy or not EditSites(Self) then Exit;
+  if Busy then Exit;
+  if not EditSites(Self, CheckSetup) then
+  begin
+    if CheckSetup then
+    begin
+      AddLog('Check the setup.');
+      Start(NewJob(jkDoctor));
+    end;
+    Exit;
+  end;
   LoadCatalog;
   if FSiteCount > 0 then RefreshClick(nil)
   else
@@ -1529,10 +1736,16 @@ begin
   if Words <> '' then C.TextOut(X + W, Y, Fit(C, Words, Right - X - W));
   Inc(Y, H + Scale96ToFont(2));
   Right := ARect.Right - Pad;
-  C.TextOut(X, Y, Fit(C, E.Summary, Right - X));
+  // Found by a unit: the row names it instead of the summary.
+  if UnitsCheck.Checked and (FUnitHits.IndexOfName(E.Identity) >= 0) then C.TextOut(X, Y, Fit(C, 'has unit ' + FUnitHits.Values[E.Identity], Right - X))
+  else
+    C.TextOut(X, Y, Fit(C, E.Summary, Right - X));
   Inc(Y, C.TextHeight('Ag') + Scale96ToFont(7));
   C.Font.Height := -Scale96ToFont(11);
   H := C.TextHeight('Ag') + Scale96ToFont(4);
+  // Withdrawn comes first: the latest release, or the one that is installed.
+  if FCatalog.IsWithdrawn(E.Site, E.Key, E.Commit, Words, Words) or ((InstalledRowOf(E) <> nil) and InstalledRowOf(E).Get('withdrawn', False)) then
+    Pill('withdrawn', RedBase);
   if SelectedBuild <> nil then
   begin
     Info := TestedWith(E, SelectedBuild, FWidgetset);
@@ -1635,6 +1848,8 @@ begin
   SummaryLabel.Caption := WithoutAddresses(E.Summary);
   PageButton.Visible := (E.Page <> '') or (E.URL <> '');
   RateButton.Visible := E.Page <> '';
+  AskButton.Visible := not E.Offered and (E.Page <> '');
+  VersionsButton.Visible := E.ID > 0;
   LayoutDetail;
   if E.Identity <> FAboutFor then
   begin
@@ -1859,20 +2074,26 @@ var
       begin
         O := Items.Objects[K];
         if not SameText(O.Get('package', ''), P.Name) then Continue;
-        if O.Get('consent', False) then Asked := True
+        if O.Get('consent', False) then
+        begin
+          // The first of them brings the line that says what they are.
+          if not Asked then
+          begin
+            Inc(Result, Scale96ToFont(4));
+            Put(X, Result, WarnMark, Mix(clWindowText, AmberBase, 0.8));
+            Inc(Result, Wrapped(X + Scale96ToFont(22), Result, Right - X - Scale96ToFont(22), 2,
+              'Its package file names what runs at compile time. You are shown it again and asked first.', Fore));
+          end;
+          Asked := True;
+          Inc(Result, Wrapped(X + Scale96ToFont(22), Result, Right - X - Scale96ToFont(22), 2, O.Get('what', '') + ': ' + Printable(O.Get('text', '')), Muted));
+        end
         else
         begin
           if Note <> '' then Note := Note + ' ';
           Note := Note + Printable(O.Get('text', ''));
         end;
       end;
-      if Asked or (Note <> '') then Inc(Result, Scale96ToFont(4));
-      if Asked then
-      begin
-        Put(X, Result, WarnMark, Mix(clWindowText, AmberBase, 0.8));
-        Inc(Result, Wrapped(X + Scale96ToFont(22), Result, Right - X - Scale96ToFont(22), 2,
-          'Its package file names something that runs at compile time. You are shown it and asked first.', Fore));
-      end;
+      if not Asked and (Note <> '') then Inc(Result, Scale96ToFont(4));
       if Note <> '' then
       begin
         Put(X, Result, WarnMark, Muted);
@@ -1940,7 +2161,27 @@ begin
   if not E.Offered then
   begin
     X := M + Pill(M, Y, 'not reviewed', clGrayText) + Gap;
-    Inc(Y, Wrapped(X, Y, W - M - X, 2, 'The site lists this package and has not looked at it yet.', Fore));
+    Words := 'The site lists this package and has not looked at it yet.';
+    if E.Requests > 0 then Words := Words + ' ' + Plural(E.Requests, 'member asked', 'members asked') + ' for this to be offered.';
+    Inc(Y, Wrapped(X, Y, W - M - X, 2, Words, Fore));
+  end;
+  // A release the site took back, in the site's own words.
+  if FCatalog.IsWithdrawn(E.Site, E.Key, E.Commit, Words, Yours) then
+  begin
+    X := M + Pill(M, Y, 'withdrawn', RedBase) + Gap;
+    if Words <> '' then Words := 'The site withdrew this release: ' + Words
+    else
+      Words := 'The site withdrew this release. It cannot be installed.';
+    Inc(Y, Wrapped(X, Y, W - M - X, 3, Words, Fore));
+  end
+  else if (InstalledRowOf(E) <> nil) and InstalledRowOf(E).Get('withdrawn', False) then
+  begin
+    X := M + Pill(M, Y, 'withdrawn', RedBase) + Gap;
+    Words := 'The release you have installed was withdrawn by the site';
+    if InstalledRowOf(E).Get('withdrawn_note', '') <> '' then Words := Words + ': ' + InstalledRowOf(E).Get('withdrawn_note', '')
+    else
+      Words := Words + '.';
+    Inc(Y, Wrapped(X, Y, W - M - X, 3, Words, Fore));
   end;
   if (FInstalled <> nil) and (B <> nil) then
     for I := 0 to FInstalled.Count - 1 do
@@ -1976,7 +2217,15 @@ begin
   if Words = '' then Words := 'no tag';
   if E.Released <> '' then Words := Words + Dot + Copy(E.Released, 1, 10);
   if E.Commit <> '' then Words := Words + Dot + 'commit ' + Copy(E.Commit, 1, 12);
-  Fact('Release', Words);
+  FVersionsRow := Y;
+  if VersionsButton.Visible then
+  begin
+    // The link to the other releases stands at the right of this line.
+    Put(M, Y, 'Release', Muted);
+    Inc(Y, Max(Wrapped(ValueX, Y, W - M - ValueX - VersionsButton.Width - Scale96ToFont(10), 2, Words, Fore), VersionsButton.Height - Scale96ToFont(2)));
+  end
+  else
+    Fact('Release', Words);
   if E.ZipURL <> '' then Fact('Download', SizeText(E.Size) + Dot + 'checksum verified on download');
   Fact('License', WithoutAddresses(E.License));
   if FSiteCount > 1 then Fact('Site', SiteHost(E.Site));
@@ -1985,6 +2234,7 @@ begin
   ButtonsWide := 0;
   if PageButton.Visible then Inc(ButtonsWide, PageButton.Width + Scale96ToFont(8));
   if RateButton.Visible then Inc(ButtonsWide, RateButton.Width + Scale96ToFont(8));
+  if AskButton.Visible then Inc(ButtonsWide, AskButton.Width + Scale96ToFont(8));
   Words := RatingText(E);
   FLinksBelow := (ButtonsWide > 0) and (ValueX + Wide(Words) + Scale96ToFont(12) + ButtonsWide > W - M);
   Put(M, Y + (PageButton.Height - LH) div 2 + Scale96ToFont(3), 'Rating', Muted);
@@ -2042,8 +2292,13 @@ end;
 procedure TPcwMainForm.LayoutAbout;
 var
   Bitmap: TBitmap;
-  W, H, X, Y: integer;
+  W, H, X, Y, I: integer;
+  Links: array[0..2] of TButton;
+  Button: TButton;
 begin
+  Links[0] := AskButton;
+  Links[1] := RateButton;
+  Links[2] := PageButton;
   if FSelected = nil then Exit;
   W := Max(DetailBox.ClientWidth, Scale96ToFont(260));
   Bitmap := TBitmap.Create;
@@ -2053,27 +2308,29 @@ begin
     Bitmap.Free;
   end;
   DetailPaint.SetBounds(0, 0, W, H);
+  VersionsButton.SetBounds(W - Scale96ToFont(12) - VersionsButton.Width, FVersionsRow - Scale96ToFont(4) - DetailBox.VertScrollBar.Position,
+    VersionsButton.Width, VersionsButton.Height);
   Y := FLinkRow - DetailBox.VertScrollBar.Position;
   if FLinksBelow then
   begin
     X := Scale96ToFont(12);
-    if RateButton.Visible then
-    begin
-      RateButton.SetBounds(X, Y, RateButton.Width, RateButton.Height);
-      Inc(X, RateButton.Width + Scale96ToFont(8));
-    end;
-    if PageButton.Visible then PageButton.SetBounds(X, Y, PageButton.Width, PageButton.Height);
+    for Button in Links do
+      if Button.Visible then
+      begin
+        Button.SetBounds(X, Y, Button.Width, Button.Height);
+        Inc(X, Button.Width + Scale96ToFont(8));
+      end;
   end
   else
   begin
     X := W - Scale96ToFont(12);
-    if PageButton.Visible then
-    begin
-      Dec(X, PageButton.Width);
-      PageButton.SetBounds(X, Y, PageButton.Width, PageButton.Height);
-      Dec(X, Scale96ToFont(8));
-    end;
-    if RateButton.Visible then RateButton.SetBounds(X - RateButton.Width, Y, RateButton.Width, RateButton.Height);
+    for I := High(Links) downto 0 do
+      if Links[I].Visible then
+      begin
+        Dec(X, Links[I].Width);
+        Links[I].SetBounds(X, Y, Links[I].Width, Links[I].Height);
+        Dec(X, Scale96ToFont(8));
+      end;
   end;
 end;
 
@@ -2343,19 +2600,54 @@ begin
   if not OpenURL(Address) then AddLog('Could not open a browser. The page is at ' + Address);
 end;
 
-procedure TPcwMainForm.ShowInstalled;
+{ One small rounded badge in a list row.  X moves past it.  A badge that
+  does not fit before Right is left out. }
+procedure TPcwMainForm.RowPill(C: TCanvas; var X: integer; Y, H, Right: integer; const Words: string; Base: TColor; Selected: boolean);
+var
+  W: integer;
+begin
+  W := C.TextWidth(Words) + Scale96ToFont(16);
+  if X + W > Right then Exit;
+  if Selected then
+  begin
+    C.Brush.Color := Mix(clHighlight, clHighlightText, 0.2);
+    C.Font.Color := clHighlightText;
+  end
+  else
+  begin
+    C.Brush.Color := Mix(clWindow, Base, 0.16);
+    C.Font.Color := Mix(clWindowText, Base, 0.7);
+  end;
+  C.Pen.Color := C.Brush.Color;
+  C.Brush.Style := bsSolid;
+  C.RoundRect(Rect(X, Y, X + W, Y + H), H, H);
+  C.Brush.Style := bsClear;
+  C.TextOut(X + Scale96ToFont(8), Y + (H - C.TextHeight(Words)) div 2, Words);
+  Inc(X, W + Scale96ToFont(6));
+end;
+
+{ The installed row of an entry, or nil. }
+function TPcwMainForm.InstalledRowOf(E: TCatalogEntry): TJSONObject;
 var
   I: integer;
+begin
+  Result := nil;
+  if (FInstalled = nil) or (E = nil) then Exit;
+  for I := 0 to FInstalled.Count - 1 do
+    if (FInstalled.Objects[I].Get('site', '') = E.Site) and (FInstalled.Objects[I].Get('key', '') = E.Key) then Exit(FInstalled.Objects[I]);
+end;
+
+procedure TPcwMainForm.ShowInstalled;
+var
+  I, Chosen: integer;
   Row, Newer: TJSONObject;
-  Item: TListItem;
   Keep, Body, Line: string;
   B: TBuild;
-  Chosen: integer;
 begin
   B := SelectedBuild;
   Chosen := -1;
   Keep := '';
-  if InstalledList.Selected <> nil then Keep := InstalledList.Selected.Caption;
+  if (InstalledList.ItemIndex >= 0) and (InstalledList.ItemIndex < InstalledList.Count) then Keep := InstalledList.Items[InstalledList.ItemIndex];
   Body := '';
   InstalledList.Items.BeginUpdate;
   try
@@ -2364,29 +2656,20 @@ begin
       for I := 0 to FInstalled.Count - 1 do
       begin
         Row := FInstalled.Objects[I];
-        Item := InstalledList.Items.Add;
-        Item.Caption := Row.Get('name', '');
-        Item.SubItems.Add(Row.Get('version', ''));
-        Item.SubItems.Add(Copy(Row.Get('commit', ''), 1, 12));
-        Item.SubItems.Add(Row.Get('folder', ''));
+        InstalledList.Items.Add(Row.Get('name', ''));
+        if Row.Get('name', '') = Keep then Chosen := I;
         Newer := OutdatedRow(Row);
-        if Newer = nil then Item.SubItems.Add('')
+        if Newer = nil then Continue;
+        if (Newer.Get('installed_tag', '') <> '') and (Newer.Get('latest_tag', '') <> '') then
+          Line := Newer.Get('name', '') + ': ' + Newer.Get('installed_tag', '') + ' is installed, ' + Newer.Get('latest_tag', '') + ' is available.'
         else
+          Line := Newer.Get('name', '') + ': a newer release is available.';
+        if Newer.Get('held', False) then Line := Line + ' It is held, so Update all skips it.';
+        if Pos(Line, Body) = 0 then
         begin
-          if Newer.Get('latest_tag', '') <> '' then Item.SubItems.Add(Newer.Get('latest_tag', ''))
-          else
-            Item.SubItems.Add('yes');
-          if (Newer.Get('installed_tag', '') <> '') and (Newer.Get('latest_tag', '') <> '') then
-            Line := Newer.Get('name', '') + ': ' + Newer.Get('installed_tag', '') + ' is installed, ' + Newer.Get('latest_tag', '') + ' is available.'
-          else
-            Line := Newer.Get('name', '') + ': a newer release is available.';
-          if Pos(Line, Body) = 0 then
-          begin
-            if Body <> '' then Body := Body + LineEnding;
-            Body := Body + Line;
-          end;
+          if Body <> '' then Body := Body + LineEnding;
+          Body := Body + Line;
         end;
-        if Item.Caption = Keep then Chosen := I;
       end;
   finally
     InstalledList.Items.EndUpdate;
@@ -2394,8 +2677,8 @@ begin
   if Chosen >= 0 then InstalledList.ItemIndex := Chosen;
   OutdatedLabel.Caption := Body;
   OutdatedLabel.Visible := Body <> '';
-  InstalledEmpty.Visible := InstalledList.Items.Count = 0;
-  InstalledList.Visible := InstalledList.Items.Count > 0;
+  InstalledEmpty.Visible := InstalledList.Count = 0;
+  InstalledList.Visible := InstalledList.Count > 0;
   if B = nil then InstalledEmptyLabel.Caption := 'Choose an installation above to see what it holds.'
   else if FInstalled = nil then InstalledEmptyLabel.Caption := 'Reading what ' + TargetText(B) + ' holds.'
   else
@@ -2403,9 +2686,84 @@ begin
   if (FInstalled = nil) or (FInstalled.Count = 0) then InstalledTab.Caption := 'Installed'
   else
     InstalledTab.Caption := 'Installed (' + IntToStr(FInstalled.Count) + ')';
+  InstalledList.Invalidate;
 end;
 
-procedure TPcwMainForm.InstalledListSelect(Sender: TObject; Item: TListItem; Selected: boolean);
+{ An installed package: name, version and commit, where its files are, and its badges. }
+procedure TPcwMainForm.InstalledListDrawItem(Control: TWinControl; Index: integer; ARect: TRect; State: TOwnerDrawState);
+var
+  Row, Newer: TJSONObject;
+  C: TCanvas;
+  Selected: boolean;
+  Fore, Muted: TColor;
+  Pad, X, Y, Right, W, H: integer;
+  Words: string;
+begin
+  if (FInstalled = nil) or (Index < 0) or (Index >= FInstalled.Count) then Exit;
+  Row := FInstalled.Objects[Index];
+  C := InstalledList.Canvas;
+  Selected := odSelected in State;
+  C.Brush.Style := bsSolid;
+  if Selected then
+  begin
+    C.Brush.Color := clHighlight;
+    Fore := clHighlightText;
+    Muted := Mix(clHighlightText, clHighlight, 0.25);
+  end
+  else
+  begin
+    C.Brush.Color := clWindow;
+    Fore := clWindowText;
+    Muted := Mix(clWindowText, clWindow, 0.42);
+  end;
+  C.FillRect(ARect);
+  if not Selected then
+  begin
+    C.Pen.Color := Mix(clWindow, clWindowText, 0.09);
+    C.Line(ARect.Left, ARect.Bottom - 1, ARect.Right, ARect.Bottom - 1);
+  end;
+  C.Brush.Style := bsClear;
+  Pad := Scale96ToFont(12);
+  X := ARect.Left + Pad;
+  Right := ARect.Right - Pad;
+  Y := ARect.Top + Scale96ToFont(9);
+  C.Font.Assign(Font);
+  // The commit at the right of the first line.
+  C.Font.Color := Muted;
+  Words := Copy(Row.Get('commit', ''), 1, 12);
+  if Row.Get('tag', '') <> '' then Words := Row.Get('tag', '') + Dot + Words;
+  W := C.TextWidth(Words);
+  C.TextOut(Right - W, Y, Words);
+  Dec(Right, W + Scale96ToFont(12));
+  C.Font.Style := [fsBold];
+  C.Font.Color := Fore;
+  Words := Fit(C, Row.Get('name', ''), Right - X);
+  C.TextOut(X, Y, Words);
+  W := C.TextWidth(Words) + Scale96ToFont(8);
+  H := C.TextHeight('Ag');
+  C.Font.Style := [];
+  C.Font.Color := Muted;
+  if Row.Get('version', '') <> '' then C.TextOut(X + W, Y, Fit(C, Row.Get('version', ''), Right - X - W));
+  Inc(Y, H + Scale96ToFont(2));
+  Right := ARect.Right - Pad;
+  C.TextOut(X, Y, Fit(C, Row.Get('folder', ''), Right - X));
+  Inc(Y, C.TextHeight('Ag') + Scale96ToFont(7));
+  C.Font.Height := -Scale96ToFont(11);
+  H := C.TextHeight('Ag') + Scale96ToFont(4);
+  if Row.Get('withdrawn', False) then RowPill(C, X, Y, H, Right, 'withdrawn', RedBase, Selected);
+  if Row.Get('removed', False) then RowPill(C, X, Y, H, Right, 'no longer on the site', RedBase, Selected);
+  if Row.Get('held', False) then RowPill(C, X, Y, H, Right, 'held', AmberBase, Selected);
+  if Row.Get('unlisted', False) then RowPill(C, X, Y, H, Right, 'unlisted', clGrayText, Selected);
+  Newer := OutdatedRow(Row);
+  if Newer <> nil then
+    if Newer.Get('latest_tag', '') <> '' then RowPill(C, X, Y, H, Right, Newer.Get('latest_tag', '') + ' available', GreenBase, Selected)
+    else
+      RowPill(C, X, Y, H, Right, 'newer release available', GreenBase, Selected);
+  if Row.Get('rollback_tag', '') <> '' then RowPill(C, X, Y, H, Right, 'can roll back to ' + Row.Get('rollback_tag', ''), clGrayText, Selected);
+  C.Brush.Style := bsSolid;
+end;
+
+procedure TPcwMainForm.InstalledListSelect(Sender: TObject; User: boolean);
 begin
   UpdateControls;
 end;
@@ -2420,16 +2778,470 @@ begin
   end;
 end;
 
-{ The files column takes the width the others leave. }
-procedure TPcwMainForm.ListResize(Sender: TObject);
+{ What the site withdrew or no longer offers among the installed packages,
+  said once for each change of the list. }
+procedure TPcwMainForm.ShowAudit;
 var
-  I, Rest: integer;
+  I, Withdrawn, Gone: integer;
+  O: TJSONObject;
+  Names, GoneNames, GoneKeys, Note, Signature: string;
+  CanUpdate: boolean;
 begin
-  if InstalledList.Columns.Count < 5 then Exit;
-  Rest := InstalledList.ClientWidth - Scale96ToFont(8);
-  for I := 0 to InstalledList.Columns.Count - 1 do
-    if I <> 3 then Dec(Rest, InstalledList.Columns[I].Width);
-  InstalledList.Columns[3].Width := Max(Rest, Scale96ToFont(160));
+  if FAudit = nil then Exit;
+  Withdrawn := 0;
+  Gone := 0;
+  Names := '';
+  GoneNames := '';
+  GoneKeys := '';
+  Note := '';
+  Signature := '';
+  CanUpdate := False;
+  FAuditEntry := '';
+  for I := 0 to FAudit.Count - 1 do
+  begin
+    O := FAudit.Objects[I];
+    Signature := Signature + O.Get('kind', '') + O.Get('key', '') + O.Get('commit', '') + ';';
+    if O.Get('kind', '') = 'withdrawn' then
+    begin
+      Inc(Withdrawn);
+      if Names <> '' then Names := Names + ', ';
+      Names := Names + O.Get('name', '');
+      if Note = '' then Note := O.Get('note', '');
+      if FAuditEntry = '' then FAuditEntry := O.Get('site', '') + '|' + O.Get('key', '');
+    end
+    else
+    begin
+      Inc(Gone);
+      if GoneNames <> '' then GoneNames := GoneNames + ', ';
+      GoneNames := GoneNames + O.Get('name', '');
+      GoneKeys := GoneKeys + O.Get('key', '') + ';';
+    end;
+  end;
+  if Signature = FToldAudit then Exit;
+  FToldAudit := Signature;
+  NoticeBar.Hide('withdrawn');
+  NoticeBar.Hide('gone');
+  // "Update" is offered when the catalog has a standing release to move to.
+  if FOutdated <> nil then
+    for I := 0 to FOutdated.Count - 1 do
+      if FOutdated.Objects[I].Get('installed_withdrawn', False) and not FOutdated.Objects[I].Get('held', False) then CanUpdate := True;
+  if Withdrawn > 0 then
+  begin
+    if (Note <> '') and (Note[Length(Note)] <> '.') then Note := Note + '.';
+    Names := Plural(Withdrawn, 'installed package was', 'installed packages were') + ' withdrawn by the site: ' + Names + '. ' + Note;
+    if CanUpdate then Ask(Trim(Names), mtWarning, [mrYes, 'Show', mrNo, 'Update'], 'withdrawn')
+    else
+      Ask(Trim(Names), mtWarning, [mrYes, 'Show'], 'withdrawn');
+  end;
+  // A withdrawn release is told at every start.  That a package left its
+  // site is told until the notice was answered or closed once.
+  FGoneKeys := GoneKeys;
+  if (Gone > 0) and (GoneKeys <> Geometry.ReadString('ToldGone', '')) then
+    Ask(Plural(Gone, 'installed package is', 'installed packages are') + ' no longer offered by the site: ' + GoneNames + '. What you have keeps working.',
+      mtInformation, [mrYes, 'Show'], 'gone');
+  QueueNoticeChanged;
+end;
+
+procedure TPcwMainForm.HoldClick(Sender: TObject);
+var
+  Row: TJSONObject;
+  Job: TPcwJob;
+begin
+  Row := SelectedRow;
+  if (Row = nil) or Busy then Exit;
+  Job := NewJob(jkHold);
+  Job.Entry := Row.Get('site', '') + '|' + Row.Get('key', '');
+  Job.Title := Row.Get('entry', '');
+  Job.Flag := not Row.Get('held', False);
+  Start(Job);
+end;
+
+procedure TPcwMainForm.RollbackClick(Sender: TObject);
+var
+  Row: TJSONObject;
+begin
+  Row := SelectedRow;
+  if (Row = nil) or (SelectedBuild = nil) or Busy or (Row.Get('rollback_tag', '') = '') then Exit;
+  FRemoveAsk.Entry := Row.Get('site', '') + '|' + Row.Get('key', '');
+  FRemoveAsk.Title := Row.Get('entry', '');
+  Ask('Roll ' + FRemoveAsk.Title + ' back to ' + Row.Get('rollback_tag', '') + ' in ' + TargetText(SelectedBuild) + '?', mtConfirmation,
+    [mrYes, 'Roll back', mrCancel, 'Cancel'], 'rollback');
+end;
+
+procedure TPcwMainForm.CleanClick(Sender: TObject);
+var
+  Job: TPcwJob;
+begin
+  if Busy then Exit;
+  Job := NewJob(jkClean);
+  Job.Flag := True;
+  AddLog('Look for what a clean up would remove.');
+  Start(Job);
+end;
+
+{ The answer of a dry run of clean: shown, and removed when the user says so. }
+procedure TPcwMainForm.CleanFound(Data: TJSONObject);
+var
+  Lines: TStringList;
+  Items: TJSONArray;
+  I, Chosen: integer;
+  Job: TPcwJob;
+begin
+  Items := Data.Get('items', TJSONArray(nil));
+  if (Items = nil) or (Items.Count = 0) then
+  begin
+    NoticeToast.Show('Nothing to clean up.');
+    Exit;
+  end;
+  Lines := TStringList.Create;
+  try
+    for I := 0 to Items.Count - 1 do
+      Lines.Add(Items.Objects[I].Get('kind', '') + #9 + SizeText(Items.Objects[I].Get('bytes', int64(0))) + #9 + Items.Objects[I].Get('path', ''));
+    if not ShowReport(Self, 'Clean up', 'Nothing uses these any more. Releases kept for a rollback and anything a Lazarus build still links to are not in the list.',
+      ['What', 'Size', 'Where'], Lines, 'Removing them frees ' + SizeText(Data.Get('bytes', int64(0))) + '.', 'Remove', False, Chosen) then Exit;
+  finally
+    Lines.Free;
+  end;
+  Job := NewJob(jkClean);
+  Job.Flag := False;
+  AddLog('Clean up.');
+  Start(Job);
+end;
+
+procedure TPcwMainForm.ProjectButtonClick(Sender: TObject);
+var
+  P: TPoint;
+begin
+  ProjectAddItem.Enabled := (FSelected <> nil) and not Busy;
+  if FSelected <> nil then ProjectAddItem.Caption := 'Add ' + FSelected.Name + ' to a project file...'
+  else
+    ProjectAddItem.Caption := 'Add this package to a project file...';
+  P := ProjectButton.ClientToScreen(Point(0, ProjectButton.Height));
+  ProjectMenu.PopUp(P.X, P.Y);
+end;
+
+{ The project file dialogs start at the file used last. }
+function TPcwMainForm.AskProjectFile(Save: boolean; const Title: string; out Filename: string): boolean;
+var
+  Last: string;
+begin
+  Last := Geometry.ReadString('ProjectFile', '');
+  if Save then
+  begin
+    ProjectSave.Title := Title;
+    if Last <> '' then
+    begin
+      ProjectSave.InitialDir := ExtractFileDir(Last);
+      ProjectSave.FileName := ExtractFileName(Last);
+    end
+    else
+      ProjectSave.FileName := StateName + '.json';
+    Result := ProjectSave.Execute;
+    Filename := ProjectSave.FileName;
+  end
+  else
+  begin
+    ProjectOpen.Title := Title;
+    if Last <> '' then
+    begin
+      ProjectOpen.InitialDir := ExtractFileDir(Last);
+      ProjectOpen.FileName := ExtractFileName(Last);
+    end;
+    Result := ProjectOpen.Execute;
+    Filename := ProjectOpen.FileName;
+  end;
+  if Result then
+  try
+    Geometry.WriteString('ProjectFile', Filename);
+  except
+    on E: Exception do AddLog('Error: ' + E.Message);
+  end;
+end;
+
+procedure TPcwMainForm.ProjectItemClick(Sender: TObject);
+var
+  Job: TPcwJob;
+  Filename, Line: string;
+begin
+  if Busy then Exit;
+  if Sender = ProjectAddItem then
+  begin
+    if (FSelected = nil) or not AskProjectFile(True, 'Add ' + FSelected.Name + ' to this project file', Filename) then Exit;
+    Job := NewJob(jkProjectAdd);
+    Job.Entry := FSelected.Identity;
+    Job.Title := FSelected.Name;
+    Job.Ref := Filename;
+    AddLog('Add ' + FSelected.Name + ' to the project file ' + ExtractFileName(Filename) + '.');
+  end
+  else if Sender = ProjectExportItem then
+  begin
+    if (SelectedBuild = nil) or not AskProjectFile(True, 'Write the installed packages to this file', Filename) then Exit;
+    Job := NewJob(jkExport);
+    Job.Ref := Filename;
+    AddLog('Write what ' + TargetText(SelectedBuild) + ' has to ' + ExtractFileName(Filename) + '.');
+  end
+  else
+  begin
+    if SelectedBuild = nil then
+    begin
+      Tell('Choose where to install first: a project file is compared with one installation.', mtInformation, 'help');
+      Exit;
+    end;
+    if Sender = ProjectCheckItem then Line := 'Check this project file'
+    else if Sender = ProjectImportItem then Line := 'Import the packages this file lists'
+    else
+      Line := 'Restore this project file';
+    if not AskProjectFile(False, Line, Filename) then Exit;
+    // Restore and import look first: the plan is shown before anything is fetched.
+    Job := NewJob(jkProjectCheck);
+    Job.Ref := Filename;
+    if Sender = ProjectCheckItem then Job.Name := 'check'
+    else if Sender = ProjectImportItem then Job.Name := 'import'
+    else
+      Job.Name := 'restore';
+    AddLog('Compare ' + ExtractFileName(Filename) + ' with ' + TargetText(SelectedBuild) + '.');
+  end;
+  Start(Job);
+end;
+
+{ The answer of a project check: shown, and for a restore or import run when the user says so. }
+procedure TPcwMainForm.ProjectChecked(Job: TPcwJob);
+var
+  Lines: TStringList;
+  Rows: TJSONArray;
+  I, Chosen, Missing, Withdrawn: integer;
+  O: TJSONObject;
+  Words, Note, Doing: string;
+  Follow: TPcwJob;
+begin
+  Rows := TJSONArray(Job.Data);
+  Missing := 0;
+  Withdrawn := 0;
+  Lines := TStringList.Create;
+  try
+    for I := 0 to Rows.Count - 1 do
+    begin
+      O := Rows.Objects[I];
+      Words := O.Get('state', '');
+      if Words = 'ok' then Words := CheckMark + ' already there'
+      else if Words = 'missing' then
+      begin
+        Inc(Missing);
+        if Job.Name = 'check' then Words := CrossMark + ' missing'
+        else
+          Words := FetchMark + ' will be fetched';
+      end
+      else if Words = 'different' then
+      begin
+        Inc(Missing);
+        if Job.Name = 'check' then Words := CrossMark + ' another release'
+        else
+          Words := FetchMark + ' will be fetched, another release is there';
+      end
+      else if Words = 'withdrawn' then
+      begin
+        Inc(Withdrawn);
+        Words := WarnMark + ' withdrawn by its site';
+      end;
+      Note := O.Get('tag', '');
+      if Note = '' then Note := Copy(O.Get('commit', ''), 1, 12);
+      Lines.Add(O.Get('name', '') + #9 + Note + #9 + Words + #9 + Printable(O.Get('text', '')));
+    end;
+    Note := '';
+    Doing := '';
+    if Job.Name = 'check' then Words := ExtractFileName(Job.Ref) + ' compared with ' + Job.Target + '.'
+    else
+    begin
+      Words := 'What ' + ExtractFileName(Job.Ref) + ' asks of ' + Job.Target + ', before anything is fetched.';
+      if Missing > 0 then
+      begin
+        if Job.Name = 'import' then Doing := 'Import'
+        else
+          Doing := 'Restore';
+        Note := Plural(Missing, 'release', 'releases') + ' will be fetched and linked, with the usual questions.';
+      end
+      else
+        Note := 'Everything the file lists is there already.';
+      // One withdrawn release stops the whole restore, so it is not offered.
+      if Withdrawn > 0 then
+      begin
+        Doing := '';
+        Note := Plural(Withdrawn, 'release in the file was', 'releases in the file were') +
+          ' withdrawn by the site. Nothing is restored while the file names a withdrawn release: put another release in the file first.';
+      end;
+    end;
+    if not ShowReport(Self, 'Project file', Words, ['Package', 'Release', 'State', 'Note'], Lines, Note, Doing, False, Chosen) then Exit;
+  finally
+    Lines.Free;
+  end;
+  if Busy then Exit;
+  Follow := NewJob(jkProjectRestore);
+  Follow.Ref := Job.Ref;
+  Follow.Title := ExtractFileName(Job.Ref);
+  AddLog('Install what ' + Follow.Title + ' lists into ' + Follow.Target + '.');
+  Start(Follow);
+end;
+
+{ The setup check's findings, with a mark for each. }
+procedure TPcwMainForm.DoctorFound(Rows: TJSONArray);
+var
+  Lines: TStringList;
+  I, Chosen, Problems: integer;
+  O: TJSONObject;
+  Mark, Note: string;
+begin
+  Problems := 0;
+  Lines := TStringList.Create;
+  try
+    for I := 0 to Rows.Count - 1 do
+    begin
+      O := Rows.Objects[I];
+      if O.Get('state', '') = 'ok' then Mark := CheckMark + ' ok'
+      else if O.Get('state', '') = 'warning' then
+      begin
+        Mark := WarnMark + ' warning';
+        Inc(Problems);
+      end
+      else
+      begin
+        Mark := CrossMark + ' problem';
+        Inc(Problems);
+      end;
+      Note := Printable(O.Get('text', ''));
+      if O.Get('advice', '') <> '' then Note := Note + ' ' + Printable(O.Get('advice', ''));
+      Lines.Add(Mark + #9 + O.Get('area', '') + #9 + Printable(O.Get('subject', '')) + #9 + Note);
+    end;
+    if Problems = 0 then Note := 'Everything looked at is in order.'
+    else
+      Note := Plural(Problems, 'line needs', 'lines need') + ' a look.';
+    ShowReport(Self, 'Check setup', 'What this program found when it looked at its own folders, its sites and your installations.',
+      ['State', 'Area', 'What', 'Finding'], Lines, Note, '', False, Chosen);
+  finally
+    Lines.Free;
+  end;
+end;
+
+procedure TPcwMainForm.VersionsClick(Sender: TObject);
+var
+  Job: TPcwJob;
+begin
+  if FSelected = nil then Exit;
+  Job := NewJob(jkVersions);
+  Job.Entry := FSelected.Identity;
+  Job.Title := FSelected.Name;
+  VersionsButton.Enabled := False;
+  Start(Job);
+end;
+
+{ The releases the site knows.  Choosing one installs it like any install. }
+procedure TPcwMainForm.VersionsFound(Job: TPcwJob);
+var
+  Lines: TStringList;
+  Rows: TJSONArray;
+  I, Chosen: integer;
+  O: TJSONObject;
+  Words, Named: string;
+  Follow: TPcwJob;
+begin
+  Rows := TJSONArray(Job.Data);
+  Lines := TStringList.Create;
+  try
+    for I := 0 to Rows.Count - 1 do
+    begin
+      O := Rows.Objects[I];
+      if O.Get('withdrawn', False) then
+      begin
+        Words := 'withdrawn';
+        if O.Get('withdrawn_note', '') <> '' then Words := Words + ': ' + Printable(O.Get('withdrawn_note', ''));
+      end
+      else if O.Get('installable', False) then Words := 'installable'
+      else
+        Words := 'not installable: the site has no archive for it';
+      if O.Get('latest', False) then Words := Words + Dot + 'the latest';
+      if O.Get('installed', False) then Words := Words + Dot + 'on your disk';
+      Named := O.Get('tag', '');
+      if Named = '' then Named := 'no tag';
+      Lines.Add(Printable(Named) + #9 + Copy(O.Get('released', ''), 1, 10) + #9 + Copy(O.Get('commit', ''), 1, 12) + #9 + Words);
+    end;
+    Words := 'It is installed into ' + Job.Target + ' with the same questions as any install.';
+    if (SelectedBuild = nil) or Busy then Named := ''
+    else
+      Named := 'Install this release';
+    if not ShowReport(Self, 'Versions of ' + Job.Title, 'The releases of ' + Job.Title + ' its site knows, newest first.',
+      ['Tag', 'Date', 'Commit', 'State'], Lines, Words, Named, True, Chosen) then Exit;
+  finally
+    Lines.Free;
+  end;
+  if (Chosen < 0) or (Chosen >= Rows.Count) or Busy or (SelectedBuild = nil) then Exit;
+  Follow := NewJob(jkInstallRelease);
+  Follow.Entry := Job.Entry;
+  Follow.Title := Job.Title;
+  Follow.Ref := Rows.Objects[Chosen].Get('commit', '');
+  Named := Rows.Objects[Chosen].Get('tag', '');
+  if Named = '' then Named := Copy(Follow.Ref, 1, 12);
+  Follow.Title := Job.Title + ' ' + Named;
+  AddLog('Install ' + Follow.Title + ' into ' + Follow.Target + '.');
+  Start(Follow);
+end;
+
+procedure TPcwMainForm.FromClick(Sender: TObject);
+var
+  Job: TPcwJob;
+  Source: string;
+begin
+  if Busy then Exit;
+  if SelectedBuild = nil then
+  begin
+    Tell('Choose where to install first.', mtInformation, 'help');
+    Exit;
+  end;
+  if not AskSource(Self, TargetText(SelectedBuild), Source) then Exit;
+  Job := NewJob(jkInstallFrom);
+  Job.Ref := Source;
+  Job.Title := ExtractFileName(ExcludeTrailingPathDelimiter(Source));
+  // The dialog said that no catalog has checked it.
+  Job.Options.AllowUnlisted := True;
+  AddLog('Install from ' + Source + ' into ' + TargetText(SelectedBuild) + '. No catalog has checked it.');
+  Start(Job);
+end;
+
+{ Called by the worker, on the main thread, when a source from outside a
+  catalog holds several package files. }
+function TPcwMainForm.ChoosePackages(Names: TStrings): boolean;
+var
+  Chosen: integer;
+  Wanted: TStringList;
+begin
+  Wanted := TStringList.Create;
+  try
+    Result := ShowReport(Self, 'Package files found', 'This source holds several package files. Tick the ones to install.', ['Package file'],
+      Names, 'No catalog has checked them.', 'Install these', False, Chosen, Wanted) and (Wanted.Count > 0);
+    if Result then Names.Assign(Wanted);
+  finally
+    Wanted.Free;
+  end;
+end;
+
+{ The units toggle: the sites are asked which packages hold a unit of that name. }
+procedure TPcwMainForm.AskUnits;
+var
+  Job: TPcwJob;
+  Words: string;
+begin
+  Words := Trim(SearchEdit.Text);
+  if (Words = '') or (Words = FUnitsFor) or (Words = FUnitsAsked) then Exit;
+  FUnitsAsked := Words;
+  Job := NewJob(jkWhich);
+  Job.Ref := Words;
+  Start(Job);
+end;
+
+procedure TPcwMainForm.UnitsChange(Sender: TObject);
+begin
+  if UnitsCheck.Checked then SearchEdit.TextHint := 'A unit name'
+  else
+    SearchEdit.TextHint := 'Search packages';
+  if not FUpdating then ApplyFilter;
 end;
 
 procedure TPcwMainForm.UpdateControls;
@@ -2482,6 +3294,16 @@ begin
   UpdateButton.Enabled := Idle and (OutdatedRow(SelectedRow) <> nil);
   UpdateAllButton.Enabled := Idle and (FOutdated <> nil) and (FOutdated.Count > 0);
   RemoveButton.Enabled := Idle and (SelectedRow <> nil);
+  HoldButton.Enabled := Idle and (SelectedRow <> nil) and not SelectedRow.Get('unlisted', False);
+  if (SelectedRow <> nil) and SelectedRow.Get('held', False) then HoldButton.Caption := 'Release hold'
+  else
+    HoldButton.Caption := 'Hold';
+  RollbackButton.Enabled := Idle and (SelectedRow <> nil) and (SelectedRow.Get('rollback_tag', '') <> '');
+  if RollbackButton.Enabled then RollbackButton.Hint := 'Link ' + SelectedRow.Get('rollback_tag', '') + ' again, the release an update replaced.'
+  else
+    RollbackButton.Hint := 'Link the release an update replaced again. Enabled when that release is still on disk.';
+  CleanButton.Enabled := Idle;
+  ProjectButton.Enabled := Idle;
   ReportButton.Enabled := Idle and (FUnsent > 0);
   if FUnsent > 0 then ReportButton.Caption := 'Send build reports (' + IntToStr(FUnsent) + ')'
   else

@@ -7,7 +7,7 @@ unit pcwSites;
 interface
 
 uses
-  Classes, SysUtils, Forms, Controls, Graphics, StdCtrls, Dialogs, LCLType, pcCommon, pcIndex;
+  Classes, SysUtils, Forms, Controls, Graphics, StdCtrls, Dialogs, LCLType, pcCommon, pcIndex, pcEngine;
 
 type
   TPcwSite = record
@@ -16,11 +16,12 @@ type
   end;
 
   TPcwSitesForm = class(TForm)
-    AddButton, CancelButton, OKButton, RemoveButton: TButton;
+    AddButton, CancelButton, CheckButton, OKButton, RemoveButton: TButton;
+    CountCombo: TComboBox;
     AddressEdit, TokenEdit: TEdit;
     AllCheck: TCheckBox;
     SiteList: TListBox;
-    ErrorLabel, SitesLabel, TokenLabel, TokenNote: TLabel;
+    CountLabel, CountNote, ErrorLabel, SitesLabel, TokenLabel, TokenNote: TLabel;
     procedure FormShow(Sender: TObject);
     procedure AddClick(Sender: TObject);
     procedure AddressChange(Sender: TObject);
@@ -41,19 +42,23 @@ type
   end;
 
 { Shows the dialog.  True when the user pressed OK. }
-function EditSites(Owner: TComponent): boolean;
+{ CheckSetup comes back True when the user asked for the setup check. The dialog was closed without storing then. }
+function EditSites(Owner: TComponent; out CheckSetup: boolean): boolean;
 
 implementation
 
 {$R *.lfm}
 
-function EditSites(Owner: TComponent): boolean;
+function EditSites(Owner: TComponent; out CheckSetup: boolean): boolean;
 var
   Form: TPcwSitesForm;
+  Answer: TModalResult;
 begin
   Form := TPcwSitesForm.Create(Owner);
   try
-    Result := Form.ShowModal = mrOk;
+    Answer := Form.ShowModal;
+    Result := Answer = mrOk;
+    CheckSetup := Answer = mrRetry;
   finally
     Form.Free;
   end;
@@ -94,6 +99,11 @@ begin
   if SiteList.Count = 0 then AddressEdit.Text := DefaultSite;
   AddressChange(nil);
   ShowSelected;
+  // Counting installs: not decided yet, yes, or no.
+  if CountMode = 'on' then CountCombo.ItemIndex := 1
+  else if CountMode = 'off' then CountCombo.ItemIndex := 2
+  else
+    CountCombo.ItemIndex := 0;
   AddressEdit.SetFocus;
 end;
 
@@ -260,6 +270,20 @@ begin
     end;
   finally
     Sites.Free;
+  end;
+  try
+    case CountCombo.ItemIndex of
+      1: if CountMode <> 'on' then SetCountMode('on');
+      2: if CountMode <> 'off' then SetCountMode('off');
+      else
+        if CountMode <> 'ask' then SetCountMode('ask');
+    end;
+  except
+    on E: Exception do
+    begin
+      ErrorLabel.Caption := E.Message;
+      Exit;
+    end;
   end;
   ModalResult := mrOk;
 end;

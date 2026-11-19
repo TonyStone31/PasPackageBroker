@@ -1,0 +1,161 @@
+unit pcwReport;
+
+{$mode objfpc}{$H+}
+
+{ A dialog that shows rows of text in columns: a plan, a list of versions,
+  the result of a check.  It can offer one action for the rows or for the
+  selected row, check boxes, and a copy of its text. }
+
+interface
+
+uses
+  Classes, SysUtils, Forms, Controls, Graphics, StdCtrls, ComCtrls, Dialogs, Clipbrd;
+
+type
+  TPcwReportForm = class(TForm)
+    ActionButton, CloseButton, CopyButton: TButton;
+    IntroLabel, NoteLabel: TLabel;
+    Rows: TListView;
+    procedure CopyClick(Sender: TObject);
+    procedure FormResize(Sender: TObject);
+    procedure RowsSelect(Sender: TObject; Item: TListItem; Selected: boolean);
+    procedure RowsDblClick(Sender: TObject);
+  private
+    FNeedsRow: boolean;
+    FNote, FPlain: string;
+    procedure ActionState;
+  end;
+
+{ Shows the rows.  Each line of Lines is one row with its cells separated
+  by tabs.  Action is the caption of the action button, '' for none.
+  NeedsRow: the action is for the selected row, whose index comes back in
+  Chosen.  With Checked given, every row has a check box, all checked at
+  first, and the first cells of the checked rows come back in it.  Note is
+  a line under the list.  True when the action was chosen. }
+function ShowReport(Owner: TComponent; const Title, Intro: string; const Columns: array of string; Lines: TStrings; const Note, Action: string;
+  NeedsRow: boolean; out Chosen: integer; Checked: TStrings = nil): boolean;
+
+implementation
+
+{$R *.lfm}
+
+function ShowReport(Owner: TComponent; const Title, Intro: string; const Columns: array of string; Lines: TStrings; const Note, Action: string;
+  NeedsRow: boolean; out Chosen: integer; Checked: TStrings): boolean;
+var
+  Form: TPcwReportForm;
+  I, J: integer;
+  Cells: TStringList;
+  Item: TListItem;
+begin
+  Chosen := -1;
+  Form := TPcwReportForm.Create(Owner);
+  Cells := TStringList.Create;
+  try
+    Cells.StrictDelimiter := True;
+    Cells.Delimiter := #9;
+    Form.Caption := Title;
+    Form.IntroLabel.Caption := Intro;
+    Form.NoteLabel.Caption := Note;
+    Form.FNote := Note;
+    Form.FNeedsRow := NeedsRow;
+    Form.ActionButton.Visible := Action <> '';
+    Form.ActionButton.Caption := Action;
+    Form.Rows.Checkboxes := Checked <> nil;
+    Form.FPlain := Intro + LineEnding;
+    for I := 0 to High(Columns) do
+      with Form.Rows.Columns.Add do
+      begin
+        Caption := Columns[I];
+        Width := Form.Scale96ToFont(120);
+      end;
+    for I := 0 to Lines.Count - 1 do
+    begin
+      Cells.DelimitedText := Lines[I];
+      Item := Form.Rows.Items.Add;
+      if Cells.Count > 0 then Item.Caption := Cells[0];
+      for J := 1 to Cells.Count - 1 do Item.SubItems.Add(Cells[J]);
+      Item.Checked := Checked <> nil;
+      Form.FPlain := Form.FPlain + StringReplace(Lines[I], #9, '  ', [rfReplaceAll]) + LineEnding;
+    end;
+    if Note <> '' then Form.FPlain := Form.FPlain + Note + LineEnding;
+    if NeedsRow and (Form.Rows.Items.Count > 0) then Form.Rows.ItemIndex := 0;
+    Form.ActionState;
+    Result := Form.ShowModal = mrOk;
+    Chosen := Form.Rows.ItemIndex;
+    if Result and (Checked <> nil) then
+      for I := 0 to Form.Rows.Items.Count - 1 do
+        if Form.Rows.Items[I].Checked then Checked.Add(Form.Rows.Items[I].Caption);
+  finally
+    Cells.Free;
+    Form.Free;
+  end;
+end;
+
+procedure TPcwReportForm.ActionState;
+begin
+  ActionButton.Enabled := not FNeedsRow or (Rows.ItemIndex >= 0);
+end;
+
+{ A last cell too long for its column is shown whole under the list
+  while its row is selected. }
+procedure TPcwReportForm.RowsSelect(Sender: TObject; Item: TListItem; Selected: boolean);
+var
+  Words: string;
+begin
+  ActionState;
+  Words := '';
+  if Selected and (Item <> nil) and (Rows.Columns.Count > 1) and (Item.SubItems.Count >= Rows.Columns.Count - 1) then
+    Words := Item.SubItems[Rows.Columns.Count - 2];
+  if (Words <> '') and (Canvas.TextWidth(Words) + Scale96ToFont(12) > Rows.Columns[Rows.Columns.Count - 1].Width) then NoteLabel.Caption := Words
+  else
+    NoteLabel.Caption := FNote;
+end;
+
+procedure TPcwReportForm.RowsDblClick(Sender: TObject);
+begin
+  if FNeedsRow and ActionButton.Visible and ActionButton.Enabled then ModalResult := mrOk;
+end;
+
+procedure TPcwReportForm.CopyClick(Sender: TObject);
+begin
+  Clipboard.AsText := FPlain;
+end;
+
+{ Each column is as wide as its longest text, up to two fifths of the
+  list.  The last column takes the width the others leave. }
+procedure TPcwReportForm.FormResize(Sender: TObject);
+var
+  I, J, Rest, Wide, Most: integer;
+  Words: string;
+begin
+  if Rows.Columns.Count = 0 then Exit;
+  Rest := Rows.ClientWidth - Scale96ToFont(8);
+  Most := Rest * 2 div 5;
+  for I := 0 to Rows.Columns.Count - 2 do
+  begin
+    Wide := Canvas.TextWidth(Rows.Columns[I].Caption);
+    for J := 0 to Rows.Items.Count - 1 do
+    begin
+      if I = 0 then Words := Rows.Items[J].Caption
+      else if I - 1 < Rows.Items[J].SubItems.Count then Words := Rows.Items[J].SubItems[I - 1]
+      else
+        Words := '';
+      if Canvas.TextWidth(Words) > Wide then Wide := Canvas.TextWidth(Words);
+    end;
+    Inc(Wide, Scale96ToFont(28));
+    if Rows.Checkboxes and (I = 0) then Inc(Wide, Scale96ToFont(24));
+    if Wide > Most then Wide := Most;
+    Rows.Columns[I].Width := Wide;
+    Dec(Rest, Wide);
+  end;
+  if Rest < Scale96ToFont(120) then Rest := Scale96ToFont(120);
+  Rows.Columns[Rows.Columns.Count - 1].Width := Rest;
+  // The first row is the chosen one until another is picked.
+  if FNeedsRow and (Rows.ItemIndex < 0) and (Rows.Items.Count > 0) then
+  begin
+    Rows.ItemIndex := 0;
+    ActionState;
+  end;
+end;
+
+end.

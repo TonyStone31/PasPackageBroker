@@ -8,10 +8,11 @@ unit pcwWorker;
 interface
 
 uses
-  Classes, SysUtils, Contnrs, SyncObjs, fpjson, pcCommon, pcIndex, pcBuilds, pcReport, pcEngine;
+  Classes, SysUtils, Contnrs, SyncObjs, fpjson, pcCommon, pcIndex, pcBuilds, pcReport, pcEngine, pcProject, pcCare;
 
 type
-  TPcwJobKind = (jkRescan, jkAddBuild, jkAddIni, jkState, jkRefresh, jkInstall, jkUpdate, jkRemove, jkReport, jkReadme, jkPictures, jkPlan);
+  TPcwJobKind = (jkRescan, jkAddBuild, jkAddIni, jkState, jkRefresh, jkInstall, jkUpdate, jkRemove, jkReport, jkReadme, jkPictures, jkPlan, jkVersions, jkInstallRelease,
+    jkHold, jkRollback, jkWhich, jkProjectAdd, jkProjectCheck, jkProjectRestore, jkExport, jkClean, jkDoctor, jkInstallFrom, jkCount);
 
   TPcwJob = class
   public
@@ -43,6 +44,14 @@ type
     Left: integer;
     // What an install would do, from the engine's dry run.  Owned.
     Plan: TJSONObject;
+    // A release by tag or commit, a unit name, a project file, a source outside a catalog.
+    Ref: string;
+    // Hold or release, a dry run of clean.
+    Flag: boolean;
+    // The answer of a job that asks for data: versions, units, a check, clean, doctor.  Owned.
+    Data: TJSONData;
+    // What is installed that its site withdrew or no longer offers.  Owned.
+    Audit: TJSONArray;
     Markdown, Address: string;
     // One stream per fetched picture, named by its address.  Owned.
     Pictures: TStringList;
@@ -63,6 +72,7 @@ type
     FCurrent: TPcwJob;
     FCommands: TJSONArray;
     FAllowed, FAskSources: boolean;
+    FNames: TStrings;
     FReadmes: TReadmes;
     procedure ReadReadme(Job: TPcwJob; Fetcher: TFetcher);
     procedure ReadPictures(Job: TPcwJob; Fetcher: TFetcher);
@@ -72,6 +82,8 @@ type
     procedure AskMain;
     function Confirm(Commands: TJSONArray): boolean;
     function ConfirmSources(Items: TJSONArray): boolean;
+    function ChoosePackages(Names: TStrings): boolean;
+    procedure AskNames;
     function Take: TPcwJob;
     procedure Run(Job: TPcwJob);
   protected
@@ -82,6 +94,7 @@ type
     OnDone: TPcwJobEvent;
     OnConfirmCommands: TConfirmCommands;
     OnConfirmSources: TConfirmSources;
+    OnChoosePackages: TChoosePackages;
     constructor Create;
     destructor Destroy; override;
     procedure Add(Job: TPcwJob);
@@ -125,6 +138,8 @@ destructor TPcwJob.Destroy;
 begin
   Build.Free;
   Plan.Free;
+  Data.Free;
+  Audit.Free;
   Addresses.Free;
   Pictures.Free;
   Notes.Free;
@@ -137,7 +152,7 @@ end;
 
 function TPcwJob.Light: boolean;
 begin
-  Result := Kind in [jkState, jkReadme, jkPictures, jkPlan];
+  Result := Kind in [jkState, jkReadme, jkPictures, jkPlan, jkVersions, jkWhich, jkCount];
 end;
 
 constructor TPcwWorker.Create;
@@ -270,6 +285,25 @@ begin
   end;
 end;
 
+procedure TPcwWorker.AskNames;
+begin
+  Flush;
+  FAllowed := Assigned(OnChoosePackages) and OnChoosePackages(FNames);
+end;
+
+{ A source from outside a catalog holds several package files: the main thread asks which. }
+function TPcwWorker.ChoosePackages(Names: TStrings): boolean;
+begin
+  FNames := Names;
+  Synchronize(@AskNames);
+  Result := FAllowed;
+  if not Result then
+  begin
+    FCurrent.Declined := True;
+    FCurrent.DeclinedWhat := 'packages';
+  end;
+end;
+
 const
   PictureLimit = 8 * 1024 * 1024;
 
@@ -344,6 +378,7 @@ begin
       Engine.OnLog := @Log;
       Engine.OnConfirmCommands := @Confirm;
       Engine.OnConfirmSources := @ConfirmSources;
+      Engine.OnChoosePackages := @ChoosePackages;
       try
         case Job.Kind of
           jkAddBuild: AddBuildByHand(Job.Directory, Job.Config, Job.Name);
@@ -363,6 +398,64 @@ begin
           begin
             Engine.LoadCatalog;
             Job.Plan := Engine.InstallPlan(Engine.Catalog.FindEntry(Job.Entry), Target, Job.Options);
+          end;
+          jkVersions:
+          begin
+            Engine.LoadCatalog;
+            Job.Data := Engine.Versions(Engine.Catalog.FindEntry(Job.Entry));
+          end;
+          jkInstallRelease:
+          begin
+            Engine.LoadCatalog;
+            Engine.InstallRelease(Engine.Catalog.FindEntry(Job.Entry), Job.Ref, Target, Job.Options);
+          end;
+          jkHold:
+          begin
+            Engine.LoadCatalog;
+            Engine.Hold(Job.Entry, Job.Flag);
+          end;
+          jkRollback:
+          begin
+            Engine.LoadCatalog;
+            Engine.Rollback(Job.Entry, Target, Target = nil, False);
+          end;
+          jkWhich: Job.Data := Engine.Which(Job.Ref);
+          jkProjectAdd:
+          begin
+            Engine.LoadCatalog;
+            if not FileExists(Job.Ref) then ProjectInit(Job.Ref);
+            ProjectAdd(Engine, Job.Ref, Job.Entry, '', '');
+          end;
+          jkProjectCheck:
+          begin
+            Engine.LoadCatalog;
+            Job.Data := ProjectCheck(Engine, Job.Ref, Target);
+          end;
+          jkProjectRestore:
+          begin
+            Engine.LoadCatalog;
+            ProjectRestore(Engine, Job.Ref, Target, Job.Options);
+          end;
+          jkExport:
+          begin
+            Engine.LoadCatalog;
+            WriteText(Job.Ref, ExportText(Engine, Target, Job.Notes));
+          end;
+          jkClean:
+          begin
+            Engine.LoadCatalog;
+            Job.Data := Clean(Engine, Job.Flag, False);
+          end;
+          jkDoctor:
+          begin
+            Engine.LoadCatalog;
+            Job.Data := Doctor(Engine);
+          end;
+          jkInstallFrom: Engine.InstallFrom(Job.Ref, '', nil, Target, Job.Options);
+          jkCount:
+          begin
+            Engine.LoadCatalog;
+            Engine.CountIfAllowed(Engine.Catalog.FindEntry(Job.Entry));
           end;
           jkRemove: Engine.Remove(Job.Entry, Target, Target = nil, False);
           jkReport:
@@ -385,13 +478,15 @@ begin
     try
       try
         if Job.Kind in [jkRescan, jkAddBuild, jkAddIni] then Job.Builds := DiscoverBuilds;
-        if (Job.Build <> nil) and (Job.Kind <> jkPlan) then
+        if (Job.Build <> nil) and not (Job.Kind in [jkPlan, jkVersions, jkWhich, jkCount, jkDoctor, jkProjectCheck]) then
         begin
           if Job.Ask then AskBuild(Job.Build);
           Job.Known := Job.Build.Inventory(Engine.Store.Root);
-          Job.Installed := Engine.Managed(Target);
+          // The catalog first: the rows are marked from its withdrawn and removed lists.
           Engine.LoadCatalog;
+          Job.Installed := Engine.Managed(Target);
           Job.Outdated := Engine.Outdated;
+          Job.Audit := Engine.Audit;
         end;
         Job.Unsent := UnsentResults;
       except

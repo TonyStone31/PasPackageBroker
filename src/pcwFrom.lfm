@@ -1,0 +1,93 @@
+object PcwFromForm: TPcwFromForm
+  Left = 10
+  Top = 10
+  Width = 640
+  Height = 292
+  BorderStyle = bsDialog
+  Caption = 'Install from a file, folder or address'
+  Position = poMainFormCenter
+  ShowHint = True
+  object SourceLabel: TLabel
+    Left = 16
+    Top = 14
+    Caption = 'A zip file, a folder, or the address of a zip file'
+    FocusControl = SourceEdit
+  end
+  object SourceEdit: TEdit
+    Left = 16
+    Top = 38
+    Width = 608
+    Height = 32
+    TabOrder = 0
+    TextHint = 'https://example.org/package.zip'
+    OnChange = SourceChange
+  end
+  object FileButton: TButton
+    Left = 16
+    Top = 80
+    Width = 110
+    Height = 32
+    Caption = 'File...'
+    TabOrder = 1
+    OnClick = FileClick
+  end
+  object FolderButton: TButton
+    Left = 134
+    Top = 80
+    Width = 110
+    Height = 32
+    Caption = 'Folder...'
+    TabOrder = 2
+    OnClick = FolderClick
+  end
+  object WarnLabel: TLabel
+    Left = 16
+    Top = 128
+    Width = 608
+    Height = 62
+    AutoSize = False
+    Caption = 'No catalog has checked this package. Nobody reviewed it, there is no checksum to compare it with, and what it requires is not fetched for you. Install it only if you trust where it comes from.'
+    WordWrap = True
+  end
+  object TargetLabel: TLabel
+    Left = 16
+    Top = 196
+    Width = 608
+    Height = 20
+    AutoSize = False
+    Font.Color = clGrayText
+    ParentFont = False
+  end
+  object OKButton: TButton
+    Left = 404
+    Top = 244
+    Width = 112
+    Height = 32
+    Caption = 'Install'
+    ModalResult = 1
+    TabOrder = 3
+  end
+  object CancelButton: TButton
+    Left = 524
+    Top = 244
+    Width = 100
+    Height = 32
+    Cancel = True
+    Caption = 'Cancel'
+    Default = True
+    ModalResult = 2
+    TabOrder = 4
+  end
+  object FileDialog: TOpenDialog
+    Title = 'Choose a zip file'
+    Filter = 'Zip files|*.zip|All files|*'
+    Options = [ofFileMustExist, ofEnableSizing]
+    Left = 320
+    Top = 80
+  end
+  object FolderDialog: TSelectDirectoryDialog
+    Title = 'Choose the folder that holds the package'
+    Left = 400
+    Top = 80
+  end
+end

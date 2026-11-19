@@ -1,0 +1,80 @@
+object PcwReportForm: TPcwReportForm
+  Left = 10
+  Top = 10
+  Width = 760
+  Height = 440
+  Caption = 'Report'
+  Constraints.MinHeight = 300
+  Constraints.MinWidth = 520
+  Position = poMainFormCenter
+  ShowHint = True
+  OnResize = FormResize
+  OnShow = FormResize
+  object IntroLabel: TLabel
+    Left = 16
+    Top = 14
+    Width = 728
+    Height = 40
+    Anchors = [akTop, akLeft, akRight]
+    AutoSize = False
+    WordWrap = True
+  end
+  object Rows: TListView
+    Left = 16
+    Top = 60
+    Width = 728
+    Height = 276
+    Anchors = [akTop, akLeft, akRight, akBottom]
+    HideSelection = False
+    ReadOnly = True
+    RowSelect = True
+    TabOrder = 0
+    ViewStyle = vsReport
+    OnDblClick = RowsDblClick
+    OnSelectItem = RowsSelect
+  end
+  object NoteLabel: TLabel
+    Left = 16
+    Top = 344
+    Width = 728
+    Height = 36
+    Anchors = [akLeft, akRight, akBottom]
+    AutoSize = False
+    Font.Color = clGrayText
+    ParentFont = False
+    WordWrap = True
+  end
+  object CopyButton: TButton
+    Left = 16
+    Top = 392
+    Width = 96
+    Height = 32
+    Anchors = [akLeft, akBottom]
+    Caption = 'Copy'
+    Hint = 'Copy this text to the clipboard.'
+    TabOrder = 1
+    OnClick = CopyClick
+  end
+  object ActionButton: TButton
+    Left = 468
+    Top = 392
+    Width = 172
+    Height = 32
+    Anchors = [akRight, akBottom]
+    Caption = 'Action'
+    ModalResult = 1
+    TabOrder = 2
+  end
+  object CloseButton: TButton
+    Left = 648
+    Top = 392
+    Width = 96
+    Height = 32
+    Anchors = [akRight, akBottom]
+    Cancel = True
+    Caption = 'Close'
+    Default = True
+    ModalResult = 2
+    TabOrder = 3
+  end
+end

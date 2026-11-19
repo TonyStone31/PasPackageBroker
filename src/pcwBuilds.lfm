@@ -65,7 +65,7 @@ object PcwBuildsForm: TPcwBuildsForm
     Width = 96
     Height = 32
     Anchors = [akLeft, akBottom]
-    Caption = '&Add...'
+    Caption = 'Add...'
     Hint = 'Add a Lazarus build by its folder.'
     OnClick = ButtonClick
     TabOrder = 1
@@ -76,7 +76,7 @@ object PcwBuildsForm: TPcwBuildsForm
     Width = 220
     Height = 32
     Anchors = [akLeft, akBottom]
-    Caption = 'Add from &fpcupdeluxe.ini...'
+    Caption = 'Add from fpcupdeluxe.ini...'
     Hint = 'Add the Lazarus build, config folder and compiler that an fpcupdeluxe.ini names.'
     OnClick = ButtonClick
     TabOrder = 2
@@ -87,7 +87,7 @@ object PcwBuildsForm: TPcwBuildsForm
     Width = 96
     Height = 32
     Anchors = [akLeft, akBottom]
-    Caption = '&Remove'
+    Caption = 'Remove'
     Hint = 'Take a build you added yourself off the list. Its folders are kept.'
     OnClick = ButtonClick
     TabOrder = 3
@@ -98,7 +98,7 @@ object PcwBuildsForm: TPcwBuildsForm
     Width = 96
     Height = 32
     Anchors = [akLeft, akBottom]
-    Caption = 'Re&scan'
+    Caption = 'Rescan'
     Hint = 'Look again for Lazarus builds and compilers on this computer.'
     OnClick = ButtonClick
     TabOrder = 4

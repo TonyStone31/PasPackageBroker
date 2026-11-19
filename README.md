@@ -34,7 +34,11 @@ The window is a package explorer. The list shows each package with its
 version, summary and rating, and badges that say whether it was reported to
 build with your installation ("works with yours", "fails with yours", "not
 tested with yours"), on how many setups it builds or fails, and whether the
-site has reviewed it. Search filters as you type. The filter beside it shows
+site has reviewed it. A release its site withdrew has a red "withdrawn"
+badge. Search filters as you type. With "units" checked beside the search
+box, the text is a unit name: the sites are asked which packages have that
+unit, and each package found names it ("has unit BGRABitmap"). The filter
+beside it shows
 what works with your installation, everything, what is not tested with it,
 or what fails with it. The list can be sorted by name, rating, stars, or
 newest release.
@@ -45,7 +49,14 @@ and download size, the license, the ratings, and a card for each package
 file with what it requires. A requirement is marked as present in your
 installation, to be fetched from the catalog, or missing. When a package
 file names a build command or sets compiler options of its own, the card
-says so once the archive is on your disk. Mail addresses in license and
+lists them once the archive is on your disk. The rating line also says how
+often the package was installed in the last 30 days. "Other versions..."
+on the release line lists the releases the site knows, with tag, date,
+commit and whether each can be installed. Choosing one installs that
+release with the same questions as any install. A withdrawn release is
+refused, with the site's note. For a package the site has not reviewed, the
+page says how many members asked for it to be offered, and "Ask on the
+site" opens its page there. Mail addresses in license and
 author text are not shown. "Readme" shows the package's README. Links open
 in your browser. Pictures are loaded only when you check "Show pictures",
 and only from https addresses. A picture the catalog site keeps itself is
@@ -58,12 +69,39 @@ a build by its folder or from an `fpcupdeluxe.ini`, look again, or manage
 the list. "Install" downloads the package and adds its link. "Install and
 compile" also compiles it. "Install into the IDE..." adds design-time
 packages and rebuilds that IDE after you confirm. For a compiler alone the
-button reads "Add to compiler paths".
+button reads "Add to compiler paths". The last item of the arrow's menu,
+"Install from a file, folder or address...", installs a zip file, a folder
+or the address of a zip that no catalog lists. The dialog says that nobody
+checked it. When the source holds several package files you tick the ones
+to install.
 
-The "Installed" tab lists what the chosen installation has from the
-catalog, with "Update", "Update all", "Remove" and "Send build reports".
-"Sites..." holds the catalog sites and your API token for each. Every step
-and every lazbuild command is written to the log at the bottom.
+The "Installed" tab lists what the chosen installation has, with "Update",
+"Update all", "Remove" and "Send build reports". Badges mark a package that
+was withdrawn, is no longer on its site, is held, or came from outside the
+catalog ("unlisted"). "Hold" keeps a package at its release, and "Update
+all" skips it until you press "Release hold". "Roll back" links the release
+an update replaced while that release is still on disk. "Clean up..." shows
+what nothing uses any more and how much space it takes, and removes it only
+after you press "Remove".
+
+After a refresh a notice names every installed package its site withdrew or
+no longer offers. "Show" goes to it, and "Update" installs the release the
+site offers now.
+
+"Project" at the top right works with a project file: add the selected
+package to one, restore one, check one against the chosen installation,
+export what is installed, or import such a file. Restore and import show
+first what would be fetched, what is already there and what was withdrawn.
+The last file is remembered.
+
+"Sites..." holds the catalog sites, your API token for each, and the choice
+whether installs are counted. After your first install from a catalog a
+notice asks once: "Count this install for the package's popularity? Nothing
+about you is sent or kept." Nothing is sent before you say yes. "Check
+setup..." in the same dialog lists what the program found when it looked at
+its folders, its sites and your installations, each line marked ok, warning
+or problem, with a button that copies the list. Every step and every
+lazbuild command is written to the log at the bottom.
 
 Keys: Ctrl+F puts the cursor in the search box, Escape clears it, and Down
 moves from it into the list. F5 reads the catalog again. Enter on a package

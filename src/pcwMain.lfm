@@ -8,7 +8,6 @@ object PcwMainForm: TPcwMainForm
   Constraints.MinWidth = 900
   KeyPreview = True
   Position = poScreenCenter
-  SessionProperties = 'Left;Top;Width;Height'
   ShowHint = True
   OnCloseQuery = FormCloseQuery
   OnCreate = FormCreate
@@ -63,6 +62,17 @@ object PcwMainForm: TPcwMainForm
       Caption = 'Version'
       Font.Height = -12
       ParentFont = False
+    end
+    object ProjectButton: TButton
+      Left = 968
+      Top = 44
+      Width = 116
+      Height = 32
+      Anchors = [akTop, akRight]
+      Caption = 'Project  ▾'
+      Hint = 'A project file lists the exact releases a project needs, so another computer can install the same ones.'
+      TabOrder = 0
+      OnClick = ProjectButtonClick
     end
   end
   object NoticePanel: TPanel
@@ -182,15 +192,26 @@ object PcwMainForm: TPcwMainForm
           object SearchEdit: TEdit
             Left = 12
             Top = 10
-            Width = 404
+            Width = 330
             Height = 32
             Anchors = [akTop, akLeft, akRight]
             AutoSize = False
-            Hint = 'Type words from a name or summary. Ctrl+F puts the cursor here.'
+            Hint = 'Type words from a name or summary. With "units" checked, type the name of a unit. Ctrl+F puts the cursor here.'
             TabOrder = 0
             TextHint = 'Search packages'
             OnChange = SearchChange
             OnKeyDown = SearchKeyDown
+          end
+          object UnitsCheck: TCheckBox
+            Left = 352
+            Top = 14
+            Width = 66
+            Height = 24
+            Anchors = [akTop, akRight]
+            Caption = 'units'
+            Hint = 'Find packages by a unit they hold: the sites are asked which packages have a unit of the name you type.'
+            TabOrder = 6
+            OnChange = UnitsChange
           end
           object TestedCombo: TComboBox
             Left = 428
@@ -563,6 +584,26 @@ object PcwMainForm: TPcwMainForm
                     Height = 252
                     OnPaint = DetailPaintPaint
                   end
+                  object VersionsButton: TButton
+                    Left = 480
+                    Top = 60
+                    Width = 152
+                    Height = 28
+                    Caption = 'Other versions...'
+                    Hint = 'The other releases of this package its site knows. One of them can be installed.'
+                    TabOrder = 2
+                    OnClick = VersionsClick
+                  end
+                  object AskButton: TButton
+                    Left = 230
+                    Top = 110
+                    Width = 132
+                    Height = 28
+                    Caption = 'Ask on the site'
+                    Hint = 'Asking for a package to be offered happens on the catalog site. This opens the package''s page there.'
+                    TabOrder = 3
+                    OnClick = PageLinkClick
+                  end
                   object RateButton: TButton
                     Left = 370
                     Top = 110
@@ -773,7 +814,7 @@ object PcwMainForm: TPcwMainForm
           object UpdateButton: TButton
             Left = 12
             Top = 6
-            Width = 96
+            Width = 84
             Height = 34
             Caption = 'Update'
             Hint = 'Install the newer release of the selected package.'
@@ -781,34 +822,64 @@ object PcwMainForm: TPcwMainForm
             OnClick = UpdateClick
           end
           object UpdateAllButton: TButton
-            Left = 116
+            Left = 104
             Top = 6
-            Width = 110
+            Width = 100
             Height = 34
             Caption = 'Update all'
-            Hint = 'Install every newer release, in each build that uses the package.'
+            Hint = 'Install every newer release, in each build that uses the package. Held packages are skipped.'
             TabOrder = 1
             OnClick = UpdateAllClick
           end
-          object RemoveButton: TButton
-            Left = 234
+          object HoldButton: TButton
+            Left = 212
             Top = 6
-            Width = 96
+            Width = 120
+            Height = 34
+            Caption = 'Hold'
+            Hint = 'Keep the selected package at the release it has: Update all skips it until the hold is released.'
+            TabOrder = 2
+            OnClick = HoldClick
+          end
+          object RollbackButton: TButton
+            Left = 340
+            Top = 6
+            Width = 100
+            Height = 34
+            Caption = 'Roll back'
+            TabOrder = 3
+            OnClick = RollbackClick
+          end
+          object RemoveButton: TButton
+            Left = 448
+            Top = 6
+            Width = 88
             Height = 34
             Caption = 'Remove'
             Hint = 'Remove the selected package''s files. A link that Lazarus still holds is removed in Lazarus first.'
-            TabOrder = 2
+            TabOrder = 4
             OnClick = RemoveClick
           end
-          object ReportButton: TButton
-            Left = 818
+          object CleanButton: TButton
+            Left = 722
             Top = 6
-            Width = 230
+            Width = 108
+            Height = 34
+            Anchors = [akTop, akRight]
+            Caption = 'Clean up...'
+            Hint = 'Shows what nothing uses any more and how much space it takes. Nothing is removed before you say so.'
+            TabOrder = 5
+            OnClick = CleanClick
+          end
+          object ReportButton: TButton
+            Left = 838
+            Top = 6
+            Width = 210
             Height = 34
             Anchors = [akTop, akRight]
             Caption = 'Send build reports'
             Hint = 'Send the kept compile results to their catalog sites. Nothing is sent until you press this.'
-            TabOrder = 3
+            TabOrder = 6
             OnClick = ReportClick
           end
         end
@@ -835,42 +906,20 @@ object PcwMainForm: TPcwMainForm
           BorderSpacing.Right = 12
           BevelOuter = bvNone
           TabOrder = 1
-          object InstalledList: TListView
+          object InstalledList: TListBox
             Left = 0
             Top = 0
             Width = 1036
             Height = 348
             Align = alClient
-            Columns = <
-              item
-                Caption = 'Name'
-                Width = 240
-              end
-              item
-                Caption = 'Version'
-                Width = 110
-              end
-              item
-                Caption = 'Commit'
-                Width = 130
-              end
-              item
-                Caption = 'Files'
-                Width = 380
-              end
-              item
-                Caption = 'Newer release'
-                Width = 140
-              end>
-            HideSelection = False
-            ReadOnly = True
-            RowSelect = True
+            ItemHeight = 76
+            Options = []
+            Style = lbOwnerDrawFixed
             TabOrder = 0
-            ViewStyle = vsReport
             Visible = False
-            OnResize = ListResize
+            OnDrawItem = InstalledListDrawItem
             OnKeyDown = InstalledListKeyDown
-            OnSelectItem = InstalledListSelect
+            OnSelectionChange = InstalledListSelect
           end
           object InstalledEmpty: TPanel
             Left = 0
@@ -939,8 +988,47 @@ object PcwMainForm: TPcwMainForm
   end
   object Geometry: TIniPropStorage
     IniSection = 'Window'
-    OnRestoreProperties = GeometryRestore
     Left = 128
+    Top = 64
+  end
+  object ProjectMenu: TPopupMenu
+    Left = 688
+    Top = 64
+    object ProjectAddItem: TMenuItem
+      Caption = 'Add this package to a project file...'
+      OnClick = ProjectItemClick
+    end
+    object ProjectRestoreItem: TMenuItem
+      Caption = 'Restore a project file...'
+      OnClick = ProjectItemClick
+    end
+    object ProjectCheckItem: TMenuItem
+      Caption = 'Check a project file...'
+      OnClick = ProjectItemClick
+    end
+    object ProjectSeparator: TMenuItem
+      Caption = '-'
+    end
+    object ProjectExportItem: TMenuItem
+      Caption = 'Export installed packages...'
+      OnClick = ProjectItemClick
+    end
+    object ProjectImportItem: TMenuItem
+      Caption = 'Import...'
+      OnClick = ProjectItemClick
+    end
+  end
+  object ProjectOpen: TOpenDialog
+    Filter = 'Project files|*.json|All files|*'
+    Options = [ofFileMustExist, ofEnableSizing]
+    Left = 768
+    Top = 64
+  end
+  object ProjectSave: TSaveDialog
+    DefaultExt = '.json'
+    Filter = 'Project files|*.json|All files|*'
+    Options = [ofEnableSizing]
+    Left = 848
     Top = 64
   end
   object TargetMenu: TPopupMenu
