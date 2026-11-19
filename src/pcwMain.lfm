@@ -403,6 +403,19 @@ object PcwMainForm: TPcwMainForm
               TabOrder = 1
               OnClick = SitesClick
             end
+            object ShowAllButton: TButton
+              Left = 140
+              Top = 198
+              Width = 280
+              Height = 36
+              Caption = 'Show packages not reviewed yet'
+              Font.Style = [fsBold]
+              Hint = 'Lists every package the site has read and tested, also those a person has not checked yet.'
+              ParentFont = False
+              TabOrder = 2
+              Visible = False
+              OnClick = ShowAllClick
+            end
           end
         end
         object BodyPanel: TPanel

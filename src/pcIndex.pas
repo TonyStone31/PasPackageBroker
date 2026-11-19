@@ -107,6 +107,8 @@ type
     procedure LoadCache(const Site: string);
     procedure Refresh(const Site: string; Fetcher: TFetcher; AllEntries: boolean = False);
     function Search(const Words: string): TFPList;
+    { Entries with a package file: what Search finds and can be installed. }
+    function Installable: integer;
     { True when an entry has the category Name. }
     function HasCategory(const Name: string): boolean;
     { Every category of the entries, as CategoryTitle gives it, sorted. }
@@ -1250,6 +1252,15 @@ begin
   end;
 end;
 
+function TCatalog.Installable: integer;
+var
+  I: integer;
+begin
+  Result := 0;
+  for I := 0 to Entries.Count - 1 do
+    if TCatalogEntry(Entries[I]).Packages.Count > 0 then Inc(Result);
+end;
+
 function TCatalog.Search(const Words: string): TFPList;
 var
   I, J: integer;
@@ -1261,6 +1272,9 @@ begin
   for I := 0 to Entries.Count - 1 do
   begin
     E := TCatalogEntry(Entries[I]);
+    // A project without a package file has nothing to install: a program,
+    // or a library of loose units.  The site lists it; a search here does not.
+    if E.Packages.Count = 0 then Continue;
     Haystack := LowerCase(E.Name + ' ' + E.Title + ' ' + E.Summary);
     for J := 0 to E.Packages.Count - 1 do Haystack := Haystack + ' ' + LowerCase(TCatalogPackage(E.Packages[J]).Name);
     Matches := True;

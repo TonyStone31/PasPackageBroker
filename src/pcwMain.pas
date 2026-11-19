@@ -29,8 +29,8 @@ type
   TPcwMainForm = class(TForm)
     AboutLink: TLabel;
     AboutTab, CatalogTab, InstalledTab, ReadmeTab, TestedTab: TTabSheet;
-    AddSiteButton, AnotherSiteButton, CompileButton, IDEButton, InstalledTarget, PageButton, PrimaryButton, RateButton, RefreshButton,
-    RemoveButton, ReportButton, SitesButton, TargetButton, UpdateAllButton, UpdateButton: TButton;
+    AddSiteButton, AnotherSiteButton, ShowAllButton, CompileButton, IDEButton, InstalledTarget, PageButton, PrimaryButton, RateButton,
+    RefreshButton, RemoveButton, ReportButton, SitesButton, TargetButton, UpdateAllButton, UpdateButton: TButton;
     Badge, BusyImage, DetailEmptyImage, EmptyImage, InstalledImage: TImage;
     BodyPanel, BottomPanel, ContentPanel, DetailEmpty, DetailEmptyBox, DetailHeader, DetailPanel, EmptyBox, EmptyPanel, FilterPanel,
     HeaderPanel, InstalledButtons, InstalledEmpty, InstalledEmptyBox, InstalledHost, InstalledTop, ListFooter, ListPanel, NoticePanel, ProgressPanel, ReadmeTop: TPanel;
@@ -84,6 +84,7 @@ type
     procedure CatalogListSelect(Sender: TObject; User: boolean);
     procedure CatalogListMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: integer);
     procedure CatalogListDblClick(Sender: TObject);
+    procedure ShowAllClick(Sender: TObject);
     procedure CatalogListKeyDown(Sender: TObject; var Key: word; Shift: TShiftState);
     procedure DetailResize(Sender: TObject);
     procedure DetailPagesChange(Sender: TObject);
@@ -463,6 +464,11 @@ var
   Created: QWord;
 begin
   Created := GetTickCount64;
+  {$ifdef windows}
+  // Windows scrolls a scroll box by its Increment, three times per wheel
+  // notch; the LCL's 8 pixels made the About page crawl.
+  DetailBox.VertScrollBar.Increment := Scale96ToFont(36);
+  {$endif}
   Caption := ProductName;
   TitleLabel.Caption := ProductName;
   VersionLabel.Caption := '';
@@ -1109,10 +1115,10 @@ begin
       begin
         // Entries the engine could not use, by reason, then the count of the rest.
         LogSkipped;
-        AddLog('The catalog lists ' + Plural(FCatalog.Entries.Count, 'package', 'packages') + '.');
-        if FCatalog.Skipped.Count = 0 then NoticeToast.Show('The catalog lists ' + Plural(FCatalog.Entries.Count, 'package', 'packages') + '.')
+        AddLog('The catalog lists ' + Plural(FCatalog.Installable, 'package', 'packages') + '.');
+        if FCatalog.Skipped.Count = 0 then NoticeToast.Show('The catalog lists ' + Plural(FCatalog.Installable, 'package', 'packages') + '.')
         else
-          NoticeToast.Show('The catalog lists ' + Plural(FCatalog.Entries.Count, 'package', 'packages') + '. ' + IntToStr(FCatalog.Skipped.Count) + ' left out, see the log.');
+          NoticeToast.Show('The catalog lists ' + Plural(FCatalog.Installable, 'package', 'packages') + '. ' + IntToStr(FCatalog.Skipped.Count) + ' left out, see the log.');
       end;
       jkInstall:
       begin
@@ -1466,7 +1472,12 @@ begin
   // The broker offers a first step.  With a site and nothing read, the shelf is empty.
   OfferImage.Visible := FSiteCount = 0;
   EmptyImage.Visible := FSiteCount > 0;
+  // Only reviewed packages asked for, and the site has reviewed none yet.
+  ShowAllButton.Visible := (FSiteCount > 0) and not UnreviewedCheck.Checked;
+  ShowAllButton.Default := ShowAllButton.Visible and EmptyPanel.Visible;
   if FSiteCount = 0 then EmptyLabel.Caption := 'Add a catalog site to see the packages it lists.'
+  else if not UnreviewedCheck.Checked then
+    EmptyLabel.Caption := 'The site has not reviewed any package yet.'
   else
     EmptyLabel.Caption := 'The catalog has not been read yet. Refresh reads it again.';
   ListEmptyLabel.Visible := FShown.Count = 0;
@@ -1493,7 +1504,7 @@ begin
     ListEmptyLabel.Caption := 'Every package here is waiting for review. Check the box below to list them.';
   N := 0;
   for I := 0 to FCatalog.Entries.Count - 1 do
-    if TCatalogEntry(FCatalog.Entries[I]).Offered or UnreviewedCheck.Checked then Inc(N);
+    if (TCatalogEntry(FCatalog.Entries[I]).Offered or UnreviewedCheck.Checked) and (TCatalogEntry(FCatalog.Entries[I]).Packages.Count > 0) then Inc(N);
   if FShown.Count = N then CountLabel.Caption := Plural(N, 'package', 'packages')
   else
     CountLabel.Caption := IntToStr(FShown.Count) + ' of ' + IntToStr(N);
@@ -1761,6 +1772,13 @@ begin
   end;
   ApplyFilter;
   if Altered and not Busy then RefreshClick(nil);
+end;
+
+{ The way back when only reviewed packages were asked for and there are none:
+  the same as checking "Show packages not reviewed yet" under the list. }
+procedure TPcwMainForm.ShowAllClick(Sender: TObject);
+begin
+  UnreviewedCheck.Checked := True;
 end;
 
 { The first step on a new computer: the catalog site this program knows. }
