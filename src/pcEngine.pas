@@ -9,29 +9,52 @@ type
     DryRun, Compile, InstallIDE: boolean;
     // One package of the entry, by name; '' for every package it holds.
     Package: string;
+    // Lets lazbuild run the build commands a package file names.
+    AllowCommands: boolean;
+    // Widgetset passed to lazbuild; '' for the build's own default.
+    Widgetset: string;
   end;
+
+  ELazbuild = class(EPkgError)
+  public
+    Output: string;
+  end;
+
+  // Asked before lazbuild may run the build commands in Commands.
+  TConfirmCommands = function(Commands: TJSONArray): boolean of object;
 
   TCompanion = class
   private
     FMutationDepth: integer;
+    FPlan: TJSONObject;
+    function PackageFile(P: TCatalogPackage): string;
+    procedure Keep(P: TCatalogPackage; const Outcome, Output: string; Build: TBuild; const Options: TInstallOptions);
+    procedure Step(Build: TBuild; P: TCatalogPackage; const Action, Filename, Good, Bad: string; const Options: TInstallOptions);
+    function CollectCommands(Plan: TInstallPlan; Known: TObjectList; out Checked: boolean): TJSONArray;
+    procedure ReviewCommands(Commands: TJSONArray; Checked: boolean; Build: TBuild; const Options: TInstallOptions);
     procedure BeginMutation(DryRun: boolean);
     procedure EndMutation(DryRun: boolean);
     procedure DoInstall(E: TCatalogEntry; Build: TBuild; const Options: TInstallOptions);
     procedure DoUpdate(const Name: string; const Options: TInstallOptions);
     procedure DoRemove(const Name: string; Build: TBuild; FPCOnly, DryRun: boolean);
-    procedure LazCommand(Build: TBuild; const Action, Filename: string; DryRun: boolean);
+    procedure LazCommand(Build: TBuild; const Action, Filename: string; DryRun: boolean; const Widgetset: string);
     procedure RetireUse(const ManifestFile, UserID, PackageName: string; DryRun: boolean);
     function KnownBuildsWithManifests: TObjectList;
   public
     Catalog: TCatalog;
     Store: TPackageStore;
     OnLog: TLogEvent;
+    OnConfirmCommands: TConfirmCommands;
+    // Results kept by this object since it was created.
+    NewResults: integer;
     constructor Create(const PackagesRoot: string; Fetcher: TFetcher);
     destructor Destroy; override;
     procedure Log(const S: string);
     procedure LoadCatalog;
     procedure Refresh(DryRun: boolean);
     procedure Install(E: TCatalogEntry; Build: TBuild; const Options: TInstallOptions);
+    function InstallPlan(E: TCatalogEntry; Build: TBuild; const Options: TInstallOptions): TJSONObject;
+    function Report(Newest: integer; DryRun: boolean): integer;
     function InstalledJSON(Build: TBuild): TJSONArray;
     function Outdated: TJSONArray;
     procedure Update(const Name: string; const Options: TInstallOptions);
@@ -40,7 +63,7 @@ type
 
 implementation
 
-uses StrUtils, DateUtils;
+uses StrUtils, DateUtils, pcReport;
 
 function NewerEntry(E: TCatalogEntry; Manifest: TJSONObject): boolean;
 var
@@ -105,32 +128,49 @@ begin
     if Sites.Count = 0 then raise EPkgError.Create('No sites configured. Use ' + CommandName + ' site add <url>.');
     for S in Sites do
     begin
-      Log('GET ' + S + '/catalog-index.json with cached ETag');
-      if not DryRun then Catalog.Refresh(S, Store.Fetcher);
+      if SiteWantsAll(S) then Log('GET ' + S + '/catalog-index.json?scope=all with cached ETag')
+      else
+        Log('GET ' + S + '/catalog-index.json with cached ETag');
+      if not DryRun then Catalog.Refresh(S, Store.Fetcher, SiteWantsAll(S));
     end;
   finally
     Sites.Free;
   end;
 end;
 
-procedure TCompanion.LazCommand(Build: TBuild; const Action, Filename: string; DryRun: boolean);
+procedure TCompanion.LazCommand(Build: TBuild; const Action, Filename: string; DryRun: boolean; const Widgetset: string);
 var
   Args: TStringList;
-  Output: string;
+  Output, S: string;
   Status: integer;
+  Planned: TJSONArray;
+  Failure: ELazbuild;
 begin
   Args := TStringList.Create;
   try
     Args.Add('--lazarusdir=' + Build.Directory);
     Args.Add('--pcp=' + Build.Config);
     if Build.Compiler <> '' then Args.Add('--compiler=' + Build.Compiler);
+    if Widgetset <> '' then Args.Add('--widgetset=' + Widgetset);
     if Action <> '' then Args.Add(Action);
     if Filename <> '' then Args.Add(Filename);
     Log(CommandText(Build.Lazbuild, Args));
+    if FPlan <> nil then
+    begin
+      Planned := TJSONArray.Create;
+      Planned.Add(Build.Lazbuild);
+      for S in Args do Planned.Add(S);
+      FPlan.Arrays['commands'].Add(Planned);
+    end;
     if not DryRun then
     begin
       Status := RunCommand(Build.Lazbuild, Args, Output);
-      if Status <> 0 then raise EPkgError.CreateFmt('lazbuild failed with exit code %d:%s%s', [Status, LineEnding, Output]);
+      if Status <> 0 then
+      begin
+        Failure := ELazbuild.CreateFmt('lazbuild failed with exit code %d:%s%s', [Status, LineEnding, Output]);
+        Failure.Output := Output;
+        raise Failure;
+      end;
     end;
   finally
     Args.Free;
@@ -195,6 +235,131 @@ begin
   end;
 end;
 
+function TCompanion.PackageFile(P: TCatalogPackage): string;
+begin
+  Result := IncludeTrailingPathDelimiter(Store.EntryFolder(P.Entry));
+  if P.Path <> '' then Result := Result + P.Path + '/';
+  Result := Result + P.Filename;
+end;
+
+procedure TCompanion.Keep(P: TCatalogPackage; const Outcome, Output: string; Build: TBuild; const Options: TInstallOptions);
+begin
+  if Options.DryRun then Exit;
+  KeepResult(P.Entry, P.Name, Outcome, Output, Build, Options.Widgetset);
+  Inc(NewResults);
+end;
+
+{ One lazbuild step whose outcome is kept for a later report. }
+procedure TCompanion.Step(Build: TBuild; P: TCatalogPackage; const Action, Filename, Good, Bad: string; const Options: TInstallOptions);
+begin
+  try
+    LazCommand(Build, Action, Filename, Options.DryRun, Options.Widgetset);
+  except
+    on X: ELazbuild do
+    begin
+      Keep(P, Bad, X.Output, Build, Options);
+      raise;
+    end;
+  end;
+  if Good <> '' then Keep(P, Good, '', Build, Options);
+end;
+
+{ The build commands in the planned package files and in the linked
+  packages they require, which lazbuild compiles along with them.
+  Checked is False when a planned file is not on disk yet. }
+function TCompanion.CollectCommands(Plan: TInstallPlan; Known: TObjectList; out Checked: boolean): TJSONArray;
+var
+  Seen: TStringList;
+  Complete: boolean;
+  I: integer;
+
+  procedure Visit(const Name, Filename: string);
+  var
+    Needs: TStringList;
+    S, Next: string;
+    J: integer;
+    K: TKnownPackage;
+  begin
+    if Seen.IndexOf(LowerCase(Name)) >= 0 then Exit;
+    Seen.Add(LowerCase(Name));
+    if not FileExists(Filename) then
+    begin
+      Complete := False;
+      Exit;
+    end;
+    AddLPKCommands(Filename, Name, Result);
+    Needs := TStringList.Create;
+    try
+      LPKRequires(Filename, Needs);
+      for S in Needs do
+      begin
+        Next := '';
+        for J := 0 to Plan.Packages.Count - 1 do
+          if SameText(TCatalogPackage(Plan.Packages[J]).Name, S) then Next := PackageFile(TCatalogPackage(Plan.Packages[J]));
+        if Next = '' then
+          for J := 0 to Known.Count - 1 do
+          begin
+            K := TKnownPackage(Known[J]);
+            if SameText(K.Name, S) and K.Linked and not K.Shipped then Next := K.Filename;
+          end;
+        if Next <> '' then Visit(S, Next);
+      end;
+    finally
+      Needs.Free;
+    end;
+  end;
+
+begin
+  Result := TJSONArray.Create;
+  Seen := TStringList.Create;
+  Complete := True;
+  try
+    try
+      for I := 0 to Plan.Packages.Count - 1 do Visit(TCatalogPackage(Plan.Packages[I]).Name, PackageFile(TCatalogPackage(Plan.Packages[I])));
+    except
+      Result.Free;
+      raise;
+    end;
+  finally
+    Seen.Free;
+  end;
+  Checked := Complete;
+end;
+
+{ Shows the build commands and stops before lazbuild can run them unless
+  they were allowed. }
+procedure TCompanion.ReviewCommands(Commands: TJSONArray; Checked: boolean; Build: TBuild; const Options: TInstallOptions);
+var
+  I: integer;
+  O: TJSONObject;
+begin
+  if FPlan <> nil then
+  begin
+    FPlan.Add('build_commands', Commands.Clone);
+    FPlan.Add('build_commands_checked', Checked);
+  end;
+  if not Checked then Log('Build commands inside package files are checked after the download.');
+  if Commands.Count = 0 then Exit;
+  if Build = nil then
+  begin
+    Log('The package files name ' + IntToStr(Commands.Count) + ' build command(s). A compiler-only install never runs them.');
+    Exit;
+  end;
+  for I := 0 to Commands.Count - 1 do
+  begin
+    O := Commands.Objects[I];
+    Log('Build command in ' + O.Get('package', '') + ', run ' + O.Get('when', '') + ' compiling (' + O.Get('file', '') + '): ' + O.Get('command', ''));
+  end;
+  if not (Options.Compile or Options.InstallIDE) then
+  begin
+    Log('Nothing is compiled now. Lazarus runs these commands when it compiles the package.');
+    Exit;
+  end;
+  if Options.DryRun or Options.AllowCommands then Exit;
+  if not Assigned(OnConfirmCommands) or not OnConfirmCommands(Commands) then
+    raise EPkgError.Create('The build commands were not allowed, so nothing was linked or compiled. Allow them with --allow-commands.');
+end;
+
 procedure TCompanion.DoInstall(E: TCatalogEntry; Build: TBuild; const Options: TInstallOptions);
 var
   Known: TObjectList;
@@ -205,7 +370,9 @@ var
   P: TCatalogPackage;
   Compiler: TBuild;
   Folder, Filename: string;
-  NeedsIDE: boolean;
+  Design: TFPList;
+  Commands: TJSONArray;
+  Checked: boolean;
 begin
   if (Build = nil) and (Options.Compile or Options.InstallIDE) then raise EUsage.Create('--compile and --install-ide require a Lazarus build');
   if (Build <> nil) and (Build.Directory = '') then raise EUsage.Create('Choose a Lazarus build or use --fpc');
@@ -219,16 +386,17 @@ begin
       Compiler.Free;
     end;
   end;
-  Skipped := TStringList.Create;
+  Plan := nil;
+  Commands := nil;
+  Design := TFPList.Create;
   try
-    Plan := Resolve(Catalog, E, Known, Options.Package, Skipped, Build = nil);
-    for I := 0 to Skipped.Count - 1 do Log('Left out: ' + Skipped[I]);
-  finally
-    Skipped.Free;
-    Known.Free;
-  end;
-  try
-    NeedsIDE := False;
+    Skipped := TStringList.Create;
+    try
+      Plan := Resolve(Catalog, E, Known, Options.Package, Skipped, Build = nil);
+      for I := 0 to Skipped.Count - 1 do Log('Left out: ' + Skipped[I]);
+    finally
+      Skipped.Free;
+    end;
     for I := 0 to Plan.Entries.Count - 1 do
     begin
       Entry := TCatalogEntry(Plan.Entries[I]);
@@ -237,7 +405,16 @@ begin
       Log('Verify SHA-256 ' + Entry.SHA256);
       Log('Unpack single top folder into ' + Folder);
       Log('Write manifest ' + Folder + '/' + ManifestName);
+      if FPlan <> nil then
+        FPlan.Arrays['entries'].Add(TJSONObject.Create(['name', Entry.Name, 'site', Entry.Site, 'key', Entry.Key, 'commit', Entry.Commit,
+          'zip', Entry.ZipURL, 'size', Entry.Size, 'sha256', Entry.SHA256, 'folder', Folder, 'downloaded', DirectoryExists(Folder)]));
     end;
+    if FPlan <> nil then
+      for I := 0 to Plan.Packages.Count - 1 do
+      begin
+        P := TCatalogPackage(Plan.Packages[I]);
+        FPlan.Arrays['packages'].Add(TJSONObject.Create(['name', P.Name, 'version', P.Version, 'kind', KindName(P.Kind), 'file', PackageFile(P)]));
+      end;
     // Fetch all archives before changing a build's links.
     if not Options.DryRun then
       for I := 0 to Plan.Entries.Count - 1 do Store.FetchEntry(TCatalogEntry(Plan.Entries[I]));
@@ -249,46 +426,50 @@ begin
         for I := 0 to Plan.Packages.Count - 1 do
         begin
           P := TCatalogPackage(Plan.Packages[I]);
-          Folder := Store.EntryFolder(P.Entry);
-          Filename := Folder + '/';
-          if P.Path <> '' then Filename := Filename + P.Path + '/';
-          Filename := Filename + P.Filename;
+          Filename := PackageFile(P);
           CheckNoLinks(Filename);
           if not FileExists(Filename) then raise EPkgError.Create('Package file missing from archive: ' + Filename);
-          if Build = nil then AddLPKPaths(Filename, Folder, Lines, Notes);
+          if Build = nil then AddLPKPaths(Filename, Store.EntryFolder(P.Entry), Lines, Notes);
         end;
       finally
         Notes.Free;
         Lines.Free;
       end;
     end;
+    // No lazbuild step runs before the build commands are shown and allowed.
+    Commands := CollectCommands(Plan, Known, Checked);
+    ReviewCommands(Commands, Checked, Build, Options);
     for I := 0 to Plan.Packages.Count - 1 do
     begin
       P := TCatalogPackage(Plan.Packages[I]);
-      Folder := Store.EntryFolder(P.Entry);
-      Filename := IncludeTrailingPathDelimiter(Folder);
-      if P.Path <> '' then Filename := Filename + P.Path + '/';
-      Filename := Filename + P.Filename;
-      if not Options.DryRun then
-      begin
-        CheckNoLinks(Filename);
-        if not FileExists(Filename) then raise EPkgError.Create('Package file missing from archive: ' + Filename);
-      end;
+      Filename := PackageFile(P);
       if Build <> nil then
       begin
         // Record the target before an external command can create a link.
         if not Options.DryRun then Store.RecordUse(P.Entry, P, Build);
-        LazCommand(Build, '--add-package-link', Filename, Options.DryRun);
-        if Options.Compile then LazCommand(Build, '', Filename, Options.DryRun);
+        LazCommand(Build, '--add-package-link', Filename, Options.DryRun, '');
+        if Options.Compile then Step(Build, P, '', Filename, 'built', 'failed', Options);
         if Options.InstallIDE and (P.Kind in [0, 1]) then
         begin
-          LazCommand(Build, '--add-package', Filename, Options.DryRun);
-          NeedsIDE := True;
+          Step(Build, P, '--add-package', Filename, '', 'install-failed', Options);
+          Design.Add(P);
         end;
       end
       else if not Options.DryRun then Store.RecordUse(P.Entry, P, nil);
     end;
-    if NeedsIDE then LazCommand(Build, '--build-ide=', '', Options.DryRun);
+    if Design.Count > 0 then
+    begin
+      try
+        LazCommand(Build, '--build-ide=', '', Options.DryRun, Options.Widgetset);
+      except
+        on X: ELazbuild do
+        begin
+          for I := 0 to Design.Count - 1 do Keep(TCatalogPackage(Design[I]), 'install-failed', X.Output, Build, Options);
+          raise;
+        end;
+      end;
+      for I := 0 to Design.Count - 1 do Keep(TCatalogPackage(Design[I]), 'installed', '', Build, Options);
+    end;
     if Build = nil then
     begin
       Log('Write ' + Store.Root + '/fpc-units.cfg from selected package search paths');
@@ -297,8 +478,45 @@ begin
         Log('#INCLUDE ' + Store.Root + '/fpc-units.cfg');
     end;
   finally
+    Design.Free;
+    Commands.Free;
     Plan.Free;
+    Known.Free;
   end;
+end;
+
+{ What an install would do, as data: the entries to fetch, the packages,
+  each lazbuild command and the build commands the package files name. }
+function TCompanion.InstallPlan(E: TCatalogEntry; Build: TBuild; const Options: TInstallOptions): TJSONObject;
+var
+  O: TInstallOptions;
+  SavedLog: TLogEvent;
+begin
+  O := Options;
+  O.DryRun := True;
+  SavedLog := OnLog;
+  OnLog := nil;
+  FPlan := TJSONObject.Create(['entry', E.Identity, 'entries', TJSONArray.Create, 'packages', TJSONArray.Create, 'commands', TJSONArray.Create]);
+  try
+    try
+      if Build <> nil then FPlan.Add('build', Build.ID)
+      else
+        FPlan.Add('compiler_config', Store.Root + '/fpc-units.cfg');
+      DoInstall(E, Build, O);
+      Result := FPlan;
+    except
+      FPlan.Free;
+      raise;
+    end;
+  finally
+    FPlan := nil;
+    OnLog := SavedLog;
+  end;
+end;
+
+function TCompanion.Report(Newest: integer; DryRun: boolean): integer;
+begin
+  Result := SendResults(Store.Fetcher, Newest, DryRun, @Log);
 end;
 
 function TCompanion.InstalledJSON(Build: TBuild): TJSONArray;

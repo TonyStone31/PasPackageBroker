@@ -15,21 +15,44 @@ type
   TBuild = class
   public
     ID, Name, Directory, Config, Lazbuild, Version, Compiler, CompilerVersion: string;
+    // Where the entry was found, the compiler's target and the fpc.cfg it reads.
+    Source, CompilerCPU, CompilerOS, CompilerConfig: string;
     function Identity: string;
+    function DefaultWidgetset: string;
     function ToJSON: TJSONObject;
     function Inventory(const PackagesRoot: string): TObjectList;
   end;
+
+const
+  SourceByHand = 'added by hand';
+  SourceSaved = 'saved';
+  SourceScan = 'scan folder';
+  SourceFpcupdeluxe = 'fpcupdeluxe';
+  SourceStandard = 'standard folder';
+  SourceInstaller = 'installer';
+  SourceLauncher = 'launcher';
+  SourcePath = 'PATH';
+  SourceConfig = 'config folder';
+  SourceBuild = 'used by';
+
+var
+  // How long a found program may take to answer a version query.
+  QueryTimeout: integer = 10000;
 
 function DiscoverBuilds: TObjectList;
 function ManualBuild(const Directory, Config: string): TBuild;
 function CompilerBuild(const Filename: string): TBuild;
 function ConfigOf(const Executable, Arguments, Directory: string): string;
 function DefaultLazarusConfig: string;
+function CompilerConfigFile(const Compiler: string): string;
+function ReadShortcut(const Filename: string; out Target, Arguments, WorkDir: string): boolean;
+procedure AddBuildByHand(const Directory, Config, Name: string);
+function RemoveBuildByHand(const Name: string): boolean;
 function LPKVersion(Node: TDOMNode): string;
 
 implementation
 
-uses IniFiles, XMLRead, StrUtils, {$ifdef unix}BaseUnix,{$endif} pcIndex;
+uses IniFiles, XMLRead, StrUtils, {$ifdef unix}BaseUnix,{$endif} {$ifdef windows}Registry,{$endif} pcIndex;
 
 function TKnownPackage.ToJSON: TJSONObject;
 begin
@@ -46,13 +69,35 @@ end;
 function TBuild.ToJSON: TJSONObject;
 begin
   Result := TJSONObject.Create(['id', ID, 'name', Name, 'directory', Directory, 'config', Config, 'lazbuild', Lazbuild, 'version', Version,
-    'compiler', Compiler, 'compiler_version', CompilerVersion]);
+    'compiler', Compiler, 'compiler_version', CompilerVersion, 'compiler_cpu', CompilerCPU, 'compiler_os', CompilerOS, 'compiler_config', CompilerConfig, 'source', Source]);
+end;
+
+function TBuild.DefaultWidgetset: string;
+var
+  Text, TargetOS: string;
+  P, Q: integer;
+begin
+  TargetOS := LowerCase(CompilerOS);
+  if TargetOS = '' then TargetOS := LowerCase({$I %FPCTARGETOS%});
+  if AnsiStartsStr('win', TargetOS) then Exit('win32');
+  if TargetOS = 'darwin' then Exit('cocoa');
+  Result := 'gtk2';
+  // Newer Lazarus sources name the widgetset used on other systems.
+  if not FileExists(Directory + '/components/lazutils/lazversion.pas') then Exit;
+  Text := ReadText(Directory + '/components/lazutils/lazversion.pas');
+  P := Pos('{$IFNDEF WidgetSetDefined}', Text);
+  if P = 0 then Exit;
+  P := PosEx('lp', Text, P);
+  if P = 0 then Exit;
+  Q := P + 2;
+  while (Q <= Length(Text)) and (Text[Q] in ['A'..'Z', 'a'..'z', '0'..'9']) do Inc(Q);
+  if Q > P + 2 then Result := LowerCase(Copy(Text, P + 2, Q - P - 2));
 end;
 
 function DefaultLazarusConfig: string;
 begin
   {$ifdef windows}
-Result := GetEnvironmentVariable('LOCALAPPDATA') + '/lazarus';
+  Result := GetEnvironmentVariable('LOCALAPPDATA') + '\lazarus';
   {$else}
   Result := UserHome + '.lazarus';
   {$endif}
@@ -60,40 +105,44 @@ end;
 
 function RealExecutable(const Filename: string): string;
   {$ifdef unix}
-var S: string; I: integer;
+var
+  S: string;
+  I: integer;
   {$endif}
 begin
   Result := Filename;
   {$ifdef unix}
-  for I := 1 to 32 do begin
-    S := fpReadLink(Result); if S = '' then Break;
-    Result := AbsoluteFrom(S,ExtractFileDir(Result));
+  for I := 1 to 32 do
+  begin
+    S := fpReadLink(Result);
+    if S = '' then Break;
+    Result := AbsoluteFrom(S, ExtractFileDir(Result));
   end;
   {$endif}
 end;
 
-function ConfigOf(const Executable, Arguments, Directory: string): string;
+{ The config folder a lazarus.cfg beside the program or the launch
+  arguments name.  False when neither names one. }
+function NamedConfig(const Executable, Arguments, Directory: string; out Config: string): boolean;
 var
   Lines, Args: TStringList;
-  S, Folder, Cfg: string;
+  S, Cfg, Found: string;
 
-  function Option(const Token, Base: string; Dequote: boolean): boolean;
+  procedure Option(const Token, Base: string; Dequote: boolean);
   var
-    Prefix: string;
+    Prefix, Folder: string;
   begin
-    Result := False;
     for Prefix in ['--pcp=', '--primary-config-path='] do
       if AnsiStartsText(Prefix, Token) then
       begin
         Folder := Copy(Token, Length(Prefix) + 1, MaxInt);
         if Dequote then Folder := AnsiDequotedStr(AnsiDequotedStr(Folder, ''''), '"');
-        ConfigOf := AbsoluteFrom(Folder, Base);
-        Exit(True);
+        Found := AbsoluteFrom(Folder, Base);
       end;
   end;
 
 begin
-  Result := DefaultLazarusConfig;
+  Found := '';
   Lines := TStringList.Create;
   Args := TStringList.Create;
   try
@@ -109,6 +158,13 @@ begin
     Lines.Free;
     Args.Free;
   end;
+  Config := Found;
+  Result := Found <> '';
+end;
+
+function ConfigOf(const Executable, Arguments, Directory: string): string;
+begin
+  if not NamedConfig(Executable, Arguments, Directory, Result) then Result := DefaultLazarusConfig;
 end;
 
 function LPKVersion(Node: TDOMNode): string;
@@ -123,15 +179,196 @@ begin
   end;
 end;
 
+{ One short answer from a found program, run inside WorkDir with a time
+  limit.  Only version and target queries go through here. }
+function Query(const Exe, Option, WorkDir: string): string;
+var
+  Args: TStringList;
+  Output: string;
+begin
+  Result := '';
+  Args := TStringList.Create;
+  try
+    Args.Add(Option);
+    try
+      if RunCommand(Exe, Args, Output, WorkDir, QueryTimeout) = 0 then Result := Trim(Output);
+    except
+      on Exception do Result := '';
+    end;
+    if Pos(#10, Result) > 0 then Result := Trim(Copy(Result, 1, Pos(#10, Result) - 1));
+    if Length(Result) > 60 then Result := '';
+  finally
+    Args.Free;
+  end;
+end;
+
+{ The fpc.cfg a compiler reads, from the compiler's documented search
+  order.  The current folder comes first in that order and is left out
+  here.  '' when no file is found. }
+function CompilerConfigFile(const Compiler: string): string;
+var
+  Text, Token, Folder: string;
+  Tokens, Candidates: TStringList;
+  Stream: TFileStream;
+begin
+  Result := '';
+  if not FileExists(Compiler) then Exit;
+  // A wrapper script can name its own file with @, as fpcupdeluxe writes it.
+  Tokens := TStringList.Create;
+  try
+    try
+      Text := '';
+      Stream := TFileStream.Create(Compiler, fmOpenRead or fmShareDenyNone);
+      try
+        if Stream.Size <= 4096 then
+        begin
+          SetLength(Text, Stream.Size);
+          if Stream.Size > 0 then Stream.ReadBuffer(Text[1], Stream.Size);
+        end;
+      finally
+        Stream.Free;
+      end;
+      if AnsiStartsStr('#!', Text) and (Pos(' -n ', Text) > 0) then
+      begin
+        Tokens.Delimiter := ' ';
+        Tokens.StrictDelimiter := True;
+        Tokens.DelimitedText := StringReplace(StringReplace(Text, #10, ' ', [rfReplaceAll]), #13, ' ', [rfReplaceAll]);
+        for Token in Tokens do
+          if (Length(Token) > 1) and (Token[1] = '@') then Exit(AbsoluteFrom(Copy(Token, 2, MaxInt), ExtractFileDir(Compiler)));
+      end;
+    except
+      on EStreamError do ;
+    end;
+  finally
+    Tokens.Free;
+  end;
+  Candidates := TStringList.Create;
+  try
+    Folder := GetEnvironmentVariable('PPC_CONFIG_PATH');
+    {$ifdef unix}
+    Candidates.Add(UserHome + '.fpc.cfg');
+    if Folder <> '' then Candidates.Add(IncludeTrailingPathDelimiter(Folder) + 'fpc.cfg')
+    else
+    begin
+      Candidates.Add(ExpandFileName(ExtractFilePath(Compiler) + '../etc/fpc.cfg'));
+      Candidates.Add(ExpandFileName(ExtractFilePath(RealExecutable(Compiler)) + '../etc/fpc.cfg'));
+    end;
+    Candidates.Add(SystemPath('/etc/fpc.cfg'));
+  {$else}
+    if Folder <> '' then Candidates.Add(IncludeTrailingPathDelimiter(Folder) + 'fpc.cfg');
+    for Token in ['USERPROFILE', 'ALLUSERSPROFILE'] do
+      if GetEnvironmentVariable(Token) <> '' then
+        Candidates.Add(IncludeTrailingPathDelimiter(GetEnvironmentVariable(Token)) + 'fpc.cfg');
+    Candidates.Add(ExtractFilePath(Compiler) + 'fpc.cfg');
+  {$endif}
+    for Token in Candidates do if FileExists(Token) then Exit(Token);
+  finally
+    Candidates.Free;
+  end;
+end;
+
+{ Reads a Windows shortcut file without the shell: the program it starts,
+  its arguments and its working folder. }
+function ReadShortcut(const Filename: string; out Target, Arguments, WorkDir: string): boolean;
+var
+  Data: string;
+  Flags, P, Start: cardinal;
+  Unicode: boolean;
+
+  function U16(At: cardinal): cardinal;
+  begin
+    if At + 2 > cardinal(Length(Data)) then Exit(0);
+    Result := Ord(Data[At + 1]) or (Ord(Data[At + 2]) shl 8);
+  end;
+
+  function U32(At: cardinal): cardinal;
+  begin
+    Result := U16(At) or (U16(At + 2) shl 16);
+  end;
+
+  function Wide(At, Count: cardinal): string;
+  var
+    W: unicodestring;
+    I: cardinal;
+  begin
+    W := '';
+    I := 0;
+    while (I < Count) and (U16(At + I * 2) <> 0) do
+    begin
+      W := W + widechar(U16(At + I * 2));
+      Inc(I);
+    end;
+    Result := UTF8Encode(W);
+  end;
+
+  function Narrow(At: cardinal): string;
+  begin
+    Result := '';
+    while (At < cardinal(Length(Data))) and (Data[At + 1] <> #0) do
+    begin
+      Result := Result + Data[At + 1];
+      Inc(At);
+    end;
+  end;
+
+  function Counted: string;
+  var
+    Count: cardinal;
+  begin
+    Count := U16(P);
+    Inc(P, 2);
+    if Unicode then
+    begin
+      Result := Wide(P, Count);
+      Inc(P, Count * 2);
+    end
+    else
+    begin
+      Result := Copy(Data, P + 1, Count);
+      Inc(P, Count);
+    end;
+  end;
+
+begin
+  Result := False;
+  Target := '';
+  Arguments := '';
+  WorkDir := '';
+  try
+    Data := ReadText(Filename);
+  except
+    on Exception do Exit;
+  end;
+  if (Length(Data) < 76) or (Length(Data) > 1024 * 1024) or (U32(0) <> $4C) then Exit;
+  Flags := U32($14);
+  Unicode := Flags and $80 <> 0;
+  P := $4C;
+  if Flags and 1 <> 0 then P := P + 2 + U16(P);
+  if Flags and 2 <> 0 then
+  begin
+    Start := P;
+    if U32(Start) < 4 then Exit;
+    if U32(Start + 8) and 1 <> 0 then
+      if (U32(Start + 4) >= $24) and (U32(Start + $1C) <> 0) then Target := Wide(Start + U32(Start + $1C), 32768)
+      else
+        Target := Narrow(Start + U32(Start + $10));
+    P := Start + U32(Start);
+  end;
+  if Flags and 4 <> 0 then Counted;
+  if Flags and 8 <> 0 then Counted;
+  if Flags and $10 <> 0 then WorkDir := Counted;
+  if Flags and $20 <> 0 then Arguments := Counted;
+  Result := Target <> '';
+end;
+
 procedure BuildDetails(B: TBuild);
 var
   Doc: TXMLDocument;
-  Args: TStringList;
-  Output, Relative, S: string;
+  Relative, S, Folder: string;
 begin
   if B.Directory <> '' then
   begin
-    B.Lazbuild := B.Directory + '/lazbuild' + ExeSuffix;
+    B.Lazbuild := B.Directory + PathDelim + 'lazbuild' + ExeSuffix;
     for Relative in ['ide/packages/ideconfig/version.inc', 'ide/version.inc'] do
       if FileExists(B.Directory + '/' + Relative) then
       begin
@@ -143,41 +380,44 @@ begin
         end;
         if B.Version <> '' then Break;
       end;
-    if (B.Version = '') and FileExists(B.Lazbuild) then
-    begin
-      Args := TStringList.Create;
-      try
-        Args.Add('--version');
-        if RunCommand(B.Lazbuild, Args, Output) = 0 then B.Version := Trim(Output);
-      finally
-        Args.Free;
-      end;
-    end;
+    if (B.Version = '') and FileExists(B.Lazbuild) then B.Version := Query(B.Lazbuild, '--version', B.Directory);
     if FileExists(B.Config + '/environmentoptions.xml') then
-    begin
+    try
       ReadXMLFile(Doc, B.Config + '/environmentoptions.xml');
       try
-        B.Compiler := XMLValue(Doc.DocumentElement, 'EnvironmentOptions/CompilerFilename');
+        B.Compiler := Trim(XMLValue(Doc.DocumentElement, 'EnvironmentOptions/CompilerFilename'));
         B.Compiler := StringReplace(B.Compiler, '$(LazarusDir)', B.Directory, [rfReplaceAll, rfIgnoreCase]);
-        B.Compiler := StringReplace(B.Compiler, '$(FPC)', ExeSearch('fpc', GetEnvironmentVariable('PATH')), [rfReplaceAll, rfIgnoreCase]);
+        B.Compiler := StringReplace(B.Compiler, '$(FPC)', ExeSearch('fpc' + ExeSuffix, GetEnvironmentVariable('PATH')), [rfReplaceAll, rfIgnoreCase]);
+        // The IDE looks for a bare name on PATH unless the Lazarus folder
+        // holds it, and resolves any other relative name against that folder.
+        if (B.Compiler <> '') and (Pos('$(', B.Compiler) = 0) then
+          if (ExtractFilePath(B.Compiler) = '') and not FileExists(B.Directory + PathDelim + B.Compiler) then
+            B.Compiler := ExeSearch(B.Compiler, GetEnvironmentVariable('PATH'))
+          else
+            B.Compiler := AbsoluteFrom(B.Compiler, B.Directory);
       finally
         Doc.Free;
       end;
+    except
+      on EXMLReadError do B.Compiler := '';
     end;
-    S := ExtractFileDir(B.Directory) + '/fpc/bin/' + {$I %FPCTARGETCPU%} + '-' + {$I %FPCTARGETOS%} + '/fpc' + ExeSuffix;
-    if (B.Compiler = '') and FileExists(S) then B.Compiler := S;
+    if B.Compiler = '' then
+    begin
+      Folder := ExtractFileDir(B.Directory) + '/fpc/bin/' + {$I %FPCTARGETCPU%} + '-' + {$I %FPCTARGETOS%} + '/';
+      if FileExists(Folder + 'fpc' + ExeSuffix) then B.Compiler := Folder + 'fpc' + ExeSuffix;
+    end;
   end;
   if B.Compiler = '' then B.Compiler := ExeSearch('fpc' + ExeSuffix, GetEnvironmentVariable('PATH'));
-  if (B.Compiler <> '') and (Pos('$(', B.Compiler) = 0) then
+  if (B.Compiler <> '') and (Pos('$(', B.Compiler) = 0) and FileExists(B.Compiler) then
   begin
-    if ExtractFilePath(B.Compiler) = '' then B.Compiler := ExeSearch(B.Compiler, GetEnvironmentVariable('PATH'));
-    Args := TStringList.Create;
-    try
-      Args.Add('-iV');
-      if FileExists(B.Compiler) and (RunCommand(B.Compiler, Args, Output) = 0) then B.CompilerVersion := Trim(Output);
-    finally
-      Args.Free;
+    Folder := ExtractFileDir(B.Compiler);
+    B.CompilerVersion := Query(B.Compiler, '-iV', Folder);
+    if B.CompilerVersion <> '' then
+    begin
+      B.CompilerCPU := Query(B.Compiler, '-iTP', Folder);
+      B.CompilerOS := Query(B.Compiler, '-iTO', Folder);
     end;
+    B.CompilerConfig := CompilerConfigFile(B.Compiler);
   end;
 end;
 
@@ -213,186 +453,734 @@ begin
   end;
 end;
 
-function DiscoverBuilds: TObjectList;
+procedure AddBuildByHand(const Directory, Config, Name: string);
 var
-  Settings, Desktop, ScanSettings: TIniFile;
-  I, J: integer;
-  Roots, Paths, Tokens: TStringList;
-  S, Section, Exe, Config, Base, Launch, InstallRoot: string;
-  SR: TSearchRec;
-
-  procedure AddBuild(const Filename, Arguments, WorkDir, Name, ID: string);
-  var
-    N: integer;
-    NewBuild: TBuild;
-  begin
-    if not FileExists(Filename) then Exit;
-    Base := ExtractFileDir(RealExecutable(ExpandFileName(Filename)));
-    if WorkDir <> '' then Launch := WorkDir
+  Settings: TJSONObject;
+  List: TJSONArray;
+  B: TBuild;
+  I: integer;
+  Entry: TJSONObject;
+begin
+  B := ManualBuild(Directory, Config);
+  Settings := LoadSettings;
+  try
+    if Name <> '' then B.Name := Name
     else
-      Launch := Base;
-    Config := ConfigOf(Filename, Arguments, Launch);
-    if (Arguments = '') and not FileExists(Base + '/lazarus.cfg') then
-      if DirectoryExists(Base + '/config_lazarus') then Config := Base + '/config_lazarus'
-      else if DirectoryExists(ExtractFileDir(Base) + '/config_lazarus') then Config := ExtractFileDir(Base) + '/config_lazarus';
-    for N := 0 to Result.Count - 1 do
+      B.Name := 'Lazarus ' + ExtractFileName(B.Directory);
+    List := Settings.Get('builds', TJSONArray(nil));
+    if List = nil then
     begin
-      NewBuild := TBuild(Result[N]);
-      if (NewBuild.Directory = Base) and (NewBuild.Config = Config) then Exit;
+      List := TJSONArray.Create;
+      Settings.Add('builds', List);
     end;
-    NewBuild := TBuild.Create;
-    Result.Add(NewBuild);
-    NewBuild.Directory := Base;
-    NewBuild.Config := Config;
-    NewBuild.Name := Name;
-    NewBuild.ID := ID;
-    if NewBuild.ID = '' then NewBuild.ID := ExtractFileName(Base) + '-' + Copy(HashText(Config), 1, 8);
-    BuildDetails(NewBuild);
+    for I := List.Count - 1 downto 0 do
+    begin
+      Entry := List.Objects[I];
+      if SameText(Entry.Get('name', ''), B.Name) or ((Entry.Get('lazarus', '') = B.Directory) and (Entry.Get('config', '') = B.Config)) then
+        List.Delete(I);
+    end;
+    List.Add(TJSONObject.Create(['name', B.Name, 'lazarus', B.Directory, 'config', B.Config]));
+    SaveSettings(Settings);
+  finally
+    Settings.Free;
+    B.Free;
+  end;
+end;
+
+function RemoveBuildByHand(const Name: string): boolean;
+var
+  Settings: TJSONObject;
+  List: TJSONArray;
+  I: integer;
+begin
+  Result := False;
+  Settings := LoadSettings;
+  try
+    List := Settings.Get('builds', TJSONArray(nil));
+    if List = nil then Exit;
+    for I := List.Count - 1 downto 0 do
+      if SameText(List.Objects[I].Get('name', ''), Name) then
+      begin
+        List.Delete(I);
+        Result := True;
+      end;
+    if Result then SaveSettings(Settings);
+  finally
+    Settings.Free;
+  end;
+end;
+
+type
+  { Collects builds and compilers.  Each public method looks in one kind
+    of place.  The first place that finds a build names its source. }
+  TFinder = class
+  private
+    Found: TObjectList;
+    Keys: TStringList;
+    procedure Subfolders(const Parent, Mask: string; Names: TStrings);
+    procedure AddFolder(const Folder, Arguments, WorkDir, GivenConfig, Name, ID, Source: string);
+    procedure AddExecutable(const Filename, Arguments, WorkDir, Name, ID, Source: string);
+    procedure AddCompiler(const Filename, Source: string);
+    procedure AddInstall(const Root, Source: string);
+    procedure AddEach(const Parent, Mask, Source: string);
+    procedure AddPackaged(const Parent, Inner: string);
+    procedure FpcupdeluxeSettings(const Folder: string);
+    procedure FpcupdeluxeUnder(const Parent: string);
+    procedure LaunchersIn(const Folder: string);
+    procedure ShortcutsIn(const Folder: string);
+    procedure ConfigFolder(const Config: string);
+    procedure CompilersIn(const Parent: string);
+  public
+    constructor Create(List: TObjectList);
+    destructor Destroy; override;
+    procedure ByHand;
+    procedure Saved;
+    procedure ScanFolders;
+    procedure Fpcupdeluxe;
+    procedure StandardFolders;
+    procedure Installer;
+    procedure Launchers;
+    procedure OnPath;
+    procedure ConfigFolders;
+    procedure Compilers;
   end;
 
-  procedure AddCompiler(const Filename: string);
-  var
-    N: integer;
-    CompilerPath: string;
-    NewBuild: TBuild;
-  begin
-    if not FileExists(Filename) then Exit;
-    CompilerPath := RealExecutable(ExpandFileName(Filename));
-    for N := 0 to Result.Count - 1 do
-      if RealExecutable(TBuild(Result[N]).Compiler) = CompilerPath then Exit;
-    NewBuild := TBuild.Create;
-    Result.Add(NewBuild);
-    NewBuild.Compiler := CompilerPath;
-    NewBuild.ID := 'fpc-' + Copy(HashText(CompilerPath), 1, 8);
-    NewBuild.Name := 'FPC ' + CompilerPath;
-    BuildDetails(NewBuild);
-  end;
+constructor TFinder.Create(List: TObjectList);
+begin
+  inherited Create;
+  Found := List;
+  Keys := TStringList.Create;
+end;
 
-  procedure AddInstall(const Root: string);
-  var
-    E: string;
-  begin
-    E := IncludeTrailingPathDelimiter(Root) + 'lazarus/lazarus' + ExeSuffix;
-    if not FileExists(E) then E := IncludeTrailingPathDelimiter(Root) + 'lazarus' + ExeSuffix;
-    AddBuild(E, '', '', 'Lazarus ' + ExtractFileName(ExcludeTrailingPathDelimiter(Root)), '');
-    AddCompiler(IncludeTrailingPathDelimiter(Root) + 'fpc' + ExeSuffix);
-    AddCompiler(IncludeTrailingPathDelimiter(Root) + 'bin/fpc' + ExeSuffix);
-    AddCompiler(IncludeTrailingPathDelimiter(Root) + 'fpc/bin/' + {$I %FPCTARGETCPU%} + '-' + {$I %FPCTARGETOS%} + '/fpc' + ExeSuffix);
-  end;
+destructor TFinder.Destroy;
+begin
+  Keys.Free;
+  inherited Destroy;
+end;
 
-  procedure ScanLaunchers(const Root: string);
-  var
-    Rec: TSearchRec;
-    J: integer;
-    Command, Arguments: string;
-  begin
-    if FindFirst(IncludeTrailingPathDelimiter(Root) + '*.desktop', faAnyFile, Rec) <> 0 then Exit;
+{ Names of the folders in Parent that match Mask, sorted.  A folder that
+  cannot be read gives none. }
+procedure TFinder.Subfolders(const Parent, Mask: string; Names: TStrings);
+var
+  Rec: TSearchRec;
+  Sorted: TStringList;
+begin
+  Sorted := TStringList.Create;
+  try
+    if FindFirst(IncludeTrailingPathDelimiter(Parent) + Mask, faAnyFile, Rec) = 0 then
     try
       repeat
-        Desktop := TIniFile.Create(IncludeTrailingPathDelimiter(Root) + Rec.Name);
-      try
-        if Desktop.ReadString('Desktop Entry', 'Type', '') <> 'Application' then Continue;
-        if Desktop.ReadBool('Desktop Entry', 'Hidden', False) then Continue;
-        Command := Desktop.ReadString('Desktop Entry', 'Exec', '');
-        Tokens.Clear;
-        SplitArguments(Command, Tokens);
-        if Tokens.Count = 0 then Continue;
-        Exe := Tokens[0];
-        if not (SameText(ExtractFileName(Exe), 'lazarus' + ExeSuffix) or SameText(ExtractFileName(Exe), 'startlazarus' + ExeSuffix) or
-          AnsiStartsText('lazarus-', ExtractFileName(Exe))) then Continue;
-        if ExtractFilePath(Exe) = '' then Exe := ExeSearch(Exe, GetEnvironmentVariable('PATH'));
-        Arguments := '';
-        for J := 1 to Tokens.Count - 1 do if (Pos('%', Tokens[J]) = 0) then
-            Arguments := Arguments + ' ' + AnsiQuotedStr(Tokens[J], '"');
-        AddBuild(Exe, Arguments, Desktop.ReadString('Desktop Entry', 'Path', ''),
-          Desktop.ReadString('Desktop Entry', 'Name', 'Lazarus'), '');
-      finally
-        Desktop.Free;
-      end;
+        if (Rec.Attr and faDirectory <> 0) and (Rec.Name <> '.') and (Rec.Name <> '..') then Sorted.Add(Rec.Name);
       until FindNext(Rec) <> 0;
     finally
       FindClose(Rec);
     end;
+    Sorted.Sort;
+    Names.Assign(Sorted);
+  finally
+    Sorted.Free;
   end;
+end;
 
+{ Adds the Lazarus folder once per resolved folder and config folder.
+  GivenConfig wins.  Otherwise lazarus.cfg or the launch arguments name
+  the config folder, then a config_lazarus folder beside the build, then
+  the default. }
+procedure TFinder.AddFolder(const Folder, Arguments, WorkDir, GivenConfig, Name, ID, Source: string);
+var
+  Base, Config, Launch, Key: string;
+  B: TBuild;
+  I: integer;
+begin
+  if Folder = '' then Exit;
+  Base := ExcludeTrailingPathDelimiter(ExpandFileName(Folder));
+  if not (FileExists(Base + PathDelim + 'lazbuild' + ExeSuffix) or FileExists(Base + PathDelim + 'lazarus' + ExeSuffix)) then Exit;
+  if WorkDir <> '' then Launch := WorkDir
+  else
+    Launch := Base;
+  if GivenConfig <> '' then Config := ExcludeTrailingPathDelimiter(ExpandFileName(GivenConfig))
+  else if not NamedConfig(Base + PathDelim + 'lazarus' + ExeSuffix, Arguments, Launch, Config) then
+    if DirectoryExists(Base + PathDelim + 'config_lazarus') then Config := Base + PathDelim + 'config_lazarus'
+    else if DirectoryExists(ExtractFileDir(Base) + PathDelim + 'config_lazarus') then Config := ExtractFileDir(Base) + PathDelim + 'config_lazarus'
+    else
+      Config := DefaultLazarusConfig;
+  Key := RealPath(Base) + '|' + RealPath(Config);
+  if Keys.IndexOf(Key) >= 0 then Exit;
+  Keys.Add(Key);
+  B := TBuild.Create;
+  Found.Add(B);
+  B.Directory := Base;
+  B.Config := Config;
+  B.Source := Source;
+  B.Name := Name;
+  B.ID := ID;
+  if B.ID = '' then B.ID := ExtractFileName(Base) + '-' + Copy(HashText(Config), 1, 8);
+  for I := 0 to Found.Count - 2 do
+    if TBuild(Found[I]).ID = B.ID then
+    begin
+      B.ID := ExtractFileName(Base) + '-' + Copy(HashText(Key), 1, 8);
+      Break;
+    end;
+  BuildDetails(B);
+  if B.Name = '' then
+    if B.Version <> '' then B.Name := 'Lazarus ' + B.Version
+    else
+      B.Name := 'Lazarus ' + ExtractFileName(Base);
+end;
+
+procedure TFinder.AddExecutable(const Filename, Arguments, WorkDir, Name, ID, Source: string);
+begin
+  if (Filename = '') or not FileExists(Filename) then Exit;
+  AddFolder(ExtractFileDir(RealExecutable(ExpandFileName(Filename))), Arguments, WorkDir, '', Name, ID, Source);
+end;
+
+procedure TFinder.AddCompiler(const Filename, Source: string);
+var
+  CompilerPath, Key: string;
+  B: TBuild;
+begin
+  if (Filename = '') or not FileExists(Filename) then Exit;
+  CompilerPath := RealExecutable(ExpandFileName(Filename));
+  Key := 'fpc:' + RealPath(CompilerPath);
+  if Keys.IndexOf(Key) >= 0 then Exit;
+  Keys.Add(Key);
+  B := TBuild.Create;
+  Found.Add(B);
+  B.Compiler := CompilerPath;
+  B.Source := Source;
+  B.ID := 'fpc-' + Copy(HashText(CompilerPath), 1, 8);
+  B.Name := 'FPC ' + CompilerPath;
+  BuildDetails(B);
+end;
+
+{ A folder that holds a Lazarus folder, is one, or holds a compiler. }
+procedure TFinder.AddInstall(const Root, Source: string);
+var
+  R, Title, S: string;
+  Names: TStringList;
+begin
+  R := IncludeTrailingPathDelimiter(Root);
+  if not DirectoryExists(R) then Exit;
+  Title := 'Lazarus ' + ExtractFileName(ExcludeTrailingPathDelimiter(Root));
+  if DirectoryExists(R + 'lazarus') then AddFolder(R + 'lazarus', '', '', '', Title, '', Source)
+  else
+    AddExecutable(R + 'lazarus' + ExeSuffix, '', '', '', '', Source);
+  AddFolder(R, '', '', '', '', '', Source);
+  AddCompiler(R + 'fpc' + ExeSuffix, Source);
+  AddCompiler(R + 'bin' + PathDelim + 'fpc' + ExeSuffix, Source);
+  Names := TStringList.Create;
+  try
+    Subfolders(R + 'fpc' + PathDelim + 'bin', '*', Names);
+    for S in Names do AddCompiler(R + 'fpc' + PathDelim + 'bin' + PathDelim + S + PathDelim + 'fpc' + ExeSuffix, Source);
+  finally
+    Names.Free;
+  end;
+end;
+
+procedure TFinder.AddEach(const Parent, Mask, Source: string);
+var
+  Names: TStringList;
+  S: string;
+begin
+  Names := TStringList.Create;
+  try
+    Subfolders(Parent, Mask, Names);
+    for S in Names do AddInstall(IncludeTrailingPathDelimiter(Parent) + S, Source);
+  finally
+    Names.Free;
+  end;
+end;
+
+{ Application stores keep each application in a folder of its own under
+  Parent, with its files in Inner below that. }
+procedure TFinder.AddPackaged(const Parent, Inner: string);
+var
+  Names: TStringList;
+  S, Sub, Base: string;
+begin
+  Names := TStringList.Create;
+  try
+    Subfolders(Parent, '*', Names);
+    for S in Names do if Pos('lazarus', LowerCase(S)) > 0 then
+      begin
+        Base := IncludeTrailingPathDelimiter(Parent) + S + '/' + Inner;
+        AddInstall(Base, SourceStandard);
+        for Sub in ['lib', 'share', 'usr/lib', 'usr/share'] do
+        begin
+          AddInstall(Base + '/' + Sub, SourceStandard);
+          AddEach(Base + '/' + Sub + '/lazarus', '*', SourceStandard);
+        end;
+      end;
+  finally
+    Names.Free;
+  end;
+end;
+
+{ Builds added with the builds add command. }
+procedure TFinder.ByHand;
+var
+  Settings: TJSONObject;
+  List: TJSONArray;
+  I: integer;
+begin
+  Settings := LoadSettings;
+  try
+    List := Settings.Get('builds', TJSONArray(nil));
+    if List = nil then Exit;
+    for I := 0 to List.Count - 1 do
+      if List[I] is TJSONObject then
+        AddFolder(List.Objects[I].Get('lazarus', ''), '', '', List.Objects[I].Get('config', ''), List.Objects[I].Get('name', ''), '', SourceByHand);
+  finally
+    Settings.Free;
+  end;
+end;
+
+function PickerSettings: string;
+begin
+  {$ifdef windows}
+  Result := GetEnvironmentVariable('LOCALAPPDATA');
+  {$else}
+  Result := GetEnvironmentVariable('XDG_CONFIG_HOME');
+  if Result = '' then Result := UserHome + '.config';
+  {$endif}
+  Result := Result + '/lazasspicker/settings.ini';
+end;
+
+{ Profiles saved by LazAssPicker. }
+procedure TFinder.Saved;
+var
+  Settings: TIniFile;
+  I: integer;
+  Section: string;
+begin
+  Settings := TIniFile.Create(PickerSettings);
+  try
+    for I := 0 to Settings.ReadInteger('Settings', 'Count', 0) - 1 do
+    begin
+      Section := 'Build' + IntToStr(I);
+      AddExecutable(Settings.ReadString(Section, 'Executable', ''), Settings.ReadString(Section, 'Arguments', ''),
+        Settings.ReadString(Section, 'WorkingDirectory', ''), Settings.ReadString(Section, 'Name', 'Lazarus'),
+        Settings.ReadString(Section, 'ID', ''), SourceSaved);
+    end;
+  finally
+    Settings.Free;
+  end;
+end;
+
+{ The install folder an fpcupdeluxe.ini in Folder names. }
+procedure TFinder.FpcupdeluxeSettings(const Folder: string);
+var
+  Settings: TIniFile;
+  InstallRoot: string;
+begin
+  if not FileExists(IncludeTrailingPathDelimiter(Folder) + 'fpcupdeluxe.ini') then Exit;
+  Settings := TIniFile.Create(IncludeTrailingPathDelimiter(Folder) + 'fpcupdeluxe.ini');
+  try
+    InstallRoot := Settings.ReadString('General', 'InstallDirectory', '');
+    if InstallRoot <> '' then AddInstall(AbsoluteFrom(InstallRoot, Folder), SourceFpcupdeluxe);
+  finally
+    Settings.Free;
+  end;
+end;
+
+{ The scan folders saved by LazAssPicker and the folder of this program:
+  each folder, the folders in it, its fpcupdeluxe.ini and its launchers. }
+procedure TFinder.ScanFolders;
+var
+  Settings: TIniFile;
+  Roots: TStringList;
+  S: string;
+begin
+  Roots := TStringList.Create;
+  Settings := TIniFile.Create(PickerSettings);
+  try
+    Roots.CommaText := Settings.ReadString('Settings', 'ScanRoots', '');
+    Roots.Add(ExtractFileDir(ExpandFileName(ParamStr(0))));
+    for S in Roots do if DirectoryExists(S) then
+      begin
+        AddInstall(ExpandFileName(S), SourceScan);
+        FpcupdeluxeSettings(S);
+        AddEach(S, '*', SourceScan);
+        LaunchersIn(S);
+      end;
+  finally
+    Settings.Free;
+    Roots.Free;
+  end;
+end;
+
+{ fpcupdeluxe folders in Parent, and an fpcupdeluxe.ini in Parent or one
+  level below it. }
+procedure TFinder.FpcupdeluxeUnder(const Parent: string);
+var
+  Names: TStringList;
+  S: string;
+begin
+  if not DirectoryExists(Parent) then Exit;
+  AddEach(Parent, 'fpcupdeluxe*', SourceFpcupdeluxe);
+  FpcupdeluxeSettings(Parent);
+  Names := TStringList.Create;
+  try
+    Subfolders(Parent, '*', Names);
+    for S in Names do FpcupdeluxeSettings(IncludeTrailingPathDelimiter(Parent) + S);
+  finally
+    Names.Free;
+  end;
+end;
+
+procedure TFinder.Fpcupdeluxe;
+begin
+  FpcupdeluxeUnder(UserHome);
+  {$ifdef windows}
+  // Untested on Windows.
+  FpcupdeluxeUnder(GetEnvironmentVariable('SystemDrive') + '\');
+  {$endif}
+end;
+
+{ The folders installers and distribution packages use. }
+procedure TFinder.StandardFolders;
+{$if not defined(windows) and not defined(darwin)}
+var
+  S: string;
+{$endif}
+begin
+  {$ifdef windows}
+  // Untested on Windows.
+  AddInstall(GetEnvironmentVariable('SystemDrive') + '\lazarus', SourceStandard);
+  {$else}
+  {$ifdef darwin}
+  // Untested on macOS.
+  AddInstall(SystemPath('/Applications/Lazarus'), SourceStandard);
+  AddExecutable(SystemPath('/Applications/Lazarus.app/Contents/MacOS/lazarus'), '', '', '', '', SourceStandard);
+  AddExecutable(SystemPath('/Applications/Lazarus/lazarus.app/Contents/MacOS/lazarus'), '', '', '', '', SourceStandard);
+  {$else}
+  for S in ['/usr/lib/lazarus', '/usr/share/lazarus', '/usr/lib64/lazarus'] do
+  begin
+    AddEach(SystemPath(S), '*', SourceStandard);
+    AddInstall(SystemPath(S), SourceStandard);
+  end;
+  AddEach(SystemPath('/opt'), 'lazarus*', SourceStandard);
+  AddPackaged(SystemPath('/var/lib/flatpak/app'), 'current/active/files');
+  AddPackaged(UserHome + '.local/share/flatpak/app', 'current/active/files');
+  AddPackaged(SystemPath('/snap'), 'current');
+  {$endif}
+  AddInstall(UserHome + 'lazarus', SourceStandard);
+  {$endif}
+end;
+
+{ The uninstall entries the Lazarus installer for Windows writes: the
+  main install and any secondary ones.  Untested on Windows. }
+procedure TFinder.Installer;
+{$ifdef windows}
+const
+  Uninstall = 'Software\Microsoft\Windows\CurrentVersion\Uninstall';
+  Roots: array[0..1] of HKEY = (HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER);
+  Views: array[0..1] of longword = (KEY_WOW64_64KEY, KEY_WOW64_32KEY);
+var
+  Reg: TRegistry;
+  Names: TStringList;
+  Root: HKEY;
+  View: longword;
+  S, Folder: string;
+begin
+  Names := TStringList.Create;
+  try
+    for Root in Roots do
+      for View in Views do
+      begin
+        Reg := TRegistry.Create(KEY_READ or View);
+        try
+          Reg.RootKey := Root;
+          Names.Clear;
+          if Reg.OpenKey(Uninstall, False) then
+          begin
+            Reg.GetKeyNames(Names);
+            Reg.CloseKey;
+          end;
+          for S in Names do
+            if SameText(S, 'lazarus_is1') or (AnsiStartsText('lazarus_sec_', S) and AnsiEndsText('_is1', S)) then
+              if Reg.OpenKey(Uninstall + '\' + S, False) then
+              begin
+                Folder := '';
+                if Reg.ValueExists('Inno Setup: App Path') then Folder := Reg.ReadString('Inno Setup: App Path');
+                if (Folder = '') and Reg.ValueExists('InstallLocation') then Folder := Reg.ReadString('InstallLocation');
+                Reg.CloseKey;
+                AddFolder(AnsiDequotedStr(Folder, '"'), '', '', '', '', '', SourceInstaller);
+              end;
+        finally
+          Reg.Free;
+        end;
+      end;
+  finally
+    Names.Free;
+  end;
+end;
+{$else}
+begin
+end;
+{$endif}
+
+function IsLazarusProgram(const Filename: string): boolean;
+var
+  Name: string;
+begin
+  Name := ExtractFileName(Filename);
+  Result := SameText(Name, 'lazarus' + ExeSuffix) or SameText(Name, 'startlazarus' + ExeSuffix) or AnsiStartsText('lazarus-', Name);
+end;
+
+{ Desktop launcher files in Folder that start Lazarus. }
+procedure TFinder.LaunchersIn(const Folder: string);
+var
+  Rec: TSearchRec;
+  Desktop: TIniFile;
+  Tokens: TStringList;
+  J: integer;
+  Exe, Arguments: string;
+begin
+  if FindFirst(IncludeTrailingPathDelimiter(Folder) + '*.desktop', faAnyFile, Rec) <> 0 then Exit;
+  Tokens := TStringList.Create;
+  try
+    repeat
+      Desktop := TIniFile.Create(IncludeTrailingPathDelimiter(Folder) + Rec.Name);
+    try
+      if Desktop.ReadString('Desktop Entry', 'Type', '') <> 'Application' then Continue;
+      if Desktop.ReadBool('Desktop Entry', 'Hidden', False) then Continue;
+      Tokens.Clear;
+      try
+        SplitArguments(Desktop.ReadString('Desktop Entry', 'Exec', ''), Tokens);
+      except
+        on EPkgError do Continue;
+      end;
+      if Tokens.Count = 0 then Continue;
+      Exe := Tokens[0];
+      if not IsLazarusProgram(Exe) then Continue;
+      if ExtractFilePath(Exe) = '' then Exe := ExeSearch(Exe, GetEnvironmentVariable('PATH'));
+      Arguments := '';
+      for J := 1 to Tokens.Count - 1 do if (Pos('%', Tokens[J]) = 0) then
+          Arguments := Arguments + ' ' + AnsiQuotedStr(Tokens[J], '"');
+      AddExecutable(Exe, Arguments, Desktop.ReadString('Desktop Entry', 'Path', ''),
+        Desktop.ReadString('Desktop Entry', 'Name', 'Lazarus'), '', SourceLauncher);
+    finally
+      Desktop.Free;
+    end;
+    until FindNext(Rec) <> 0;
+  finally
+    FindClose(Rec);
+    Tokens.Free;
+  end;
+end;
+
+{ Windows shortcuts in Folder that start Lazarus. }
+procedure TFinder.ShortcutsIn(const Folder: string);
+var
+  Rec: TSearchRec;
+  Target, Arguments, WorkDir: string;
+begin
+  if FindFirst(IncludeTrailingPathDelimiter(Folder) + '*.lnk', faAnyFile, Rec) <> 0 then Exit;
+  try
+    repeat
+      if ReadShortcut(IncludeTrailingPathDelimiter(Folder) + Rec.Name, Target, Arguments, WorkDir) and IsLazarusProgram(Target) then
+        AddExecutable(Target, Arguments, WorkDir, ChangeFileExt(Rec.Name, ''), '', SourceLauncher);
+    until FindNext(Rec) <> 0;
+  finally
+    FindClose(Rec);
+  end;
+end;
+
+{ Launchers on the desktop and in the application menus. }
+procedure TFinder.Launchers;
+var
+  S: string;
+  Folders, Names: TStringList;
+  Sub: string;
+begin
+  Folders := TStringList.Create;
+  Names := TStringList.Create;
+  try
+    {$ifdef windows}
+    // Start menu shortcuts are read from their files.  Untested on Windows.
+    for S in ['APPDATA', 'ProgramData'] do
+      if GetEnvironmentVariable(S) <> '' then
+        Folders.Add(GetEnvironmentVariable(S) + '\Microsoft\Windows\Start Menu\Programs');
+    Folders.Add(UserHome + 'Desktop');
+    for S in Folders do
+    begin
+      ShortcutsIn(S);
+      Subfolders(S, '*', Names);
+      for Sub in Names do ShortcutsIn(IncludeTrailingPathDelimiter(S) + Sub);
+    end;
+    {$else}
+    LaunchersIn(UserHome + 'Desktop');
+    S := GetEnvironmentVariable('XDG_DATA_HOME');
+    if S = '' then S := UserHome + '.local/share';
+    LaunchersIn(S + '/applications');
+    S := GetEnvironmentVariable('XDG_DATA_DIRS');
+    if S = '' then S := SystemPath('/usr/local/share') + PathSeparator + SystemPath('/usr/share');
+    Folders.StrictDelimiter := True;
+    Folders.Delimiter := PathSeparator;
+    Folders.DelimitedText := S;
+    for Sub in Folders do LaunchersIn(Sub + '/applications');
+    {$endif}
+  finally
+    Names.Free;
+    Folders.Free;
+  end;
+end;
+
+{ Lazarus programs in the folders of PATH. }
+procedure TFinder.OnPath;
+var
+  Paths: TStringList;
+  S, Name: string;
+begin
+  Paths := TStringList.Create;
+  try
+    Paths.StrictDelimiter := True;
+    Paths.Delimiter := PathSeparator;
+    Paths.DelimitedText := GetEnvironmentVariable('PATH');
+    for S in Paths do if S <> '' then
+        for Name in ['lazarus', 'startlazarus', 'lazarus-ide', 'lazbuild'] do
+          AddExecutable(IncludeTrailingPathDelimiter(S) + Name + ExeSuffix, '', '', '', '', SourcePath);
+  finally
+    Paths.Free;
+  end;
+end;
+
+{ The build a config folder's environmentoptions.xml names.  A relative
+  Lazarus folder resolves against the config folder, as in the IDE. }
+procedure TFinder.ConfigFolder(const Config: string);
+var
+  Doc: TXMLDocument;
+  Folder: string;
+begin
+  if not FileExists(Config + PathDelim + 'environmentoptions.xml') then Exit;
+  try
+    ReadXMLFile(Doc, Config + PathDelim + 'environmentoptions.xml');
+    try
+      Folder := Trim(XMLValue(Doc.DocumentElement, 'EnvironmentOptions/LazarusDirectory'));
+    finally
+      Doc.Free;
+    end;
+  except
+    on EXMLReadError do Exit;
+  end;
+  if (Folder = '') or (Pos('$(', Folder) > 0) then Exit;
+  AddFolder(AbsoluteFrom(Folder, Config), '', '', Config, '', '', SourceConfig);
+end;
+
+{ Config folders in the usual places, each read for the build it names. }
+procedure TFinder.ConfigFolders;
+var
+  Names: TStringList;
+  S, Home: string;
+begin
+  Home := UserHome;
+  Names := TStringList.Create;
+  try
+    ConfigFolder(DefaultLazarusConfig);
+    Subfolders(Home, '.lazarus*', Names);
+    for S in Names do ConfigFolder(Home + S);
+    ConfigFolder(Home + 'config_lazarus');
+    Subfolders(Home, '*', Names);
+    for S in Names do ConfigFolder(Home + S + PathDelim + 'config_lazarus');
+    {$ifdef darwin}
+    // Untested on macOS.
+    ConfigFolder(Home + 'Library/Application Support/lazarus');
+    {$endif}
+  finally
+    Names.Free;
+  end;
+end;
+
+{ Compilers under a lib/fpc folder: Parent/<version>/ppc*.  One that the
+  fpc program beside that folder already stands for is left out. }
+procedure TFinder.CompilersIn(const Parent: string);
+var
+  Versions: TStringList;
+  Rec: TSearchRec;
+  S, Folder, Driver: string;
+begin
+  Driver := 'fpc:' + RealPath(ExpandFileName(IncludeTrailingPathDelimiter(Parent) + '../../bin/fpc' + ExeSuffix));
+  Versions := TStringList.Create;
+  try
+    Subfolders(Parent, '*', Versions);
+    for S in Versions do
+    begin
+      Folder := IncludeTrailingPathDelimiter(Parent) + S + PathDelim;
+      if FindFirst(Folder + 'ppc*', faAnyFile, Rec) = 0 then
+      try
+        repeat
+          if (Rec.Attr and faDirectory = 0) and (Keys.IndexOf(Driver) < 0) then AddCompiler(Folder + Rec.Name, SourceStandard);
+        until FindNext(Rec) <> 0;
+      finally
+        FindClose(Rec);
+      end;
+    end;
+  finally
+    Versions.Free;
+  end;
+end;
+
+{ Compilers on their own: on PATH, in the usual folders, and the ones
+  the found Lazarus builds use. }
+procedure TFinder.Compilers;
+var
+  Paths, Names: TStringList;
+  S, Home: string;
+  I: integer;
+begin
+  Home := UserHome;
+  Paths := TStringList.Create;
+  Names := TStringList.Create;
+  try
+    Paths.StrictDelimiter := True;
+    Paths.Delimiter := PathSeparator;
+    Paths.DelimitedText := GetEnvironmentVariable('PATH');
+    for S in Paths do if S <> '' then AddCompiler(IncludeTrailingPathDelimiter(S) + 'fpc' + ExeSuffix, SourcePath);
+    {$ifdef unix}
+    AddCompiler(SystemPath('/usr/bin/fpc'), SourceStandard);
+    AddCompiler(SystemPath('/usr/local/bin/fpc'), SourceStandard);
+    CompilersIn(SystemPath('/usr/lib/fpc'));
+    CompilersIn(SystemPath('/usr/local/lib/fpc'));
+    {$endif}
+    Subfolders(Home, '.fpc*', Names);
+    for S in Names do
+    begin
+      AddInstall(Home + S, SourceStandard);
+      CompilersIn(Home + S + PathDelim + 'lib' + PathDelim + 'fpc');
+    end;
+    for I := 0 to Found.Count - 1 do
+      if TBuild(Found[I]).Directory <> '' then AddCompiler(TBuild(Found[I]).Compiler, SourceBuild + ' ' + TBuild(Found[I]).ID);
+  finally
+    Names.Free;
+    Paths.Free;
+  end;
+end;
+
+function DiscoverBuilds: TObjectList;
+var
+  Finder: TFinder;
 begin
   Result := TObjectList.Create(True);
-  Roots := TStringList.Create;
-  Paths := TStringList.Create;
-  Tokens := TStringList.Create;
-  {$ifdef windows}
-S := GetEnvironmentVariable('LOCALAPPDATA');
-  {$else}
-  S := GetEnvironmentVariable('XDG_CONFIG_HOME');
-  if S = '' then S := UserHome + '.config';
-  {$endif}
-  Settings := TIniFile.Create(S + '/lazasspicker/settings.ini');
+  Finder := TFinder.Create(Result);
   try
     try
-      for I := 0 to Settings.ReadInteger('Settings', 'Count', 0) - 1 do
-      begin
-        Section := 'Build' + IntToStr(I);
-        AddBuild(Settings.ReadString(Section, 'Executable', ''), Settings.ReadString(Section, 'Arguments', ''),
-          Settings.ReadString(Section, 'WorkingDirectory', ''), Settings.ReadString(Section, 'Name', 'Lazarus'),
-          Settings.ReadString(Section, 'ID', ''));
-      end;
-      Roots.CommaText := Settings.ReadString('Settings', 'ScanRoots', '');
-      Roots.Add(ExtractFileDir(ExpandFileName(ParamStr(0))));
-      Paths.StrictDelimiter := True;
-      Paths.Delimiter := PathSeparator;
-      Paths.DelimitedText := GetEnvironmentVariable('PATH');
-      for S in Paths do
-      begin
-        AddInstall(S);
-        AddCompiler(IncludeTrailingPathDelimiter(S) + 'fpc' + ExeSuffix);
-      end;
-      for S in Roots do if DirectoryExists(S) then
-        begin
-          AddInstall(ExpandFileName(S));
-          ScanSettings := TIniFile.Create(IncludeTrailingPathDelimiter(S) + 'fpcupdeluxe.ini');
-          try
-            InstallRoot := ScanSettings.ReadString('General', 'InstallDirectory', '');
-            if InstallRoot <> '' then AddInstall(AbsoluteFrom(InstallRoot, S));
-          finally
-            ScanSettings.Free;
-          end;
-          if FindFirst(IncludeTrailingPathDelimiter(S) + '*', faDirectory, SR) = 0 then
-          try
-            repeat
-              if (SR.Attr and faDirectory <> 0) and (SR.Name <> '.') and (SR.Name <> '..') then
-                AddInstall(IncludeTrailingPathDelimiter(S) + SR.Name);
-            until FindNext(SR) <> 0;
-          finally
-            FindClose(SR);
-          end;
-          ScanLaunchers(S);
-        end;
-      ScanLaunchers(UserHome + 'Desktop');
-      S := GetEnvironmentVariable('XDG_DATA_HOME');
-      if S = '' then S := UserHome + '.local/share';
-      ScanLaunchers(S + '/applications');
-      S := GetEnvironmentVariable('XDG_DATA_DIRS');
-      if S = '' then S := '/usr/local/share:/usr/share';
-      Paths.Delimiter := PathSeparator;
-      Paths.DelimitedText := S;
-      for S in Paths do ScanLaunchers(S + '/applications');
-      for I := Result.Count - 1 downto 0 do
-        if TBuild(Result[I]).Directory = '' then
-          for J := 0 to Result.Count - 1 do
-            if (TBuild(Result[J]).Directory <> '') and (RealExecutable(TBuild(Result[J]).Compiler) = TBuild(Result[I]).Compiler) then
-            begin
-              Result.Delete(I);
-              Break;
-            end;
+      Finder.ByHand;
+      Finder.Saved;
+      Finder.ScanFolders;
+      Finder.Fpcupdeluxe;
+      Finder.StandardFolders;
+      Finder.Installer;
+      Finder.Launchers;
+      Finder.OnPath;
+      Finder.ConfigFolders;
+      Finder.Compilers;
     except
       Result.Free;
       raise;
     end;
   finally
-    Roots.Free;
-    Paths.Free;
-    Tokens.Free;
-    Settings.Free;
+    Finder.Free;
   end;
 end;
 

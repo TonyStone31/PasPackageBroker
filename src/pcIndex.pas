@@ -25,21 +25,30 @@ type
     Tag, Commit, Released, ZipURL, SHA256: string;
     ID, Size: int64;
     Moved: boolean;
+    // False when the site lists the entry without having reviewed it.
+    Offered: boolean;
+    // Build results the site has collected for the latest release, or nil.
+    Results: TJSONArray;
     Packages: TObjectList;
     constructor Create;
     destructor Destroy; override;
     function Identity: string;
+    function Mark: string;
+    procedure ResultLines(Lines: TStrings);
     function ToJSON: TJSONObject;
   end;
 
   TFetcher = class
   public
     function Fetch(const URL, ETag: string; Dest: TStream; Limit: int64; out NewETag: string): integer; virtual; abstract;
+    // Sends a JSON body with a bearer token and returns the status and answer.
+    function Post(const URL, Token, Body: string; out Answer: string): integer; virtual; abstract;
   end;
 
   THTTPFetcher = class(TFetcher)
   public
     function Fetch(const URL, ETag: string; Dest: TStream; Limit: int64; out NewETag: string): integer; override;
+    function Post(const URL, Token, Body: string; out Answer: string): integer; override;
   end;
 
   TCatalog = class
@@ -49,7 +58,7 @@ type
     destructor Destroy; override;
     procedure Parse(const Text, Site: string);
     procedure LoadCache(const Site: string);
-    procedure Refresh(const Site: string; Fetcher: TFetcher);
+    procedure Refresh(const Site: string; Fetcher: TFetcher; AllEntries: boolean = False);
     function Search(const Words: string): TFPList;
     function FindEntry(const Name: string): TCatalogEntry;
     function FindPackage(const Name, Minimum: string): TCatalogPackage;
@@ -58,6 +67,12 @@ type
 function NormalizeSite(const URL: string): string;
 function LoadSites: TStringList;
 procedure SaveSites(Sites: TStrings);
+function SiteToken(const Site: string): string;
+procedure SetSiteToken(const Site, Token: string);
+function SiteWantsAll(const Site: string): boolean;
+procedure SetSiteWantsAll(const Site: string; Value: boolean);
+function KindName(Kind: integer): string;
+function EnvironmentText(Data: TJSONData): string;
 
 implementation
 
@@ -125,6 +140,138 @@ begin
   end;
 end;
 
+function THTTPFetcher.Post(const URL, Token, Body: string; out Answer: string): integer;
+var
+  Client: TFPHTTPClient;
+  Request, Response: TStringStream;
+  Bounded: TLimitedStream;
+begin
+  if not (AnsiStartsText('https://', URL) or AnsiStartsText('http://', URL)) then
+    raise EPkgError.Create('Only HTTP and HTTPS URLs are supported');
+  Client := TFPHTTPClient.Create(nil);
+  Request := TStringStream.Create(Body);
+  Response := TStringStream.Create('');
+  Bounded := TLimitedStream.Create(Response, 1024 * 1024);
+  try
+    // The token goes only to the address it was stored for.
+    Client.AllowRedirect := False;
+    Client.ConnectTimeout := 15000;
+    Client.IOTimeout := 30000;
+    Client.VerifySSLCertificate := True;
+    Client.AddHeader('User-Agent', CommandName + '/1');
+    Client.AddHeader('Content-Type', 'application/json');
+    Client.AddHeader('Authorization', 'Bearer ' + Token);
+    Client.RequestBody := Request;
+    Client.HTTPMethod('POST', URL, Bounded, []);
+    Result := Client.ResponseStatusCode;
+    Answer := Response.DataString;
+  finally
+    Bounded.Free;
+    Response.Free;
+    Request.Free;
+    Client.Free;
+  end;
+end;
+
+function KindName(Kind: integer): string;
+begin
+  case Kind of
+    0: Result := 'run and design time';
+    1: Result := 'design time';
+    3: Result := 'run time only';
+    else
+      Result := 'run time';
+  end;
+end;
+
+function EnvironmentText(Data: TJSONData): string;
+var
+  O: TJSONObject;
+begin
+  if Data = nil then Exit('');
+  if not (Data is TJSONObject) then Exit(Data.AsString);
+  O := TJSONObject(Data);
+  Result := 'Lazarus ' + O.Get('lazarus', '?') + ' / FPC ' + O.Get('fpc', '?') + ' / ' + O.Get('os', '?') + ' ' + O.Get('cpu', '?') + ' / ' + O.Get('widgetset', '?');
+end;
+
+{ One member of the settings file that maps a site to a value. }
+function SiteSetting(const Group, Site: string): TJSONData;
+var
+  Settings: TJSONObject;
+  Map: TJSONObject;
+begin
+  Result := nil;
+  Settings := LoadSettings;
+  try
+    Map := Settings.Get(Group, TJSONObject(nil));
+    if (Map <> nil) and (Map.Find(Site) <> nil) then Result := Map.Find(Site).Clone;
+  finally
+    Settings.Free;
+  end;
+end;
+
+procedure SetSiteSetting(const Group, Site: string; Value: TJSONData);
+var
+  Settings: TJSONObject;
+  Map: TJSONObject;
+begin
+  try
+    Settings := LoadSettings;
+  except
+    Value.Free;
+    raise;
+  end;
+  try
+    Map := Settings.Get(Group, TJSONObject(nil));
+    if Map = nil then
+    begin
+      Map := TJSONObject.Create;
+      Settings.Add(Group, Map);
+    end;
+    if Map.Find(Site) <> nil then Map.Delete(Site);
+    if Value <> nil then Map.Add(Site, Value);
+    SaveSettings(Settings);
+  finally
+    Settings.Free;
+  end;
+end;
+
+function SiteToken(const Site: string): string;
+var
+  D: TJSONData;
+begin
+  Result := '';
+  D := SiteSetting('tokens', Site);
+  if D <> nil then
+  try
+    Result := D.AsString;
+  finally
+    D.Free;
+  end;
+end;
+
+procedure SetSiteToken(const Site, Token: string);
+begin
+  if Token = '' then SetSiteSetting('tokens', Site, nil)
+  else
+    SetSiteSetting('tokens', Site, TJSONString.Create(Token));
+end;
+
+function SiteWantsAll(const Site: string): boolean;
+var
+  D: TJSONData;
+begin
+  D := SiteSetting('all_entries', Site);
+  Result := D <> nil;
+  D.Free;
+end;
+
+procedure SetSiteWantsAll(const Site: string; Value: boolean);
+begin
+  if Value then SetSiteSetting('all_entries', Site, TJSONBoolean.Create(True))
+  else if SiteWantsAll(Site) then SetSiteSetting('all_entries', Site, nil);
+end;
+
 function NormalizeSite(const URL: string): string;
 begin
   Result := Trim(URL);
@@ -172,11 +319,13 @@ end;
 constructor TCatalogEntry.Create;
 begin
   inherited Create;
+  Offered := True;
   Packages := TObjectList.Create(True);
 end;
 
 destructor TCatalogEntry.Destroy;
 begin
+  Results.Free;
   Packages.Free;
   inherited Destroy;
 end;
@@ -184,6 +333,34 @@ end;
 function TCatalogEntry.Identity: string;
 begin
   Result := Site + '|' + Key;
+end;
+
+function TCatalogEntry.Mark: string;
+begin
+  if Offered then Result := ''
+  else
+    Result := ' (not reviewed)';
+end;
+
+procedure TCatalogEntry.ResultLines(Lines: TStrings);
+var
+  I, N: integer;
+  O: TJSONObject;
+  Where, Outcome: string;
+begin
+  if Results = nil then Exit;
+  for I := 0 to Results.Count - 1 do
+  begin
+    if not (Results[I] is TJSONObject) then Continue;
+    O := TJSONObject(Results[I]);
+    Where := EnvironmentText(O.Find('environment'));
+    for Outcome in ['built', 'failed'] do
+    begin
+      N := O.Get(Outcome, 0);
+      if N = 1 then Lines.Add(Outcome + ' on ' + Where + ' (1 report)')
+      else if N > 1 then Lines.Add(Outcome + ' on ' + Where + ' (' + IntToStr(N) + ' reports)');
+    end;
+  end;
 end;
 
 function TCatalogEntry.ToJSON: TJSONObject;
@@ -195,9 +372,10 @@ var
   I: integer;
 begin
   Result := TJSONObject.Create(['site', Site, 'id', ID, 'key', Key, 'name', Name, 'title', Title, 'summary', Summary, 'url', URL, 'forge',
-    Forge, 'license', License, 'categories', Categories, 'page', Page]);
+    Forge, 'license', License, 'categories', Categories, 'page', Page, 'offered', Offered]);
   L := TJSONObject.Create(['tag', Tag, 'commit', Commit, 'released', Released, 'zip', ZipURL, 'size', Size, 'sha256', SHA256, 'moved', Moved]);
   Result.Add('latest', L);
+  if Results <> nil then L.Add('results', Results.Clone);
   A := TJSONArray.Create;
   L.Add('packages', A);
   for I := 0 to Packages.Count - 1 do
@@ -261,6 +439,7 @@ begin
       E.License := O.Get('license', '');
       E.Categories := O.Get('categories', '');
       E.Page := O.Get('page', '');
+      E.Offered := O.Get('offered', True);
       if (E.Key = '') or (E.Name = '') then raise EPkgError.Create('Entry needs key and name');
       SafeComponent(E.Name);
       for J := 0 to Temp.Count - 2 do
@@ -274,6 +453,7 @@ begin
       E.Size := L.Get('size', int64(0));
       E.SHA256 := L.Get('sha256', '');
       E.Moved := L.Get('moved', False);
+      if L.Get('results', TJSONArray(nil)) <> nil then E.Results := TJSONArray(L.Arrays['results'].Clone);
       Packages := L.Get('packages', TJSONArray(nil));
       if Packages = nil then Continue;
       for J := 0 to Packages.Count - 1 do
@@ -343,11 +523,11 @@ begin
   end;
 end;
 
-procedure TCatalog.Refresh(const Site: string; Fetcher: TFetcher);
+procedure TCatalog.Refresh(const Site: string; Fetcher: TFetcher; AllEntries: boolean);
 var
   D: TJSONData;
   O: TJSONObject;
-  OldETag, NewETag, Body: string;
+  OldETag, NewETag, Body, Address: string;
   S: TStringStream;
   Status: integer;
 begin
@@ -360,7 +540,10 @@ begin
   end;
   S := TStringStream.Create('');
   try
-    Status := Fetcher.Fetch(Site + '/catalog-index.json', OldETag, S, IndexLimit, NewETag);
+    Address := Site + '/catalog-index.json';
+    // The whole index includes entries the site has not reviewed.
+    if AllEntries then Address := Address + '?scope=all';
+    Status := Fetcher.Fetch(Address, OldETag, S, IndexLimit, NewETag);
     if Status = 304 then
     begin
       if not (D is TJSONObject) then raise EPkgError.Create('Server returned 304 without a cached index');

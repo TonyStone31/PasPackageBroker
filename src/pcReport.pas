@@ -1,0 +1,197 @@
+unit pcReport;
+{$mode objfpc}{$H+}
+interface
+
+uses Classes, SysUtils, fpjson, pcCommon, pcIndex, pcBuilds;
+
+const
+  // How much of a failed run's output a result keeps.
+  ResultLogLimit = 8000;
+  // Results kept in the file, sent ones included.
+  ResultKeepLimit = 200;
+
+{ Keeps what one compile or IDE install did, to be sent later if the user
+  asks.  Outcome is built, failed, installed or install-failed. }
+procedure KeepResult(E: TCatalogEntry; const Package, Outcome, Output: string; Build: TBuild; const Widgetset: string);
+function LoadResults: TJSONArray;
+function UnsentResults: integer;
+{ Sends unsent results to their sites.  Newest > 0 limits it to that many
+  of the newest.  Returns how many remain unsent among those tried. }
+function SendResults(Fetcher: TFetcher; Newest: integer; DryRun: boolean; Log: TLogEvent): integer;
+
+implementation
+
+uses DateUtils, jsonparser;
+
+function LoadResults: TJSONArray;
+var
+  Data: TJSONData;
+begin
+  if not FileExists(ResultsFile) then Exit(TJSONArray.Create);
+  Data := ReadJSON(ResultsFile);
+  if not (Data is TJSONArray) then
+  begin
+    Data.Free;
+    raise EPkgError.Create('Invalid results file: ' + ResultsFile);
+  end;
+  Result := TJSONArray(Data);
+end;
+
+function UnsentResults: integer;
+var
+  List: TJSONArray;
+  I: integer;
+begin
+  Result := 0;
+  List := LoadResults;
+  try
+    for I := 0 to List.Count - 1 do
+      if (List[I] is TJSONObject) and not List.Objects[I].Get('sent', False) then Inc(Result);
+  finally
+    List.Free;
+  end;
+end;
+
+procedure KeepResult(E: TCatalogEntry; const Package, Outcome, Output: string; Build: TBuild; const Widgetset: string);
+var
+  List: TJSONArray;
+  Row, Environment: TJSONObject;
+  Log, Used: string;
+begin
+  Log := Output;
+  if Length(Log) > ResultLogLimit then Log := Copy(Log, Length(Log) - ResultLogLimit + 1, ResultLogLimit);
+  Used := Widgetset;
+  if Used = '' then Used := Build.DefaultWidgetset;
+  Environment := TJSONObject.Create(['lazarus', Build.Version, 'fpc', Build.CompilerVersion, 'os', Build.CompilerOS, 'cpu', Build.CompilerCPU, 'widgetset', Used]);
+  Row := TJSONObject.Create(['site', E.Site, 'key', E.Key, 'id', E.ID, 'commit', E.Commit, 'package', Package, 'outcome', Outcome,
+    'environment', Environment, 'log', Log, 'when', DateToISO8601(LocalTimeToUniversal(Now), True), 'sent', False]);
+  List := LoadResults;
+  try
+    List.Add(Row);
+    while List.Count > ResultKeepLimit do List.Delete(0);
+    WriteJSON(ResultsFile, List);
+  finally
+    List.Free;
+  end;
+end;
+
+{ What a server said when it did not save a report. }
+function Refusal(Status: integer; const Answer: string): string;
+var
+  Data: TJSONData;
+  S: string;
+begin
+  Result := '';
+  try
+    Data := GetJSON(Answer);
+    try
+      if Data is TJSONObject then
+        for S in ['error', 'message'] do
+          if (Result = '') and (TJSONObject(Data).Find(S) <> nil) then Result := TJSONObject(Data).Find(S).AsString;
+    finally
+      Data.Free;
+    end;
+  except
+    on Exception do Result := '';
+  end;
+  if Result = '' then Result := Trim(Copy(Answer, 1, 300));
+  if Result = '' then Result := 'no message';
+  Result := Result + ' (HTTP ' + IntToStr(Status) + ')';
+end;
+
+function Saved(const Answer: string): boolean;
+var
+  Data: TJSONData;
+begin
+  Result := False;
+  try
+    Data := GetJSON(Answer);
+    try
+      Result := (Data is TJSONObject) and (TJSONObject(Data).Find('saved') <> nil) and (TJSONObject(Data).Find('saved').JSONType = jtBoolean) and
+        TJSONObject(Data).Find('saved').AsBoolean;
+    finally
+      Data.Free;
+    end;
+  except
+    on Exception do Result := False;
+  end;
+end;
+
+function SendResults(Fetcher: TFetcher; Newest: integer; DryRun: boolean; Log: TLogEvent): integer;
+var
+  List: TJSONArray;
+  Row, Body: TJSONObject;
+  I, First, Status: integer;
+  Site, Token, Address, Answer, Title: string;
+  NoToken: TStringList;
+  Changed: boolean;
+
+  procedure Say(const S: string);
+  begin
+    if Assigned(Log) then Log(S);
+  end;
+
+begin
+  Result := 0;
+  Changed := False;
+  List := LoadResults;
+  NoToken := TStringList.Create;
+  try
+    First := 0;
+    if Newest > 0 then First := List.Count - Newest;
+    if First < 0 then First := 0;
+    for I := First to List.Count - 1 do
+    begin
+      if not (List[I] is TJSONObject) then Continue;
+      Row := List.Objects[I];
+      if Row.Get('sent', False) then Continue;
+      Inc(Result);
+      Site := Row.Get('site', '');
+      Title := Row.Get('package', '') + ' ' + Row.Get('outcome', '');
+      if Row.Get('id', int64(0)) <= 0 then
+      begin
+        Say('Report kept for later: ' + Title + '. The index gives no id for this entry. Run refresh and install again.');
+        Continue;
+      end;
+      Token := SiteToken(Site);
+      if Token = '' then
+      begin
+        if NoToken.IndexOf(Site) < 0 then
+        begin
+          NoToken.Add(Site);
+          Say('No API token is stored for ' + Site + '. Nothing was sent. Store your token with: ' + CommandName + ' site token ' + Site + ' <token>');
+        end;
+        Continue;
+      end;
+      Address := Site + '/api/catalog/' + IntToStr(Row.Get('id', int64(0))) + '/results';
+      Say('POST ' + Address + ' (' + Title + ')');
+      if DryRun then Continue;
+      Body := TJSONObject.Create(['commit', Row.Get('commit', ''), 'package', Row.Get('package', ''), 'outcome', Row.Get('outcome', ''),
+        'environment', Row.Objects['environment'].Clone, 'log', Row.Get('log', '')]);
+      try
+        try
+          Status := Fetcher.Post(Address, Token, Body.AsJSON, Answer);
+          if Saved(Answer) then
+          begin
+            Row.Booleans['sent'] := True;
+            Changed := True;
+            Dec(Result);
+            Say('Report saved: ' + Title);
+          end
+          else
+            Say('Report kept for later: ' + Title + '. The site answered: ' + Refusal(Status, Answer));
+        except
+          on X: Exception do Say('Report kept for later: ' + Title + '. ' + X.Message);
+        end;
+      finally
+        Body.Free;
+      end;
+    end;
+    if Changed then WriteJSON(ResultsFile, List);
+  finally
+    NoToken.Free;
+    List.Free;
+  end;
+end;
+
+end.

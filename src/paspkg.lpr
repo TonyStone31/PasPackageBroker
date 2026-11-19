@@ -8,6 +8,7 @@ uses
   pcCommon,
   pcIndex,
   pcBuilds,
+  pcReport,
   pcEngine;
 
 type
@@ -17,15 +18,20 @@ type
     Engine: TCompanion;
     Fetcher: THTTPFetcher;
     Build: TBuild;
-    JSONOutput, FPCOnly, Yes: boolean;
-    BuildName, LazarusDir, ConfigDir, PackagesRoot: string;
+    JSONOutput, FPCOnly, Yes, AllEntries, SendReport: boolean;
+    BuildName, LazarusDir, ConfigDir, PackagesRoot, GivenName: string;
     Options: TInstallOptions;
     procedure Parse;
     procedure PrintHelp;
     procedure PrintJSON(Data: TJSONData);
     procedure ChooseBuild;
     procedure ConfirmIDE;
+    function ConfirmCommands(Commands: TJSONArray): boolean;
     procedure Count(Minimum, Maximum: integer);
+    procedure SiteCommand;
+    procedure BuildsCommand;
+    procedure ShowEntry(E: TCatalogEntry);
+    procedure AfterRun;
   public
     procedure Log(const S: string);
     procedure Execute;
@@ -40,20 +46,25 @@ type
   begin
     WriteLn(ProductName);
     WriteLn('Usage: ', CommandName, ' <command> [options]');
-    WriteLn('  site add <url> | site list | site remove <url>');
-    WriteLn('  refresh | search <words> | show <name> | builds');
+    WriteLn('  site add <url> [--all] | site list | site remove <url>');
+    WriteLn('  site token <url> <token>   (a token of - is read from standard input)');
+    WriteLn('  refresh | search <words> | show <name>');
+    WriteLn('  builds | builds add --lazarus <dir> [--config <dir>] [--name <text>]');
+    WriteLn('  builds remove <name>');
     WriteLn('  list [--build <name> | --fpc]');
     WriteLn('  install <name> [--build <name> | --fpc] [--compile] [--install-ide]');
+    WriteLn('          [--allow-commands] [--widgetset <name>] [--report]');
     WriteLn('  outdated | update [<name>] | remove <name> [--build <name> | --fpc]');
+    WriteLn('  report');
     WriteLn('Options: --lazarus <dir> --config <dir> --packages-root <dir>');
-    WriteLn('         --json (reading commands), --dry-run, --yes, --help');
+    WriteLn('         --json (reading commands and install --dry-run), --dry-run, --yes, --help');
     WriteLn('An ambiguous package can be named as site|key. Quote the value in a shell.');
   end;
 
   procedure TCommandLine.Parse;
   var
     I, P: integer;
-    Token, Key, Value: string;
+    Token, Key, Value, Command: string;
 
     function TakeValue: string;
     begin
@@ -76,18 +87,25 @@ type
       P := Pos('=', Token);
       Key := Token;
       Value := '';
-      if P > 0 then
+      if (P > 0) and (Copy(Token, 1, 2) = '--') then
       begin
         Key := Copy(Token, 1, P - 1);
         Value := Copy(Token, P + 1, MaxInt);
-      end;
+      end
+      else
+        P := 0;
       if Key = '--build' then BuildName := TakeValue
       else if Key = '--lazarus' then LazarusDir := TakeValue
       else if Key = '--config' then ConfigDir := TakeValue
       else if Key = '--packages-root' then PackagesRoot := TakeValue
+      else if Key = '--name' then GivenName := TakeValue
+      else if Key = '--widgetset' then Options.Widgetset := TakeValue
       else if Token = '--json' then JSONOutput := True
       else if Token = '--fpc' then FPCOnly := True
       else if Token = '--yes' then Yes := True
+      else if Token = '--all' then AllEntries := True
+      else if Token = '--report' then SendReport := True
+      else if Token = '--allow-commands' then Options.AllowCommands := True
       else if Token = '--dry-run' then Options.DryRun := True
       else if Token = '--compile' then Options.Compile := True
       else if Token = '--install-ide' then Options.InstallIDE := True
@@ -96,24 +114,30 @@ type
         PrintHelp;
         Halt(0);
       end
-      else if (Token <> '') and (Token[1] = '-') then raise EUsage.Create('Unknown option: ' + Token)
+      else if (Length(Token) > 1) and (Token[1] = '-') then raise EUsage.Create('Unknown option: ' + Token)
       else
         Args.Add(Token);
       Inc(I);
     end;
     if Args.Count = 0 then raise EUsage.Create('A command is required. Use --help.');
-    if not ((Args[0] = 'site') or (Args[0] = 'refresh') or (Args[0] = 'search') or (Args[0] = 'show') or (Args[0] = 'builds') or
-      (Args[0] = 'list') or (Args[0] = 'install') or (Args[0] = 'outdated') or (Args[0] = 'update') or (Args[0] = 'remove')) then
-      raise EUsage.Create('Unknown command: ' + Args[0]);
+    Command := Args[0];
+    if not ((Command = 'site') or (Command = 'refresh') or (Command = 'search') or (Command = 'show') or (Command = 'builds') or
+      (Command = 'list') or (Command = 'install') or (Command = 'outdated') or (Command = 'update') or (Command = 'remove') or (Command = 'report')) then
+      raise EUsage.Create('Unknown command: ' + Command);
     if FPCOnly and ((BuildName <> '') or (LazarusDir <> '') or (ConfigDir <> '')) then
       raise EUsage.Create('--fpc cannot be combined with Lazarus build options');
     if (BuildName <> '') and (LazarusDir <> '') then raise EUsage.Create('Use --build or --lazarus');
     if (ConfigDir <> '') and (LazarusDir = '') then raise EUsage.Create('--config requires --lazarus');
-    if (Options.Compile or Options.InstallIDE) and not ((Args[0] = 'install') or (Args[0] = 'update')) then
+    if (Options.Compile or Options.InstallIDE) and not ((Command = 'install') or (Command = 'update')) then
       raise EUsage.Create('--compile and --install-ide apply to install and update');
-    if JSONOutput and not ((Args[0] = 'search') or (Args[0] = 'show') or (Args[0] = 'builds') or (Args[0] = 'list') or (Args[0] = 'outdated') or
-      ((Args[0] = 'site') and (Args.Count > 1) and (Args[1] = 'list'))) then
-      raise EUsage.Create('--json applies to reading commands');
+    if (Options.AllowCommands or SendReport or (Options.Widgetset <> '')) and not ((Command = 'install') or (Command = 'update')) then
+      raise EUsage.Create('--allow-commands, --widgetset and --report apply to install and update');
+    if AllEntries and not ((Command = 'site') and (Args.Count > 1) and (Args[1] = 'add')) then raise EUsage.Create('--all applies to site add');
+    if (GivenName <> '') and not ((Command = 'builds') and (Args.Count > 1) and (Args[1] = 'add')) then
+      raise EUsage.Create('--name applies to builds add');
+    if JSONOutput and not ((Command = 'search') or (Command = 'show') or ((Command = 'builds') and (Args.Count = 1)) or (Command = 'list') or
+      (Command = 'outdated') or ((Command = 'install') and Options.DryRun) or ((Command = 'site') and (Args.Count > 1) and (Args[1] = 'list'))) then
+      raise EUsage.Create('--json applies to reading commands and to install with --dry-run');
   end;
 
   procedure TCommandLine.Count(Minimum, Maximum: integer);
@@ -182,18 +206,210 @@ type
     if not SameText(Trim(Answer), 'y') and not SameText(Trim(Answer), 'yes') then raise EPkgError.Create('IDE rebuild canceled.');
   end;
 
+  { The engine has printed the commands.  --yes does not answer this. }
+  function TCommandLine.ConfirmCommands(Commands: TJSONArray): boolean;
+  var
+    Answer: string;
+  begin
+    Write('Let lazbuild run the ', Commands.Count, ' build command(s) listed above? [y/N] ');
+    Answer := '';
+    if not EOF(Input) then ReadLn(Answer);
+    WriteLn;
+    Result := SameText(Trim(Answer), 'y') or SameText(Trim(Answer), 'yes');
+  end;
+
+  { After a compile or IDE install: send its results or say how to. }
+  procedure TCommandLine.AfterRun;
+  begin
+    if Engine.NewResults = 0 then Exit;
+    if not SendReport then
+    begin
+      WriteLn('A report of this result can be sent to the catalog site with: ', CommandName, ' report');
+      Exit;
+    end;
+    try
+      Engine.Report(Engine.NewResults, False);
+    except
+      on E: Exception do WriteLn('The report was not sent: ', E.Message);
+    end;
+  end;
+
+  procedure TCommandLine.SiteCommand;
+  var
+    Sites: TStringList;
+    S, Token: string;
+    N: integer;
+    Data: TJSONArray;
+    C: char;
+  begin
+    Count(2, 4);
+    Sites := LoadSites;
+    try
+      if Args[1] = 'list' then
+      begin
+        Count(2, 2);
+        Data := TJSONArray.Create;
+        for S in Sites do if JSONOutput then Data.Add(S)
+          else
+          begin
+            Write(S);
+            if SiteWantsAll(S) then Write('  (all entries)');
+            if SiteToken(S) <> '' then Write('  (token stored)');
+            WriteLn;
+          end;
+        if JSONOutput then PrintJSON(Data)
+        else
+          Data.Free;
+      end
+      else if Args[1] = 'token' then
+      begin
+        Count(4, 4);
+        S := NormalizeSite(Args[2]);
+        Token := Args[3];
+        if Token = '-' then ReadLn(Token);
+        Token := Trim(Token);
+        if Token = '' then raise EUsage.Create('The token is empty');
+        for C in Token do if Ord(C) <= 32 then raise EUsage.Create('The token holds a space or control character');
+        // The token itself is never printed.
+        if Options.DryRun then WriteLn('Save the API token for ', S, ' in ', SettingsFile)
+        else
+        begin
+          SetSiteToken(S, Token);
+          WriteLn('The API token for ', S, ' is stored in ', SettingsFile);
+        end;
+      end
+      else
+      begin
+        Count(3, 3);
+        S := NormalizeSite(Args[2]);
+        N := Sites.IndexOf(S);
+        if Args[1] = 'add' then
+        begin
+          if N < 0 then Sites.Add(S);
+        end
+        else if Args[1] = 'remove' then
+        begin
+          if N >= 0 then Sites.Delete(N);
+        end
+        else
+          raise EUsage.Create('Unknown site command');
+        if Options.DryRun then WriteLn('Save site list: ', Sites.CommaText)
+        else
+        begin
+          SaveSites(Sites);
+          if Args[1] = 'add' then SetSiteWantsAll(S, AllEntries)
+          else
+          begin
+            SetSiteWantsAll(S, False);
+            if SiteToken(S) <> '' then SetSiteToken(S, '');
+          end;
+        end;
+      end;
+    finally
+      Sites.Free;
+    end;
+  end;
+
+  procedure TCommandLine.BuildsCommand;
+  var
+    Builds: TObjectList;
+    Data: TJSONArray;
+    B: TBuild;
+    I, Lazarus: integer;
+  begin
+    Count(1, 3);
+    if Args.Count > 1 then
+    begin
+      if Args[1] = 'add' then
+      begin
+        Count(2, 2);
+        if LazarusDir = '' then raise EUsage.Create('builds add needs --lazarus <dir>');
+        if Options.DryRun then WriteLn('Save build ', LazarusDir, ' in ', SettingsFile)
+        else
+          AddBuildByHand(LazarusDir, ConfigDir, GivenName);
+      end
+      else if Args[1] = 'remove' then
+      begin
+        Count(3, 3);
+        if Options.DryRun then WriteLn('Remove build ', Args[2], ' from ', SettingsFile)
+        else if not RemoveBuildByHand(Args[2]) then raise EPkgError.Create('No build added by hand has the name ' + Args[2]);
+      end
+      else
+        raise EUsage.Create('Unknown builds command');
+      Exit;
+    end;
+    Builds := DiscoverBuilds;
+    try
+      if JSONOutput then
+      begin
+        Data := TJSONArray.Create;
+        for I := 0 to Builds.Count - 1 do Data.Add(TBuild(Builds[I]).ToJSON);
+        PrintJSON(Data);
+        Exit;
+      end;
+      Lazarus := 0;
+      for I := 0 to Builds.Count - 1 do
+      begin
+        B := TBuild(Builds[I]);
+        WriteLn(B.ID, '  ', B.Name);
+        if B.Directory <> '' then
+        begin
+          Inc(Lazarus);
+          WriteLn('  Lazarus ', B.Version, '  ', B.Directory);
+          WriteLn('  config: ', B.Config);
+          WriteLn('  lazbuild: ', B.Lazbuild);
+        end;
+        Write('  compiler: ', B.Compiler, '  ', B.CompilerVersion);
+        if B.CompilerCPU <> '' then Write('  ', B.CompilerCPU, '-', B.CompilerOS);
+        WriteLn;
+        if B.CompilerConfig <> '' then WriteLn('  fpc.cfg: ', B.CompilerConfig)
+        else if B.Compiler <> '' then WriteLn('  fpc.cfg: none found');
+        WriteLn('  found: ', B.Source);
+      end;
+      if Lazarus = 0 then
+        WriteLn('No Lazarus build was found. Add one with: ', CommandName, ' builds add --lazarus <dir> [--config <dir>] [--name <text>]');
+    finally
+      Builds.Free;
+    end;
+  end;
+
+  procedure TCommandLine.ShowEntry(E: TCatalogEntry);
+  var
+    I: integer;
+    P: TCatalogPackage;
+    Requirement: TRequirement;
+    Lines: TStringList;
+    S: string;
+  begin
+    WriteLn(E.Title, ' (', E.Name, ')', E.Mark);
+    WriteLn(E.Summary);
+    WriteLn(E.Identity);
+    WriteLn(E.URL);
+    WriteLn('Release: ', E.Tag, ' ', E.Commit);
+    WriteLn('License: ', E.License);
+    for I := 0 to E.Packages.Count - 1 do
+    begin
+      P := TCatalogPackage(E.Packages[I]);
+      WriteLn('  ', P.Name, ' ', P.Version, '  ', KindName(P.Kind), '  ', P.Path, '/', P.Filename);
+      for Requirement in P.Requires do WriteLn('    requires ', Requirement.Name, ' ', Requirement.Minimum);
+    end;
+    Lines := TStringList.Create;
+    try
+      E.ResultLines(Lines);
+      for S in Lines do WriteLn(S);
+    finally
+      Lines.Free;
+    end;
+  end;
+
   procedure TCommandLine.Execute;
   var
     Command, S: string;
-    Sites: TStringList;
-    I, N: integer;
+    I: integer;
     List: TFPList;
     E: TCatalogEntry;
-    P: TCatalogPackage;
-    Requirement: TRequirement;
     Data: TJSONArray;
     ObjectData: TJSONObject;
-    Builds: TObjectList;
   begin
     Args := TStringList.Create;
     try
@@ -201,79 +417,23 @@ type
       Fetcher := THTTPFetcher.Create;
       Engine := TCompanion.Create(PackagesRoot, Fetcher);
       Engine.OnLog := @Log;
+      Engine.OnConfirmCommands := @ConfirmCommands;
       Command := Args[0];
-      if Command = 'site' then
-      begin
-        Count(2, 3);
-        Sites := LoadSites;
-        try
-          if Args[1] = 'list' then
-          begin
-            Count(2, 2);
-            Data := TJSONArray.Create;
-            for S in Sites do if JSONOutput then Data.Add(S)
-              else
-                WriteLn(S);
-            if JSONOutput then PrintJSON(Data)
-            else
-              Data.Free;
-          end
-          else
-          begin
-            Count(3, 3);
-            S := NormalizeSite(Args[2]);
-            N := Sites.IndexOf(S);
-            if Args[1] = 'add' then
-            begin
-              if N < 0 then Sites.Add(S);
-            end
-            else if Args[1] = 'remove' then
-            begin
-              if N >= 0 then Sites.Delete(N);
-            end
-            else
-              raise EUsage.Create('Unknown site command');
-            if Options.DryRun then WriteLn('Save site list: ', Sites.CommaText)
-            else
-              SaveSites(Sites);
-          end;
-        finally
-          Sites.Free;
-        end;
-      end
+      if Command = 'site' then SiteCommand
+      else if Command = 'builds' then BuildsCommand
       else if Command = 'refresh' then
       begin
         Count(1, 1);
         Engine.Refresh(Options.DryRun);
       end
-      else if Command = 'builds' then
+      else if Command = 'report' then
       begin
         Count(1, 1);
-        Builds := DiscoverBuilds;
-        Data := TJSONArray.Create;
-        try
-          for I := 0 to Builds.Count - 1 do
-          begin
-            ObjectData := TBuild(Builds[I]).ToJSON;
-            if JSONOutput then Data.Add(ObjectData)
-            else
-            begin
-              WriteLn(ObjectData.Get('id', ''), '  ', ObjectData.Get('name', ''));
-              WriteLn('  Lazarus ', ObjectData.Get('version', ''), '  ', ObjectData.Get('directory', ''));
-              WriteLn('  config: ', ObjectData.Get('config', ''));
-              WriteLn('  lazbuild: ', ObjectData.Get('lazbuild', ''));
-              WriteLn('  compiler: ', ObjectData.Get('compiler', ''), '  ', ObjectData.Get('compiler_version', ''));
-              ObjectData.Free;
-            end;
-          end;
-          if JSONOutput then
-          begin
-            PrintJSON(Data);
-            Data := nil;
-          end;
-        finally
-          Data.Free;
-          Builds.Free;
+        if UnsentResults = 0 then WriteLn('No results are waiting to be sent.')
+        else
+        begin
+          I := Engine.Report(0, Options.DryRun);
+          if (I > 0) and not Options.DryRun then raise EPkgError.Create(IntToStr(I) + ' result(s) were not sent and are kept for later.');
         end;
       end
       else if Command = 'list' then
@@ -312,7 +472,7 @@ type
               E := TCatalogEntry(List[I]);
               if JSONOutput then Data.Add(E.ToJSON)
               else
-                WriteLn(E.Name, '  ', E.Tag, '  ', E.Summary, '  [', E.Identity, ']');
+                WriteLn(E.Name, E.Mark, '  ', E.Tag, '  ', E.Summary, '  [', E.Identity, ']');
             end;
             if JSONOutput then
             begin
@@ -330,20 +490,7 @@ type
           E := Engine.Catalog.FindEntry(Args[1]);
           if JSONOutput then PrintJSON(E.ToJSON)
           else
-          begin
-            WriteLn(E.Title, ' (', E.Name, ')');
-            WriteLn(E.Summary);
-            WriteLn(E.Identity);
-            WriteLn(E.URL);
-            WriteLn('Release: ', E.Tag, ' ', E.Commit);
-            WriteLn('License: ', E.License);
-            for I := 0 to E.Packages.Count - 1 do
-            begin
-              P := TCatalogPackage(E.Packages[I]);
-              WriteLn('  ', P.Name, ' ', P.Version, ' kind=', P.Kind, '  ', P.Path, '/', P.Filename);
-              for Requirement in P.Requires do WriteLn('    requires ', Requirement.Name, ' ', Requirement.Minimum);
-            end;
-          end;
+            ShowEntry(E);
         end
         else if Command = 'install' then
         begin
@@ -352,8 +499,16 @@ type
           // A package's own name asks for that package, not all its entry holds.
           if not SameText(Args[1], E.Name) and (Args[1] <> E.Key) and (Args[1] <> E.Identity) then Options.Package := Args[1];
           ChooseBuild;
-          ConfirmIDE;
-          Engine.Install(E, Build, Options);
+          if JSONOutput then PrintJSON(Engine.InstallPlan(E, Build, Options))
+          else
+          begin
+            ConfirmIDE;
+            try
+              Engine.Install(E, Build, Options);
+            finally
+              AfterRun;
+            end;
+          end;
         end
         else if Command = 'outdated' then
         begin
@@ -375,7 +530,11 @@ type
           S := '';
           if Args.Count = 2 then S := Args[1];
           ConfirmIDE;
-          Engine.Update(S, Options);
+          try
+            Engine.Update(S, Options);
+          finally
+            AfterRun;
+          end;
         end
         else if Command = 'remove' then
         begin

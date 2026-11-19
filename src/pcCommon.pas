@@ -22,8 +22,14 @@ function ConfigRoot: string;
 function DataRoot: string;
 function CacheRoot: string;
 function UserHome: string;
+function SettingsFile: string;
+function ResultsFile: string;
+function SystemPath(const Path: string): string;
+function RealPath(const Path: string): string;
 function ReadText(const Filename: string): string;
-procedure WriteText(const Filename, Content: string);
+procedure WriteText(const Filename, Content: string; OwnerOnly: boolean = False);
+function LoadSettings: TJSONObject;
+procedure SaveSettings(Settings: TJSONObject);
 function ReadJSON(const Filename: string): TJSONData;
 procedure WriteJSON(const Filename: string; Data: TJSONData);
 function HashText(const S: string): string;
@@ -38,7 +44,7 @@ procedure SafeRelative(const S: string; AllowEmpty: boolean = False);
 procedure SafeComponent(const S: string);
 procedure CheckNoLinks(const Path: string);
 procedure DeleteTree(const Path: string);
-function RunCommand(const Exe: string; Args: TStrings; out Output: string): integer;
+function RunCommand(const Exe: string; Args: TStrings; out Output: string; const WorkDir: string = ''; TimeoutMS: integer = 0): integer;
 function CommandText(const Exe: string; Args: TStrings): string;
 function ExeSuffix: string;
 procedure SplitArguments(const Text: string; Args: TStrings);
@@ -145,6 +151,75 @@ Result := UserHome + 'Library/Caches/' + StateName;
   {$endif}
 end;
 
+function SettingsFile: string;
+begin
+  Result := ConfigRoot + PathDelim + 'settings.json';
+end;
+
+function ResultsFile: string;
+begin
+  Result := ExtractFileDir(DataRoot) + PathDelim + 'results.json';
+end;
+
+function SystemPath(const Path: string): string;
+begin
+  // A test can point the system folders at a tree of its own.
+  Result := GetEnvironmentVariable(UpperCase(StateName) + '_SYSTEM_ROOT') + Path;
+end;
+
+function RealPath(const Path: string): string;
+  {$ifdef unix}
+var
+  Rest, Done, Part, Target: string;
+  P, Hops: integer;
+  {$endif}
+begin
+  Result := ExcludeTrailingPathDelimiter(ExpandFileName(Path));
+  {$ifdef unix}
+  Hops := 0;
+  Rest := Result;
+  Done := '';
+  while Rest <> '' do
+  begin
+    P := PosEx('/', Rest, 2);
+    if P = 0 then P := Length(Rest) + 1;
+    Part := Copy(Rest, 1, P - 1);
+    Rest := Copy(Rest, P, MaxInt);
+    Target := fpReadLink(Done + Part);
+    if (Target <> '') and (Hops < 40) then
+    begin
+      Inc(Hops);
+      if Target[1] <> '/' then Target := Done + '/' + Target;
+      Rest := ExcludeTrailingPathDelimiter(ExpandFileName(Target + Rest));
+      Done := '';
+    end
+    else
+      Done := Done + Part;
+  end;
+  if Done <> '' then Result := Done;
+  {$endif}
+end;
+
+function LoadSettings: TJSONObject;
+var
+  Data: TJSONData;
+begin
+  if not FileExists(SettingsFile) then Exit(TJSONObject.Create);
+  Data := ReadJSON(SettingsFile);
+  if not (Data is TJSONObject) then
+  begin
+    Data.Free;
+    raise EPkgError.Create('Invalid settings file: ' + SettingsFile);
+  end;
+  Result := TJSONObject(Data);
+end;
+
+procedure SaveSettings(Settings: TJSONObject);
+begin
+  // The file can hold site tokens, so only its owner may read it.
+  WriteText(SettingsFile, Settings.FormatJSON, True);
+end;
+
 function ReadText(const Filename: string): string;
 var
   S: TFileStream;
@@ -159,7 +234,7 @@ begin
   end;
 end;
 
-procedure WriteText(const Filename, Content: string);
+procedure WriteText(const Filename, Content: string; OwnerOnly: boolean);
 var
   S: TFileStream;
   Temp: string;
@@ -169,8 +244,13 @@ begin
     raise EPkgError.Create('Cannot create folder for ' + Filename);
   Temp := GetTempFileName(ExtractFileDir(ExpandFileName(Filename)), '.write-');
   try
-    S := TFileStream.Create(Temp, fmCreate);
+    if OwnerOnly then S := TFileStream.Create(Temp, fmCreate, &600)
+    else
+      S := TFileStream.Create(Temp, fmCreate);
     try
+      {$ifdef unix}
+      if OwnerOnly then fpChmod(Temp, &600);
+      {$endif}
       if Content <> '' then S.WriteBuffer(Content[1], Length(Content));
     finally
       S.Free;
@@ -370,12 +450,13 @@ begin
   for S in Args do Result := Result + ' ' + AnsiQuotedStr(S, '"');
 end;
 
-function RunCommand(const Exe: string; Args: TStrings; out Output: string): integer;
+function RunCommand(const Exe: string; Args: TStrings; out Output: string; const WorkDir: string; TimeoutMS: integer): integer;
 var
   P: TProcess;
   Buffer: array[0..8191] of byte;
   N: longint;
   Chunk: string;
+  Started: QWord;
 begin
   Output := '';
   P := TProcess.Create(nil);
@@ -383,9 +464,18 @@ begin
     P.Executable := Exe;
     P.Parameters.Assign(Args);
     P.Options := [poUsePipes, poStderrToOutPut];
+    if WorkDir <> '' then P.CurrentDirectory := WorkDir;
     P.Execute;
     P.CloseInput;
+    Started := GetTickCount64;
     repeat
+      // A program that outlives its time limit is stopped and counts as failed.
+      if (TimeoutMS > 0) and (GetTickCount64 - Started > QWord(TimeoutMS)) then
+      begin
+        P.Terminate(1);
+        P.WaitOnExit;
+        Exit(-1);
+      end;
       while P.Output.NumBytesAvailable > 0 do
       begin
         N := P.Output.Read(Buffer, SizeOf(Buffer));

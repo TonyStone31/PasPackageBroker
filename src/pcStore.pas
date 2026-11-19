@@ -22,6 +22,8 @@ type
 
 procedure ExtractSafe(const ZipFile, Destination: string);
 procedure AddLPKPaths(const Filename, PackageRoot: string; Lines, Notes: TStrings);
+procedure AddLPKCommands(const Filename, PackageName: string; Commands: TJSONArray);
+procedure LPKRequires(const Filename: string; Names: TStrings);
 
 implementation
 
@@ -65,8 +67,9 @@ begin
   Name := Item.ArchiveFileName;
   SafeRelative(Name);
   Mode := Item.Attributes and $F000;
-  if Item.IsLink or ((Mode <> 0) and (Mode <> $8000) and (Mode <> $4000)) then
-    raise EPkgError.Create('ZIP contains a link or special file: ' + Name);
+  // links are left out by the caller; devices and the like refuse the archive
+  if not Item.IsLink and (Mode <> 0) and (Mode <> $8000) and (Mode <> $4000) and (Mode <> $A000) then
+    raise EPkgError.Create('ZIP contains a special file: ' + Name);
   if Copy(Name, 1, Length(Top) + 1) <> Top + '/' then raise EPkgError.Create('ZIP must have a single top folder');
   Result := Copy(Name, Length(Top) + 2, MaxInt);
   SafeRelative(Result, True);
@@ -104,13 +107,14 @@ var
   I, Slash: integer;
   Total: int64;
   Name, Rel: string;
-  Names: TStringList;
+  Names, Keep: TStringList;
 begin
   if DirectoryExists(Destination) then raise EPkgError.Create('Extraction folder already exists');
   CheckNoLinks(Destination);
   Z := TUnZipper.Create;
   Guard := TSafeExtractor.Create;
   Names := TStringList.Create;
+  Keep := TStringList.Create;
   try
     Z.FileName := ZipFile;
     Z.Examine;
@@ -126,6 +130,10 @@ begin
     for I := 0 to Z.Entries.Count - 1 do
     begin
       Rel := Guard.RelativeName(Z.Entries[I]);
+      // A link in an archive (an app bundle, a shortcut to a license) is
+      // never made here: a link could point anywhere.
+      if Z.Entries[I].IsLink or ((Z.Entries[I].Attributes and $F000) = $A000) then Continue;
+      Keep.Add(Z.Entries[I].ArchiveFileName);
       if Names.IndexOf(ExcludeTrailingPathDelimiter(Rel)) >= 0 then raise EPkgError.Create('Duplicate ZIP path: ' + Rel);
       Names.Add(ExcludeTrailingPathDelimiter(Rel));
       if (Z.Entries[I].Size < 0) or (Z.Entries[I].Size > ExpandedLimit - Total) then
@@ -136,12 +144,13 @@ begin
     Z.OnDoneStream := @Guard.DoneStream;
     if not ForceDirectories(Destination) then raise EPkgError.Create('Cannot create extraction folder');
     try
-      Z.UnZipAllFiles;
+      if Keep.Count > 0 then Z.UnZipFiles(Keep);
     except
       DeleteTree(Destination);
       raise;
     end;
   finally
+    Keep.Free;
     Names.Free;
     Guard.Free;
     Z.Free;
@@ -339,6 +348,52 @@ begin
         Prefix := '-Fi';
       Value := XMLValue(Paths, Field);
       for Item in Value.Split(';') do if Trim(Item) <> '' then AddPath(Trim(Item), Prefix);
+    end;
+  finally
+    Doc.Free;
+  end;
+end;
+
+{ The commands a package file tells Lazarus to run before and after it
+  compiles the package: CompilerOptions/Other/ExecuteBefore and
+  ExecuteAfter, each with a Command element holding a Value. }
+procedure AddLPKCommands(const Filename, PackageName: string; Commands: TJSONArray);
+var
+  Doc: TXMLDocument;
+  Other: TDOMNode;
+  Command, Moment: string;
+begin
+  ReadXMLFile(Doc, Filename);
+  try
+    Other := Child(Doc.DocumentElement, 'Package/CompilerOptions/Other');
+    for Moment in ['before', 'after'] do
+    begin
+      if Moment = 'before' then Command := Trim(XMLValue(Other, 'ExecuteBefore/Command'))
+      else
+        Command := Trim(XMLValue(Other, 'ExecuteAfter/Command'));
+      if Command <> '' then Commands.Add(TJSONObject.Create(['package', PackageName, 'file', Filename, 'when', Moment, 'command', Command]));
+    end;
+  finally
+    Doc.Free;
+  end;
+end;
+
+{ The package names a package file requires. }
+procedure LPKRequires(const Filename: string; Names: TStrings);
+var
+  Doc: TXMLDocument;
+  Item: TDOMNode;
+  Name: string;
+begin
+  ReadXMLFile(Doc, Filename);
+  try
+    Item := Child(Doc.DocumentElement, 'Package/RequiredPkgs');
+    if Item <> nil then Item := Item.FirstChild;
+    while Item <> nil do
+    begin
+      Name := XMLValue(Item, 'PackageName');
+      if Name <> '' then Names.Add(Name);
+      Item := Item.NextSibling;
     end;
   finally
     Doc.Free;
