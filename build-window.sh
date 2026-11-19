@@ -45,10 +45,43 @@ if [[ ! -f companion.rc || "$list" != "$(cat companion.rc)" ]]; then
   printf '%s\n' "$list" > companion.rc
 fi
 
+# The program links companion.res, the compiled form of that list.  It is
+# kept in the repository, so a stock FPC 3.2 builds the window as it is.
+# The resource compiler that reads a .rc file came with FPC 3.3.1: when
+# one is here, companion.res is made again after a change.
+stale=
+if [[ ! -f companion.res || companion.rc -nt companion.res ]]; then
+  stale=yes
+else
+  for file in companion.manifest VERSION images/*.png icons/*.png icons/*.ico; do
+    if [[ "$file" -nt companion.res ]]; then
+      stale=yes
+      break
+    fi
+  done
+fi
+if [[ -n "$stale" ]]; then
+  fpcres=${FPCRES:-$(command -v fpcres || true)}
+  if [[ -z "$fpcres" && -n "${FPC:-}" && -x "$(dirname "$FPC")/fpcres" ]]; then
+    fpcres=$(dirname "$FPC")/fpcres
+  fi
+  if [[ -n "$fpcres" ]] && "$fpcres" -of res -o companion.res.new companion.rc 2>/dev/null; then
+    mv companion.res.new companion.res
+  else
+    find . -maxdepth 1 -name companion.res.new -delete
+    if [[ ! -f companion.res ]]; then
+      echo "companion.res is missing and no fpcres that reads companion.rc was found (it comes with FPC 3.3.1). Set FPCRES." >&2
+      exit 1
+    fi
+    echo "Note: a picture, VERSION or the list changed, and no fpcres that reads companion.rc was found (it comes with FPC 3.3.1)." >&2
+    echo "The program is built with the companion.res that is here. Set FPCRES to make it again." >&2
+  fi
+fi
+
 # lazbuild does not look at the pictures. Compile the program again when
 # one of them is newer than the last build.
 if [[ -e bin/$name && -d lib ]]; then
-  for file in companion.rc companion.manifest VERSION images/*.png icons/*.png icons/*.ico; do
+  for file in companion.res companion.rc companion.manifest VERSION images/*.png icons/*.png icons/*.ico; do
     if [[ "$file" -nt "bin/$name" ]]; then
       find lib -name 'companion.compiled' -delete
       break

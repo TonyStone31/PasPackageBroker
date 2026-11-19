@@ -5,10 +5,19 @@ have and installs them through each build's own lazbuild. It has a window
 for exploring a catalog and a command line that does the same work. The
 engine under both is plain FPC with no GUI dependencies.
 
-Build with Free Pascal 3.3.1 and its RTL and FCL packages, including
-`fpsha256`. On Windows HTTPS uses the TLS and the certificate store of
-Windows itself, so no OpenSSL files are needed there. On Linux and macOS it
-uses the system OpenSSL libraries and certificate store.
+Build with Free Pascal and its RTL and FCL packages, including `fpsha256`.
+
+| Compiler | Command line | Window |
+| --- | --- | --- |
+| FPC 3.3.1 (trunk) | builds on Linux, Windows and macOS | builds with Lazarus trunk |
+| FPC 3.2.2 or 3.2.4 | builds. On Windows it then needs the OpenSSL DLLs, see below | builds with a stock Lazarus, from the `companion.res` in the repository |
+
+HTTPS on Linux and macOS uses the system OpenSSL libraries and certificate
+store. On Windows, built with FPC 3.3.1, it uses the TLS and the
+certificate store of Windows itself, so no OpenSSL files are needed. That
+unit came with FPC 3.3.1. Built with FPC 3.2 on Windows, the program uses
+OpenSSL instead: put the OpenSSL DLLs beside the program, and note that
+OpenSSL does not read the Windows certificate store by itself.
 
 ```sh
 ./build.sh
@@ -82,10 +91,14 @@ LAZBUILD=/path/to/lazbuild ./build-window.sh --pcp=/path/to/config
 
 This builds `bin/paspkg-gui`. `lazbuild companion.lpi` builds it as well.
 On macOS `./build-macos.sh` builds it for Cocoa and puts it into
-`dist/Package Companion.app`. The project compiles `companion.rc` with the
-resource compiler of FPC 3.3.1 (`-FF`). FPC 3.2 does not have it.
-`build-window.sh` also writes `companion.rc`, the list of pictures and the
-version compiled into the program. `companion.manifest` is the Windows
+`dist/Package Companion.app`. The program links `companion.res`, which
+holds the pictures and the version and is kept in the repository, so FPC
+3.2.2 and 3.2.4 build the window without a resource compiler.
+`build-window.sh` writes `companion.rc`, the list of pictures and the
+version, and compiles it into `companion.res` again when something changed
+and an `fpcres` that reads `.rc` files is on PATH (it comes with FPC 3.3.1;
+`FPCRES=/path/to/fpcres` names one). Without it the script says so and
+builds with the `companion.res` that is there. `companion.manifest` is the Windows
 manifest listed there: themed controls and sharp text on dense screens. Run it after changing `VERSION` or a
 picture in `images/` or `icons/`. The pictures `images/empty-96.png`,
 `images/building-96.png` and `images/installed-96.png` are optional, as are
@@ -120,12 +133,33 @@ paspkg install repo --build my-build --compile --allow-commands --report
 paspkg install repo --build my-build --install-ide
 paspkg install repo --build my-build --allow-unreviewed
 paspkg install repo --fpc
+paspkg install repo@v1.2.0 --build my-build
+paspkg install --from https://example.org/thing.zip --build my-build
+paspkg install --from ./thing.zip --package ThingPkg --allow-unlisted --fpc
+paspkg install --from ../some/folder --name Thing --fpc
 paspkg list --fpc
+paspkg versions repo
+paspkg which SynEdit
 paspkg outdated
 paspkg update repo
 paspkg update
+paspkg hold repo
+paspkg unhold repo
+paspkg rollback repo --build my-build
 paspkg remove repo --build my-build
 paspkg remove repo --fpc
+paspkg audit
+paspkg project init
+paspkg project add repo
+paspkg project add repo@v1.2.0
+paspkg project restore --build my-build --compile
+paspkg project check --build my-build
+paspkg export --build my-build > packages.json
+paspkg import packages.json --build other-build
+paspkg clean --dry-run
+paspkg clean --all-versions
+paspkg doctor
+paspkg config count-installs off
 paspkg report
 ```
 
@@ -139,10 +173,13 @@ skips that confirmation. `--widgetset <name>` is passed to lazbuild.
 files, or running lazbuild. With `--json` an install dry run prints the
 plan as data.
 
-`site list`, `search`, `show`, `builds`, `list`, and `outdated` accept
+`site list`, `search`, `show`, `builds`, `list`, `outdated`, `versions`,
+`which`, `audit`, `project check`, `clean`, `doctor` and `config` accept
 `--json`. Exit codes are 0 for success, 1 for a failed operation, and 2 for
-bad usage. Reading commands use the cached index. Run `refresh` to check
-for newer releases before `outdated` or `update`.
+bad usage. `audit`, `project check` and `doctor` also exit 1 when they find
+something, so a script can test them. Reading commands use the cached
+index. Run `refresh` to check for newer releases before `outdated` or
+`update`.
 
 `site add <url> --all` asks that site for its whole index, including
 entries the site has not reviewed. `search` and `show` mark those entries
@@ -161,6 +198,177 @@ reason: one with control characters in its key, tag, package names or
 dependency names, or without a commit and SHA-256 for its release. The rest
 of the index is kept. A name that is not a folder name ("Synopse PDF") is
 fine. The entry keeps its name and its files go into a folder made from it.
+
+## Withdrawn releases and removed entries
+
+A site can withdraw a release that turned out broken or harmful, and can
+stop offering an entry. Its index says so. After every `refresh`, what is
+installed is compared with that. `refresh`, `list`, `outdated`, `install`
+and `update` then print a warning that names the package, the site's note
+and what to do. `audit` lists only these findings and exits 1 when there
+is one. A withdrawn release is not installed: `install` refuses it and
+names `versions` for another one. A removed entry keeps working and gets
+no updates.
+
+In `--json` output the same facts are in the rows: `withdrawn`,
+`withdrawn_note` and `removed` in `list`, `installed_withdrawn` in
+`outdated`, a `withdrawn` list in the install plan, and for `audit` one
+object per finding with `kind`, `name`, `site`, `key`, `tag`, `commit`,
+`note`, `when`, `folder` and `advice`.
+
+## Versions, hold and rollback
+
+`versions <name>` asks the site for the releases of an entry and lists
+them newest first: tag, date, the first 12 digits of the commit, whether
+it can be installed from the catalog, and whether it was withdrawn. A
+release can be installed from the catalog only when the site has read its
+archive and so knows its size and SHA-256.
+
+`install <name>@<tag>` or `install <name>@<start of commit>` installs that
+release. Everything an install checks is checked: the SHA-256, the archive,
+the package files, the questions. Dependencies come from the catalog's
+current releases.
+
+`hold <name>` keeps `update` from moving an entry. `outdated` still lists
+it, marked "(held)". `unhold <name>` lets it move again.
+
+`update` keeps the release it replaced on disk. `rollback <name>` links
+that release again, for the build named with `--build` or `--lazarus`, or
+for compiler-only use with `--fpc`. The release that was in use is kept in
+turn, so a second `rollback` goes forward again. One earlier release is
+kept per build. `clean --all-versions` removes these copies. After a
+rollback, `hold` the entry or the next `update` moves it forward again.
+Lazarus keeps its link to the newer release as well, because lazbuild
+cannot remove a link: when Lazarus still opens the newer one, remove that
+link in Package Links.
+
+## A project file
+
+A project file lists the exact releases a project needs, so another
+computer installs the same ones.
+
+- `project init` writes an empty `paspkg.json` in the current folder.
+- `project add <name>` records the current release of an entry, and
+  `project add <name>@<tag or commit>` another one. What the entry requires
+  from the catalog is recorded before it. A package name records only that
+  package of its entry.
+- `project restore` installs exactly what the file lists, into the build
+  named with `--build` or `--lazarus`, or with `--fpc`. It needs no index:
+  each archive is fetched from the recorded address and checked against the
+  recorded size and SHA-256. The questions and the rules for package files
+  are those of any install. A release that the current index lists as
+  withdrawn is refused. `--allow-withdrawn` installs it with a warning.
+- `project check` compares the file with what the build has and exits 1
+  when they are not in step: `missing`, `different` (another release is
+  installed) or `withdrawn`.
+- `export` prints the same format for everything a build has from
+  catalogs, and `import <file>` restores from such a file.
+
+`--file <path>` names another file for the `project` commands.
+
+```json
+{
+  "format": 1,
+  "packages": [
+    {
+      "name": "repo",
+      "site": "https://example.org",
+      "key": "github.com/owner/repo",
+      "id": 12,
+      "offered": true,
+      "tag": "v1.2.0",
+      "commit": "0123456789abcdef0123456789abcdef01234567",
+      "released": "2026-10-29T12:15:39Z",
+      "zip": "https://example.org/files/repo-v1.2.0.zip",
+      "size": 48213,
+      "sha256": "64 hexadecimal digits",
+      "packages": [
+        { "name": "RepoPkg", "file": "repopkg.lpk", "path": "src", "version": "1.2.0.0", "kind": 2 }
+      ]
+    }
+  ]
+}
+```
+
+`format` is 1. Each object of `packages` is one release: `site` and `key`
+say which entry it is, `commit` is the full commit, `zip`, `size` and
+`sha256` are the archive, and the inner `packages` are the package files
+to link, in order, each with its `name`, its `file`, the folder `path`
+inside the archive, its `version` and its `kind` (0 run and design time,
+1 design time, 2 run time, 3 run time only). `offered` is false for an
+entry its site had not reviewed when it was recorded: a restore asks about
+it like an install does. `id`, `tag` and `released` are for people and for
+counting installs. Members the program does not know are ignored. The
+releases are installed in the order of the file, so what a package
+requires stands before it.
+
+## Which package has a unit
+
+`which <unit>` asks every configured site for the packages that hold a
+unit with that name, or one that starts with it, and prints each with its
+entry. Entries the site has not reviewed are marked. A site that cannot be
+asked is named and the others are still asked.
+
+## Packages from outside the catalog
+
+`install --from <zip address | zip file | folder>` installs a package that
+no catalog lists. The program says plainly that no catalog has checked it
+and asks before it fetches anything. `--allow-unlisted` answers that
+question. `--yes` does not.
+
+- The SHA-256 of the zip, or of the folder's files, is computed and
+  recorded. It also names the release, since there is no commit.
+- A folder is copied into the packages folder, without `.git`, `.svn` and
+  `.hg`. Links are left out, as in an archive.
+- Every rule for archives and for package files applies, and the questions
+  about build commands are asked as for any install.
+- The package files are found by the program. When there are several, it
+  asks which, or `--package <name>` names them (it can be given more than
+  once). `--name <text>` names the entry. Without it the name of the zip
+  or folder is used.
+- What the package requires is not fetched, because no catalog says where
+  that comes from. A line names each requirement the installation lacks.
+- From then on it is listed (marked "from no catalog"), removed and rolled
+  back like any other. Installing the same source again after it changed
+  makes a new release and keeps the earlier one for a rollback.
+  `outdated` and `update` skip it, and `export` leaves it out and says so.
+
+## Counting installs
+
+A catalog site can count how often a package is installed, as a measure of
+popularity. After the first successful install from a catalog, the program
+asks once: "Count this install for the package's popularity? Nothing about
+you is sent or kept." The answer is remembered. `config count-installs on`,
+`off` or `ask` changes it, and `config` shows it.
+
+What is sent with a yes is one request to the site with the commit of the
+release, with no token and nothing else about you. Nothing is sent without
+a yes. Nothing is sent for `--from` installs, updates or rollbacks. With
+the setting on `ask`, a run that is not at a terminal or prints `--json`
+sends nothing and leaves the question open. A count that fails never fails
+the install.
+
+## Clean and doctor
+
+`clean` removes what nothing needs any more and says how much space that
+freed: release folders that no build uses and no rollback or hold needs,
+downloads and folders left by an interrupted run, a lock whose program is
+gone, cached indexes of sites that are no longer configured, and kept
+answers of compilers that are gone. `--dry-run` only lists them.
+`--all-versions` also removes the releases kept for a rollback. A release
+that Lazarus still links to is kept.
+
+`doctor` looks at the program's own state and prints one line for each
+thing, starting with `ok`, `warning` or `problem`, and what to do about
+it: the state folders and whether they can be written, the settings file
+and who can read it, each site (whether it answers, whether its
+certificate is accepted, how old the saved index is, its format), each
+installation (where it was found, whether its versions are known, whether
+lazbuild is there and the config folder can be written), locks, results
+that were not sent, and anything installed that was withdrawn or removed.
+It exits 1 when there is a problem. It runs nothing it finds, and asks
+each site for its index with the saved tag, so a current index is not
+downloaded again.
 
 ## What the questions cover, and what they do not
 
@@ -270,8 +478,11 @@ target, widgetset, and for a failure the last 8000 bytes of output.
 API token from the site. Store it with `site token <url> <token>`. A token
 of `-` is read from standard input, which keeps it out of the shell
 history. The token is kept in `settings.json` in the config folder, readable
-by you only, and is never printed. Without a token nothing is sent. A
-result the site does not accept is kept for a later `report`.
+by you only, and is never printed. On Linux and macOS that is the file's
+mode. On Windows the file gets an access list with one rule, full access
+for your own account, and takes nothing over from its folder. Without a
+token nothing is sent. A result the site does not accept is kept for a
+later `report`.
 
 A token is stored and sent only for an https site. The exception is a test
 site on this computer or a private network (localhost, 10.x, 172.16 to
@@ -316,12 +527,12 @@ Lazarus changes go through the selected build's lazbuild. Its command line
 has no link-removal operation. When a package remains linked or installed
 in the IDE, `remove` retains the files and explains how to remove the link
 and IDE installation in Lazarus. Run `remove` again afterward. Updates put
-the new release beside the old one and retain files that remain linked.
-Removal does not automatically remove dependencies.
+the new release beside the old one and keep the old one for a rollback
+until `clean`. Removal does not automatically remove dependencies.
 
 A lock prevents simultaneous package changes under the same packages root.
-After an interrupted process, remove its `.paspkg-lock` directory only after
-confirming that no package operation is running. Settings, the site list
+The lock records the process that made it. A lock whose process is gone is
+taken over by the next run, and `clean` removes it. Settings, the site list
 and kept results are changed under a second, short lock, so two copies
 running at once do not lose each other's changes.
 

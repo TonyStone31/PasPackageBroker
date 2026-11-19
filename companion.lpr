@@ -15,8 +15,10 @@ uses
   pcwAddBuild,
   pcwMain;
 
-  // The pictures and the version, listed by build-window.sh.
-  {$R companion.rc}
+  // The pictures and the version.  build-window.sh lists them in
+  // companion.rc and compiles that into companion.res, which is kept in the
+  // repository so that a compiler without a resource compiler can link it.
+  {$R companion.res}
 
 begin
   RequireDerivedFormResource := True;

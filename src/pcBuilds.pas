@@ -55,6 +55,9 @@ procedure AskBuild(B: TBuild);
 { Version and target of a compiler from where it lies and from the
   version file of its sources.  '' for what cannot be told. }
 procedure CompilerFromFiles(const Compiler: string; out Version, CPU, OS: string);
+{ Drops the kept answers of programs that are gone.  Returns how many
+  there were.  A dry run only counts them. }
+function PruneAnswers(DryRun: boolean): integer;
 function ConfigOf(const Executable, Arguments, Directory: string): string;
 function DefaultLazarusConfig: string;
 function CompilerConfigFile(const Compiler: string): string;
@@ -551,6 +554,39 @@ begin
       WriteJSON(KeptFile, All);
     finally
       All.Free;
+    end;
+  finally
+    UnlockState;
+  end;
+end;
+
+function PruneAnswers(DryRun: boolean): integer;
+var
+  Data: TJSONData;
+  All: TJSONObject;
+  I: integer;
+begin
+  Result := 0;
+  if not FileExists(KeptFile) then Exit;
+  LockState;
+  try
+    try
+      Data := ReadJSON(KeptFile);
+    except
+      on Exception do Exit;
+    end;
+    try
+      if not (Data is TJSONObject) then Exit;
+      All := TJSONObject(Data);
+      for I := All.Count - 1 downto 0 do
+        if not FileExists(All.Names[I]) then
+        begin
+          Inc(Result);
+          if not DryRun then All.Delete(I);
+        end;
+      if (Result > 0) and not DryRun then WriteJSON(KeptFile, All);
+    finally
+      Data.Free;
     end;
   finally
     UnlockState;

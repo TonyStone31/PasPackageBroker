@@ -16,6 +16,8 @@ type
     Entry: TCatalogEntry;
     Filename, Path, Name, Version, Description, Author, License: string;
     Kind: integer;
+    // How many units the site found in the package.
+    Units: int64;
     Requires: TRequirements;
   end;
 
@@ -35,6 +37,8 @@ type
     // ('' when none) and members who marked it interesting.
     Stars, Ratings, Interest: int64;
     Rating: string;
+    // Installs the site has counted and members who asked for the entry.
+    Installs, Requests: int64;
     Packages: TObjectList;
     constructor Create;
     destructor Destroy; override;
@@ -56,6 +60,8 @@ type
     function Fetch(const URL, ETag: string; Dest: TStream; Limit: int64; out NewETag: string): integer; virtual; abstract;
     // Sends a JSON body with a bearer token and returns the status and answer.
     function Post(const URL, Token, Body: string; out Answer: string): integer; virtual; abstract;
+    // Sends form fields with no token and nothing else about the sender.
+    function PostForm(const URL, Fields: string; out Answer: string): integer; virtual; abstract;
   end;
 
   THTTPFetcher = class(TFetcher)
@@ -64,6 +70,7 @@ type
     procedure CheckRedirect(Sender: TObject; const ASrc: string; var ADest: string);
     function Fetch(const URL, ETag: string; Dest: TStream; Limit: int64; out NewETag: string): integer; override;
     function Post(const URL, Token, Body: string; out Answer: string): integer; override;
+    function PostForm(const URL, Fields: string; out Answer: string): integer; override;
   end;
 
   TCatalog = class
@@ -71,6 +78,14 @@ type
     Entries: TObjectList;
     // Entries left out because they cannot be used, each with the reason.
     Skipped: TStringList;
+    // Releases the sites pulled: objects with site, key, commit, tag, note, when.
+    Withdrawn: TJSONArray;
+    // Entries the sites no longer offer, each as site, a tab and the key.
+    Removed: TStringList;
+    { Whether a site pulled this release of an entry.  Commits match when
+      one starts with the other. }
+    function IsWithdrawn(const Site, Key, Commit: string; out Note, When: string): boolean;
+    function IsRemoved(const Site, Key: string): boolean;
     constructor Create;
     destructor Destroy; override;
     procedure Parse(const Text, Site: string);
@@ -97,6 +112,28 @@ type
 
 const
   ReadmeLimit = 4 * 1024 * 1024;
+  // The most a releases or units answer may hold.
+  AnswerLimit = 8 * 1024 * 1024;
+
+{ The packages of a release as the index and the releases route give
+  them, added to E.  Raises for one that cannot be used. }
+procedure ReadPackages(E: TCatalogEntry; Packages: TJSONArray);
+{ The releases of an entry from its site, newest first: an object with
+  offered and releases.  Each release has tag, commit, released, zip,
+  size, sha256, moved, withdrawn, withdrawn_note, packages and installable.
+  Text that is shown is made printable.  The caller frees it. }
+function FetchReleases(E: TCatalogEntry; Fetcher: TFetcher): TJSONObject;
+{ A copy of E that stands for one of its releases.  The caller frees it. }
+function ReleaseEntry(E: TCatalogEntry; Release: TJSONObject): TCatalogEntry;
+{ The packages a site knows to hold a unit: objects with unit, package,
+  entry (id, key, name, offered) and site.  At most 50, exact names first. }
+function FetchUnits(const Site, Query: string; AllEntries: boolean; Fetcher: TFetcher): TJSONArray;
+{ Tells the site that a release was installed.  True when it was counted. }
+function CountInstall(E: TCatalogEntry; Fetcher: TFetcher): boolean;
+{ Text for a query or a form field. }
+function URLEncoded(const S: string): string;
+{ The file a site's index is kept in between runs. }
+function CacheFile(const Site: string): string;
 
 function NormalizeSite(const URL: string): string;
 function LoadSites: TStringList;
@@ -126,8 +163,9 @@ function EnvironmentText(Data: TJSONData): string;
 implementation
 
 uses fphttpclient,
-  // HTTPS: Windows has its own TLS and certificate store.  Elsewhere OpenSSL.
-  {$ifdef windows}schannelsslsockets{$else}opensslsockets{$endif},
+  // HTTPS: Windows has its own TLS and certificate store, in a unit that
+  // came with FPC 3.3.1.  Elsewhere, and with an older compiler, OpenSSL.
+  {$if defined(windows) and (FPC_FULLVERSION >= 30301)}schannelsslsockets{$else}opensslsockets{$endif},
   jsonparser, StrUtils;
 
 type
@@ -230,6 +268,49 @@ begin
     Request.Free;
     Client.Free;
   end;
+end;
+
+function THTTPFetcher.PostForm(const URL, Fields: string; out Answer: string): integer;
+var
+  Client: TFPHTTPClient;
+  Request, Response: TStringStream;
+  Bounded: TLimitedStream;
+begin
+  if not (AnsiStartsText('https://', URL) or AnsiStartsText('http://', URL)) then
+    raise EPkgError.Create('Only HTTP and HTTPS URLs are supported');
+  Client := TFPHTTPClient.Create(nil);
+  Request := TStringStream.Create(Fields);
+  Response := TStringStream.Create('');
+  Bounded := TLimitedStream.Create(Response, 64 * 1024);
+  try
+    // No token, no cookie, no redirect: the form fields are all that is sent.
+    Client.AllowRedirect := False;
+    Client.ConnectTimeout := 15000;
+    Client.IOTimeout := 30000;
+    Client.VerifySSLCertificate := True;
+    Client.AddHeader('User-Agent', CommandName + '/1');
+    Client.AddHeader('Content-Type', 'application/x-www-form-urlencoded');
+    Client.RequestBody := Request;
+    Client.HTTPMethod('POST', URL, Bounded, []);
+    Result := Client.ResponseStatusCode;
+    Answer := Response.DataString;
+  finally
+    Bounded.Free;
+    Response.Free;
+    Request.Free;
+    Client.Free;
+  end;
+end;
+
+function URLEncoded(const S: string): string;
+var
+  C: char;
+begin
+  Result := '';
+  for C in S do
+    if C in ['A'..'Z', 'a'..'z', '0'..'9', '-', '_', '.', '~'] then Result := Result + C
+    else
+      Result := Result + '%' + IntToHex(Ord(C), 2);
 end;
 
 function KindName(Kind: integer): string;
@@ -556,7 +637,8 @@ var
   I: integer;
 begin
   Result := TJSONObject.Create(['site', Site, 'id', ID, 'key', Key, 'name', Name, 'title', Title, 'summary', Summary, 'url', URL, 'forge',
-    Forge, 'license', License, 'categories', Categories, 'page', Page, 'offered', Offered, 'stars', Stars, 'ratings', Ratings, 'rating', Rating, 'interest', Interest]);
+    Forge, 'license', License, 'categories', Categories, 'page', Page, 'offered', Offered, 'stars', Stars, 'ratings', Ratings, 'rating',
+    Rating, 'interest', Interest, 'installs', Installs, 'requests', Requests]);
   L := TJSONObject.Create(['tag', Tag, 'commit', Commit, 'released', Released, 'zip', ZipURL, 'size', Size, 'sha256', SHA256, 'moved', Moved]);
   Result.Add('latest', L);
   if Results <> nil then L.Add('results', Results.Clone);
@@ -566,7 +648,7 @@ begin
   begin
     P := TCatalogPackage(Packages[I]);
     O := TJSONObject.Create(['file', P.Filename, 'path', P.Path, 'name', P.Name, 'version', P.Version, 'kind', P.Kind, 'description',
-      P.Description, 'author', P.Author, 'license', P.License]);
+      P.Description, 'author', P.Author, 'license', P.License, 'units', P.Units]);
     A.Add(O);
     R := TJSONArray.Create;
     O.Add('requires', R);
@@ -624,13 +706,116 @@ begin
   inherited Create;
   Entries := TObjectList.Create(True);
   Skipped := TStringList.Create;
+  Withdrawn := TJSONArray.Create;
+  Removed := TStringList.Create;
+end;
+
+function TCatalog.IsWithdrawn(const Site, Key, Commit: string; out Note, When: string): boolean;
+var
+  I: integer;
+  O: TJSONObject;
+  Theirs, Ours: string;
+begin
+  Result := False;
+  Note := '';
+  When := '';
+  Ours := LowerCase(Commit);
+  if Ours = '' then Exit;
+  for I := 0 to Withdrawn.Count - 1 do
+  begin
+    O := Withdrawn.Objects[I];
+    Theirs := O.Get('commit', '');
+    if (O.Get('site', '') = Site) and (O.Get('key', '') = Key) and ((Pos(Theirs, Ours) = 1) or (Pos(Ours, Theirs) = 1)) then
+    begin
+      Note := O.Get('note', '');
+      When := O.Get('when', '');
+      Exit(True);
+    end;
+  end;
+end;
+
+function TCatalog.IsRemoved(const Site, Key: string): boolean;
+begin
+  Result := Removed.IndexOf(Site + #9 + Key) >= 0;
 end;
 
 destructor TCatalog.Destroy;
 begin
+  Removed.Free;
+  Withdrawn.Free;
   Entries.Free;
   Skipped.Free;
   inherited Destroy;
+end;
+
+// Text that is only shown: control characters become visible codes.
+function Shown(O: TJSONObject; const Member: string): string;
+begin
+  Result := Printable(O.Get(Member, ''));
+end;
+
+// A name that is typed, compared or sent: one with control characters is refused.
+function Plain(O: TJSONObject; const Member, What: string): string;
+begin
+  Result := O.Get(Member, '');
+  if HasControls(Result) then raise EPkgError.Create('Control character in ' + What);
+end;
+
+function IsHex(const S: string; Least, Most: integer): boolean;
+var
+  C: char;
+begin
+  Result := (Length(S) >= Least) and (Length(S) <= Most);
+  for C in S do if not (C in ['0'..'9', 'a'..'f', 'A'..'F']) then Result := False;
+end;
+
+procedure ReadPackages(E: TCatalogEntry; Packages: TJSONArray);
+var
+  Requires: TJSONArray;
+  PO, RO: TJSONObject;
+  P: TCatalogPackage;
+  J, K: integer;
+begin
+  for J := 0 to Packages.Count - 1 do
+  begin
+    if not (Packages[J] is TJSONObject) then raise EPkgError.Create('Invalid package');
+    PO := TJSONObject(Packages[J]);
+    P := TCatalogPackage.Create;
+    E.Packages.Add(P);
+    P.Entry := E;
+    P.Filename := PO.Get('file', '');
+    P.Path := PO.Get('path', '');
+    P.Name := Plain(PO, 'name', 'a package name');
+    P.Version := PO.Get('version', '');
+    P.Kind := PO.Get('kind', 2);
+    P.Units := PO.Get('units', int64(0));
+    P.Description := Shown(PO, 'description');
+    P.Author := Shown(PO, 'author');
+    P.License := Shown(PO, 'license');
+    if (P.Name = '') or (P.Filename = '') then raise EPkgError.Create('Package needs name and file');
+    if (Pos('/', P.Name) > 0) or (Pos('\', P.Name) > 0) then raise EPkgError.Create('Path separator in a package name');
+    SafeRelative(P.Path, True);
+    SafeComponent(P.Filename);
+    if ExtractFileExt(LowerCase(P.Filename)) <> '.lpk' then raise EPkgError.Create('Package file must end in .lpk');
+    if (P.Kind < 0) or (P.Kind > 3) then raise EPkgError.Create('Invalid package kind');
+    CompareVersions(P.Version, '');
+    Requires := PO.Get('requires', TJSONArray(nil));
+    if Requires <> nil then
+    begin
+      SetLength(P.Requires, Requires.Count);
+      for K := 0 to Requires.Count - 1 do
+      begin
+        if not (Requires[K] is TJSONObject) then raise EPkgError.Create('Invalid dependency');
+        RO := TJSONObject(Requires[K]);
+        P.Requires[K].Name := Plain(RO, 'name', 'a dependency name');
+        if P.Requires[K].Name = '' then raise EPkgError.Create('Dependency needs a name');
+        if (Pos('/', P.Requires[K].Name) > 0) or (Pos('\', P.Requires[K].Name) > 0) then
+          raise EPkgError.Create('Path separator in a dependency name');
+        P.Requires[K].Minimum := RO.Get('min', '');
+        CompareVersions(P.Requires[K].Minimum, '');
+      end;
+    end;
+  end;
 end;
 
 procedure TCatalog.Parse(const Text, Site: string);
@@ -645,34 +830,11 @@ var
   Keys, Folders: TFPStringHashTable;
   Name: string;
 
-// Text that is only shown: control characters become visible codes.
-  function Shown(O: TJSONObject; const Member: string): string;
-  begin
-    Result := Printable(O.Get(Member, ''));
-  end;
-
-  // A name that is typed, compared or sent: one with control characters is refused.
-  function Plain(O: TJSONObject; const Member, What: string): string;
-  begin
-    Result := O.Get(Member, '');
-    if HasControls(Result) then raise EPkgError.Create('Control character in ' + What);
-  end;
-
-  function IsHex(const S: string; Least, Most: integer): boolean;
-  var
-    C: char;
-  begin
-    Result := (Length(S) >= Least) and (Length(S) <= Most);
-    for C in S do if not (C in ['0'..'9', 'a'..'f', 'A'..'F']) then Result := False;
-  end;
-
-  { One entry of the index.  Raises when it cannot be used. }
+{ One entry of the index.  Raises when it cannot be used. }
   procedure ReadEntry(O: TJSONObject);
   var
-    Packages, Requires: TJSONArray;
-    L, PO, RO: TJSONObject;
-    P: TCatalogPackage;
-    J, K: integer;
+    Packages: TJSONArray;
+    L: TJSONObject;
   begin
     E.Site := NormalizeSite(Site);
     E.ID := O.Get('id', int64(0));
@@ -690,6 +852,8 @@ var
     E.Ratings := O.Get('ratings', int64(0));
     E.Interest := O.Get('interest', int64(0));
     E.Rating := Shown(O, 'rating');
+    E.Installs := O.Get('installs', int64(0));
+    E.Requests := O.Get('requests', int64(0));
     if (E.Key = '') or (E.Name = '') then raise EPkgError.Create('Entry needs key and name');
     if Keys.Find(E.Key) <> nil then raise EPkgError.Create('Duplicate catalog entry: ' + E.Identity);
     L := O.Get('latest', TJSONObject(nil));
@@ -706,45 +870,7 @@ var
     if L.Get('results', TJSONArray(nil)) <> nil then E.Results := TJSONArray(L.Arrays['results'].Clone);
     Packages := L.Get('packages', TJSONArray(nil));
     if Packages = nil then Exit;
-    for J := 0 to Packages.Count - 1 do
-    begin
-      if not (Packages[J] is TJSONObject) then raise EPkgError.Create('Invalid package');
-      PO := TJSONObject(Packages[J]);
-      P := TCatalogPackage.Create;
-      E.Packages.Add(P);
-      P.Entry := E;
-      P.Filename := PO.Get('file', '');
-      P.Path := PO.Get('path', '');
-      P.Name := Plain(PO, 'name', 'a package name');
-      P.Version := PO.Get('version', '');
-      P.Kind := PO.Get('kind', 2);
-      P.Description := Shown(PO, 'description');
-      P.Author := Shown(PO, 'author');
-      P.License := Shown(PO, 'license');
-      if (P.Name = '') or (P.Filename = '') then raise EPkgError.Create('Package needs name and file');
-      if (Pos('/', P.Name) > 0) or (Pos('\', P.Name) > 0) then raise EPkgError.Create('Path separator in a package name');
-      SafeRelative(P.Path, True);
-      SafeComponent(P.Filename);
-      if ExtractFileExt(LowerCase(P.Filename)) <> '.lpk' then raise EPkgError.Create('Package file must end in .lpk');
-      if (P.Kind < 0) or (P.Kind > 3) then raise EPkgError.Create('Invalid package kind');
-      CompareVersions(P.Version, '');
-      Requires := PO.Get('requires', TJSONArray(nil));
-      if Requires <> nil then
-      begin
-        SetLength(P.Requires, Requires.Count);
-        for K := 0 to Requires.Count - 1 do
-        begin
-          if not (Requires[K] is TJSONObject) then raise EPkgError.Create('Invalid dependency');
-          RO := TJSONObject(Requires[K]);
-          P.Requires[K].Name := Plain(RO, 'name', 'a dependency name');
-          if P.Requires[K].Name = '' then raise EPkgError.Create('Dependency needs a name');
-          if (Pos('/', P.Requires[K].Name) > 0) or (Pos('\', P.Requires[K].Name) > 0) then
-            raise EPkgError.Create('Path separator in a dependency name');
-          P.Requires[K].Minimum := RO.Get('min', '');
-          CompareVersions(P.Requires[K].Minimum, '');
-        end;
-      end;
-    end;
+    ReadPackages(E, Packages);
   end;
 
 begin
@@ -796,12 +922,167 @@ begin
     for I := Skipped.Count - 1 downto 0 do
       if Pos(NormalizeSite(Site) + #9, Skipped[I]) = 1 then Skipped.Delete(I);
     Skipped.AddStrings(Left);
+    // What the site pulled or no longer offers replaces what it said before.
+    for I := Withdrawn.Count - 1 downto 0 do
+      if Withdrawn.Objects[I].Get('site', '') = NormalizeSite(Site) then Withdrawn.Delete(I);
+    for I := Removed.Count - 1 downto 0 do
+      if Pos(NormalizeSite(Site) + #9, Removed[I]) = 1 then Removed.Delete(I);
+    Items := TJSONObject(Root).Get('withdrawn', TJSONArray(nil));
+    if Items <> nil then
+      for I := 0 to Items.Count - 1 do
+        if (Items[I] is TJSONObject) and IsHex(TJSONObject(Items[I]).Get('commit', ''), 7, 64) and (TJSONObject(Items[I]).Get('key', '') <> '') then
+          Withdrawn.Add(TJSONObject.Create(['site', NormalizeSite(Site), 'key', Printable(TJSONObject(Items[I]).Get('key', '')), 'commit',
+            LowerCase(TJSONObject(Items[I]).Get('commit', '')), 'tag', Shown(TJSONObject(Items[I]), 'tag'), 'note', Shown(TJSONObject(Items[I]), 'note'),
+            'when', Shown(TJSONObject(Items[I]), 'when')]));
+    Items := TJSONObject(Root).Get('removed', TJSONArray(nil));
+    if Items <> nil then
+      for I := 0 to Items.Count - 1 do
+        if Items[I].JSONType = jtString then Removed.Add(NormalizeSite(Site) + #9 + Items[I].AsString);
   finally
     Folders.Free;
     Keys.Free;
     Left.Free;
     Temp.Free;
     Root.Free;
+  end;
+end;
+
+{ A JSON answer of a site route, or an error that names the route. }
+function FetchJSON(const Address, What: string; Fetcher: TFetcher): TJSONData;
+var
+  Body: TStringStream;
+  Status: integer;
+  ETag: string;
+begin
+  Result := nil;
+  Body := TStringStream.Create('');
+  try
+    Status := Fetcher.Fetch(Address, '', Body, AnswerLimit, ETag);
+    if Status <> 200 then raise EPkgError.CreateFmt('The %s request failed: HTTP %d', [What, Status]);
+    try
+      Result := GetJSON(Body.DataString);
+    except
+      on EJSON do raise EPkgError.Create('The site sent a ' + What + ' answer that is not JSON');
+      on EParserError do raise EPkgError.Create('The site sent a ' + What + ' answer that is not JSON');
+    end;
+  finally
+    Body.Free;
+  end;
+end;
+
+function FetchReleases(E: TCatalogEntry; Fetcher: TFetcher): TJSONObject;
+var
+  Data: TJSONData;
+  List, Packages: TJSONArray;
+  I: integer;
+  R, Row: TJSONObject;
+begin
+  if E.ID <= 0 then raise EPkgError.Create('The index gives no number for ' + E.Name + ', so its releases cannot be asked for.');
+  Data := FetchJSON(E.Site + '/api/catalog/' + IntToStr(E.ID) + '/releases', 'releases', Fetcher);
+  try
+    if not (Data is TJSONObject) then raise EPkgError.Create('The site sent a releases answer that is not a JSON object');
+    Result := TJSONObject.Create(['offered', TJSONObject(Data).Get('offered', True), 'releases', TJSONArray.Create]);
+    List := TJSONObject(Data).Get('releases', TJSONArray(nil));
+    if List = nil then Exit;
+    for I := 0 to List.Count - 1 do
+    begin
+      if not (List[I] is TJSONObject) then Continue;
+      R := TJSONObject(List[I]);
+      // A release with a commit that is not one, or control characters in what is typed, is left out.
+      if not IsHex(R.Get('commit', ''), 7, 64) or HasControls(R.Get('tag', '')) or HasControls(R.Get('zip', '')) then Continue;
+      Row := TJSONObject.Create(['tag', R.Get('tag', ''), 'commit', LowerCase(R.Get('commit', '')), 'released', Shown(R, 'released'), 'zip',
+        R.Get('zip', ''), 'size', R.Get('size', int64(0)), 'sha256', LowerCase(R.Get('sha256', '')), 'moved', R.Get('moved', False),
+        'withdrawn', R.Get('withdrawn', False), 'withdrawn_note', Shown(R, 'withdrawn_note')]);
+      Packages := R.Get('packages', TJSONArray(nil));
+      if Packages <> nil then Row.Add('packages', Packages.Clone)
+      else
+        Row.Add('packages', TJSONArray.Create);
+      // Only a release whose archive the site has read can be installed.
+      Row.Add('installable', (Row.Get('size', int64(0)) > 0) and IsHex(Row.Get('sha256', ''), 64, 64) and (Row.Get('zip', '') <> '') and
+        IsHex(Row.Get('commit', ''), 12, 64));
+      Result.Arrays['releases'].Add(Row);
+    end;
+  finally
+    Data.Free;
+  end;
+end;
+
+function ReleaseEntry(E: TCatalogEntry; Release: TJSONObject): TCatalogEntry;
+begin
+  Result := TCatalogEntry.Create;
+  try
+    Result.Site := E.Site;
+    Result.Key := E.Key;
+    Result.Name := E.Name;
+    Result.Folder := E.Folder;
+    Result.ID := E.ID;
+    Result.Title := E.Title;
+    Result.Summary := E.Summary;
+    Result.URL := E.URL;
+    Result.License := E.License;
+    Result.Offered := E.Offered;
+    Result.Tag := Release.Get('tag', '');
+    Result.Commit := Release.Get('commit', '');
+    Result.Released := Release.Get('released', '');
+    Result.ZipURL := Release.Get('zip', '');
+    Result.Size := Release.Get('size', int64(0));
+    Result.SHA256 := Release.Get('sha256', '');
+    Result.Moved := Release.Get('moved', False);
+    if not IsHex(Result.Commit, 12, 64) then raise EPkgError.Create('The commit is missing or not hexadecimal');
+    if not IsHex(Result.SHA256, 64, 64) or (Result.Size <= 0) or (Result.ZipURL = '') then
+      raise EPkgError.Create('The site has no archive data for release ' + Printable(Result.Tag) + ' of ' + E.Name + ', so it cannot be installed from the catalog.');
+    if HasControls(Result.Tag) or HasControls(Result.ZipURL) then raise EPkgError.Create('Control character in the release');
+    if Release.Get('packages', TJSONArray(nil)) <> nil then ReadPackages(Result, Release.Arrays['packages']);
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+function FetchUnits(const Site, Query: string; AllEntries: boolean; Fetcher: TFetcher): TJSONArray;
+var
+  Data: TJSONData;
+  Address: string;
+  I: integer;
+  O, EO: TJSONObject;
+begin
+  Address := Site + '/api/catalog/units?q=' + URLEncoded(Query);
+  if AllEntries then Address := Address + '&scope=all';
+  Data := FetchJSON(Address, 'units', Fetcher);
+  try
+    if not (Data is TJSONArray) then raise EPkgError.Create('The site sent a units answer that is not a JSON array');
+    Result := TJSONArray.Create;
+    for I := 0 to Data.Count - 1 do
+    begin
+      if (Result.Count >= 50) or not (Data.Items[I] is TJSONObject) then Continue;
+      O := TJSONObject(Data.Items[I]);
+      EO := O.Get('entry', TJSONObject(nil));
+      if EO = nil then Continue;
+      Result.Add(TJSONObject.Create(['unit', Shown(O, 'unit'), 'package', Shown(O, 'package'), 'site', Site, 'entry',
+        TJSONObject.Create(['id', EO.Get('id', int64(0)), 'key', Shown(EO, 'key'), 'name', Shown(EO, 'name'), 'offered', EO.Get('offered', True)])]));
+    end;
+  finally
+    Data.Free;
+  end;
+end;
+
+function CountInstall(E: TCatalogEntry; Fetcher: TFetcher): boolean;
+var
+  Answer: string;
+  Data: TJSONData;
+begin
+  Result := False;
+  if (E.ID <= 0) or (E.Site = '') then Exit;
+  if Fetcher.PostForm(E.Site + '/api/catalog/' + IntToStr(E.ID) + '/installed', 'commit=' + URLEncoded(E.Commit), Answer) <> 200 then Exit;
+  try
+    Data := GetJSON(Answer);
+    try
+      Result := (Data is TJSONObject) and TJSONObject(Data).Get('counted', False);
+    finally
+      Data.Free;
+    end;
+  except
+    on Exception do Result := False;
   end;
 end;
 

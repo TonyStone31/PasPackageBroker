@@ -9,6 +9,7 @@
 !/companion.lpi
 !/companion.lpr
 !/companion.rc
+!/companion.res
 !/companion.manifest
 !/src/
 !/src/*.pas

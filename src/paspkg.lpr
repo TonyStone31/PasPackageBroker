@@ -4,12 +4,15 @@ uses
   {$ifdef unix}cthreads,{$endif} Classes,
   SysUtils,
   Contnrs,
+  StrUtils,
   fpjson,
   pcCommon,
   pcIndex,
   pcBuilds,
   pcReport,
-  pcEngine;
+  pcEngine,
+  pcProject,
+  pcCare;
 
 type
   TCommandLine = class
@@ -21,7 +24,19 @@ type
     JSONOutput, FPCOnly, Yes, AllEntries, SendReport, Tested: boolean;
     Wanted: TTestedState;
     BuildName, LazarusDir, ConfigDir, PackagesRoot, GivenName, FpcupdeluxeFile: string;
+    // --from, --file, each --package, --all-versions.
+    FromSource, ProjectFile: string;
+    PackageNames: TStringList;
+    AllVersions: boolean;
     Options: TInstallOptions;
+    function ConfirmUnlisted(const Source: string): boolean;
+    function ChoosePackages(Names: TStrings): boolean;
+    function ConfirmCount: boolean;
+    function Answered: boolean;
+    function EntryAndRelease(const Text: string; out Ref: string): TCatalogEntry;
+    procedure Warn;
+    function MoreCommands(const Command: string): boolean;
+    procedure ProjectCommand;
     procedure Parse;
     procedure PrintHelp;
     procedure PrintJSON(Data: TJSONData);
@@ -58,7 +73,16 @@ type
     WriteLn('  list [--build <name> | --fpc]');
     WriteLn('  install <name> [--build <name> | --fpc] [--compile] [--install-ide]');
     WriteLn('          [--allow-commands] [--allow-unreviewed] [--widgetset <name>] [--report]');
+    WriteLn('  install <name>@<tag or start of commit> [the options of install]');
+    WriteLn('  install --from <zip address | zip file | folder> [--name <text>] [--package <name>]...');
+    WriteLn('          [--allow-unlisted] [--build <name> | --fpc] [--compile]');
+    WriteLn('  versions <name> | which <unit> | audit');
     WriteLn('  outdated | update [<name>] | remove <name> [--build <name> | --fpc]');
+    WriteLn('  hold <name> | unhold <name> | rollback <name> [--build <name> | --fpc]');
+    WriteLn('  project init | project add <name>[@<tag or commit>] | project check [--build <name> | --fpc]');
+    WriteLn('  project restore [--build <name> | --fpc] [--compile] [--allow-withdrawn]   (all: [--file <path>])');
+    WriteLn('  export [--build <name> | --fpc]   (prints a project file) | import <file> [as project restore]');
+    WriteLn('  clean [--all-versions] | doctor | config [count-installs on|off|ask]');
     WriteLn('  report');
     WriteLn('Options: --lazarus <dir> --config <dir> --packages-root <dir>');
     WriteLn('         --json (reading commands and install --dry-run), --dry-run, --yes, --help');
@@ -69,6 +93,7 @@ type
   var
     I, P: integer;
     Token, Key, Value, Command: string;
+    Installs: boolean;
 
     function TakeValue: string;
     begin
@@ -105,6 +130,12 @@ type
       else if Key = '--name' then GivenName := TakeValue
       else if Key = '--fpcupdeluxe' then FpcupdeluxeFile := TakeValue
       else if Key = '--widgetset' then Options.Widgetset := TakeValue
+      else if Key = '--from' then FromSource := TakeValue
+      else if Key = '--file' then ProjectFile := TakeValue
+      else if Key = '--package' then PackageNames.Add(TakeValue)
+      else if Token = '--all-versions' then AllVersions := True
+      else if Token = '--allow-withdrawn' then Options.AllowWithdrawn := True
+      else if Token = '--allow-unlisted' then Options.AllowUnlisted := True
       else if Token = '--json' then JSONOutput := True
       else if Token = '--fpc' then FPCOnly := True
       else if Token = '--yes' then Yes := True
@@ -136,24 +167,36 @@ type
     end;
     if Args.Count = 0 then raise EUsage.Create('A command is required. Use --help.');
     Command := Args[0];
-    if not ((Command = 'site') or (Command = 'refresh') or (Command = 'search') or (Command = 'show') or (Command = 'builds') or
-      (Command = 'list') or (Command = 'install') or (Command = 'outdated') or (Command = 'update') or (Command = 'remove') or (Command = 'report')) then
-      raise EUsage.Create('Unknown command: ' + Command);
+    if Pos(' ' + Command + ' ', ' site refresh search show builds list install outdated update remove report audit versions hold unhold rollback ' +
+      'project export import which clean doctor config ') = 0 then raise EUsage.Create('Unknown command: ' + Command);
+    // What a command does to a build: install, update, a project restore and an import.
+    Installs := (Command = 'install') or (Command = 'update') or (Command = 'import') or ((Command = 'project') and (Args.Count > 1) and (Args[1] = 'restore'));
     if FPCOnly and ((BuildName <> '') or (LazarusDir <> '') or (ConfigDir <> '')) then
       raise EUsage.Create('--fpc cannot be combined with Lazarus build options');
     if (BuildName <> '') and (LazarusDir <> '') then raise EUsage.Create('Use --build or --lazarus');
     if (ConfigDir <> '') and (LazarusDir = '') then raise EUsage.Create('--config requires --lazarus');
-    if (Options.Compile or Options.InstallIDE) and not ((Command = 'install') or (Command = 'update')) then
-      raise EUsage.Create('--compile and --install-ide apply to install and update');
-    if (Options.AllowCommands or Options.AllowUnreviewed or SendReport or (Options.Widgetset <> '')) and not ((Command = 'install') or (Command = 'update')) then
-      raise EUsage.Create('--allow-commands, --allow-unreviewed, --widgetset and --report apply to install and update');
+    if (Options.Compile or Options.InstallIDE) and not Installs then
+      raise EUsage.Create('--compile and --install-ide apply to install, update, project restore and import');
+    if (Options.AllowCommands or Options.AllowUnreviewed or SendReport or (Options.Widgetset <> '')) and not Installs then
+      raise EUsage.Create('--allow-commands, --allow-unreviewed, --widgetset and --report apply to install, update, project restore and import');
+    if Options.AllowWithdrawn and not ((Command = 'import') or ((Command = 'project') and (Args.Count > 1) and (Args[1] = 'restore'))) then
+      raise EUsage.Create('--allow-withdrawn applies to project restore and import');
+    if ((FromSource <> '') or Options.AllowUnlisted or (PackageNames.Count > 0)) and (Command <> 'install') then
+      raise EUsage.Create('--from, --package and --allow-unlisted apply to install');
+    if ((PackageNames.Count > 0) or Options.AllowUnlisted) and (FromSource = '') then raise EUsage.Create('--package and --allow-unlisted need --from');
+    if AllVersions and (Command <> 'clean') then raise EUsage.Create('--all-versions applies to clean');
+    if (ProjectFile <> '') and (Command <> 'project') then raise EUsage.Create('--file applies to project');
     if Tested and (Command <> 'search') then raise EUsage.Create('--works, --untested and --fails apply to search');
     if AllEntries and not ((Command = 'site') and (Args.Count > 1) and (Args[1] = 'add')) then raise EUsage.Create('--all applies to site add');
-    if ((GivenName <> '') or (FpcupdeluxeFile <> '')) and not ((Command = 'builds') and (Args.Count > 1) and (Args[1] = 'add')) then
-      raise EUsage.Create('--name and --fpcupdeluxe apply to builds add');
+    if (GivenName <> '') and not (((Command = 'builds') and (Args.Count > 1) and (Args[1] = 'add')) or ((Command = 'install') and (FromSource <> ''))) then
+      raise EUsage.Create('--name applies to builds add and to install --from');
+    if (FpcupdeluxeFile <> '') and not ((Command = 'builds') and (Args.Count > 1) and (Args[1] = 'add')) then
+      raise EUsage.Create('--fpcupdeluxe applies to builds add');
     if (FpcupdeluxeFile <> '') and (LazarusDir <> '') then raise EUsage.Create('Use --lazarus or --fpcupdeluxe');
     if JSONOutput and not ((Command = 'search') or (Command = 'show') or ((Command = 'builds') and (Args.Count = 1)) or (Command = 'list') or
-      (Command = 'outdated') or ((Command = 'install') and Options.DryRun) or ((Command = 'site') and (Args.Count > 1) and (Args[1] = 'list'))) then
+      (Command = 'outdated') or ((Command = 'install') and Options.DryRun and (FromSource = '')) or ((Command = 'site') and (Args.Count > 1) and (Args[1] = 'list')) or
+      (Command = 'audit') or (Command = 'versions') or (Command = 'which') or (Command = 'doctor') or (Command = 'clean') or (Command = 'config') or
+      ((Command = 'project') and (Args.Count > 1) and (Args[1] = 'check'))) then
       raise EUsage.Create('--json applies to reading commands and to install with --dry-run');
   end;
 
@@ -252,6 +295,331 @@ type
     if not EOF(Input) then ReadLn(Answer);
     WriteLn;
     Result := SameText(Trim(Answer), 'y') or SameText(Trim(Answer), 'yes');
+  end;
+
+  { One line from standard input as a yes or a no.  No input is a no. }
+  function TCommandLine.Answered: boolean;
+  var
+    Answer: string;
+  begin
+    Answer := '';
+    if not EOF(Input) then ReadLn(Answer);
+    WriteLn;
+    Result := SameText(Trim(Answer), 'y') or SameText(Trim(Answer), 'yes');
+  end;
+
+  { The engine has said that no catalog checked it.  --yes does not answer this. }
+  function TCommandLine.ConfirmUnlisted(const Source: string): boolean;
+  begin
+    Write('Fetch and install it anyway? [y/N] ');
+    Result := Answered;
+  end;
+
+  function TCommandLine.ChoosePackages(Names: TStrings): boolean;
+  var
+    I, N: integer;
+    Answer, Part: string;
+    Chosen: TStringList;
+  begin
+    for I := 0 to Names.Count - 1 do WriteLn('  ', I + 1, '  ', Printable(Names[I]));
+    Write('Install which package files? Numbers with spaces between them, or all: ');
+    Answer := '';
+    if not EOF(Input) then ReadLn(Answer);
+    WriteLn;
+    Answer := Trim(Answer);
+    if Answer = '' then Exit(False);
+    if SameText(Answer, 'all') then Exit(True);
+    Chosen := TStringList.Create;
+    try
+      for Part in Answer.Split([' ', ',']) do
+      begin
+        if Part = '' then Continue;
+        N := StrToIntDef(Part, 0);
+        if (N < 1) or (N > Names.Count) then Exit(False);
+        if Chosen.IndexOf(Names[N - 1]) < 0 then Chosen.Add(Names[N - 1]);
+      end;
+      Names.Assign(Chosen);
+      Result := Names.Count > 0;
+    finally
+      Chosen.Free;
+    end;
+  end;
+
+  { Asked once, and only of a person at a terminal. }
+  function TCommandLine.ConfirmCount: boolean;
+  begin
+    Write('Count this install for the package''s popularity? Nothing about you is sent or kept. [y/N] ');
+    Result := Answered;
+    if Result then WriteLn('Installs are counted from now on. Change that with: ', CommandName, ' config count-installs off')
+    else
+      WriteLn('Installs are not counted. Change that with: ', CommandName, ' config count-installs on');
+  end;
+
+  { The entry a name stands for, and the release after an @ when one is given. }
+  function TCommandLine.EntryAndRelease(const Text: string; out Ref: string): TCatalogEntry;
+  var
+    P: integer;
+  begin
+    Ref := '';
+    P := RPos('@', Text);
+    if P < 2 then Exit(Engine.Catalog.FindEntry(Text));
+    try
+      // A name may hold an @ of its own.
+      Result := Engine.Catalog.FindEntry(Text);
+    except
+      on EPkgError do
+      begin
+        Result := Engine.Catalog.FindEntry(Copy(Text, 1, P - 1));
+        Ref := Copy(Text, P + 1, MaxInt);
+        if Ref = '' then raise EUsage.Create('Name a tag or the start of a commit after the @');
+      end;
+    end;
+  end;
+
+  { Says what is installed and withdrawn or removed.  Not in JSON output, where the rows say it. }
+  procedure TCommandLine.Warn;
+  begin
+    if not JSONOutput then Engine.WarnAudit;
+  end;
+
+  procedure TCommandLine.ProjectCommand;
+  var
+    Filename, Ref, Package: string;
+    E: TCatalogEntry;
+    Rows: TJSONArray;
+    I, Bad: integer;
+  begin
+    Count(2, 3);
+    Filename := ProjectFile;
+    if Filename = '' then Filename := ProjectFileName;
+    Filename := ExpandFileName(Filename);
+    if Args[1] = 'init' then
+    begin
+      Count(2, 2);
+      if Options.DryRun then WriteLn('Write ', Printable(Filename))
+      else
+      begin
+        ProjectInit(Filename);
+        WriteLn('Wrote ', Printable(Filename), '. Record packages with: ', CommandName, ' project add <name>');
+      end;
+    end
+    else if Args[1] = 'add' then
+    begin
+      Count(3, 3);
+      E := EntryAndRelease(Args[2], Ref);
+      Package := '';
+      if Ref <> '' then Package := Copy(Args[2], 1, RPos('@', Args[2]) - 1)
+      else
+        Package := Args[2];
+      // A package's own name records that package, not all its entry holds.
+      if SameText(Package, E.Name) or (Package = E.Key) or (Package = E.Identity) then Package := '';
+      if Options.DryRun then WriteLn('Record ', Printable(E.Name), ' in ', Printable(Filename))
+      else
+        ProjectAdd(Engine, Filename, E.Identity, Ref, Package);
+    end
+    else if Args[1] = 'restore' then
+    begin
+      Count(2, 2);
+      ChooseBuild;
+      ConfirmIDE;
+      try
+        ProjectRestore(Engine, Filename, Build, Options);
+      finally
+        AfterRun;
+      end;
+      Warn;
+    end
+    else if Args[1] = 'check' then
+    begin
+      Count(2, 2);
+      ChooseBuild;
+      Rows := ProjectCheck(Engine, Filename, Build);
+      Bad := 0;
+      for I := 0 to Rows.Count - 1 do if Rows.Objects[I].Get('state', '') <> 'ok' then Inc(Bad);
+      if JSONOutput then PrintJSON(Rows)
+      else
+      try
+        for I := 0 to Rows.Count - 1 do with Rows.Objects[I] do
+            WriteLn(Printable(Get('state', '')), '  ', Printable(Get('name', '')), ' ', Printable(Get('tag', '')), ' ', Copy(Get('commit', ''), 1, 12),
+              '  ', Printable(Get('text', '')));
+        if Bad = 0 then WriteLn('In step with ', Printable(Filename), '.')
+        else
+          WriteLn(Bad, ' of ', Rows.Count, ' not in step. Run: ', CommandName, ' project restore');
+      finally
+        Rows.Free;
+      end;
+      if Bad > 0 then ExitCode := 1;
+    end
+    else
+      raise EUsage.Create('Unknown project command');
+  end;
+
+  { The commands that look after what is installed.  False when Command is none of them. }
+  function TCommandLine.MoreCommands(const Command: string): boolean;
+  var
+    Rows: TJSONArray;
+    Answer: TJSONObject;
+    E: TCatalogEntry;
+    I, Bad: integer;
+    Left: TStringList;
+    Text, State: string;
+  begin
+    Result := True;
+    if Command = 'audit' then
+    begin
+      Count(1, 1);
+      Rows := Engine.Audit;
+      if Rows.Count > 0 then ExitCode := 1;
+      if JSONOutput then PrintJSON(Rows)
+      else
+      try
+        Engine.WarnAudit;
+        if Rows.Count = 0 then WriteLn('Nothing installed is withdrawn or removed, by the saved indexes. Run refresh for the newest ones.');
+      finally
+        Rows.Free;
+      end;
+    end
+    else if Command = 'versions' then
+    begin
+      Count(2, 2);
+      E := Engine.Catalog.FindEntry(Args[1]);
+      Rows := Engine.Versions(E);
+      if JSONOutput then PrintJSON(Rows)
+      else
+      try
+        for I := 0 to Rows.Count - 1 do with Rows.Objects[I] do
+          begin
+            Text := '';
+            if not Get('installable', False) then Text := Text + '  not installable from the catalog'
+            else
+              Text := Text + '  installable';
+            if Get('latest', False) then Text := Text + '  latest';
+            if Get('installed', False) then Text := Text + '  on disk';
+            if Get('withdrawn', False) then Text := Text + '  WITHDRAWN: ' + Get('withdrawn_note', '');
+            WriteLn(Printable(Get('tag', '')), '  ', Printable(Copy(Get('released', ''), 1, 10)), '  ', Copy(Get('commit', ''), 1, 12), Printable(Text));
+          end;
+        if Rows.Count = 0 then WriteLn('The site lists no release of ', Printable(E.Name), '.')
+        else
+          WriteLn('Install one with: ', CommandName, ' install ', Printable(E.Name), '@<tag or start of commit>');
+      finally
+        Rows.Free;
+      end;
+    end
+    else if (Command = 'hold') or (Command = 'unhold') then
+    begin
+      Count(2, 2);
+      if Options.DryRun then WriteLn(Command, ' ', Printable(Args[1]))
+      else
+        Engine.Hold(Args[1], Command = 'hold');
+    end
+    else if Command = 'rollback' then
+    begin
+      Count(2, 2);
+      ChooseBuild;
+      Engine.Rollback(Args[1], Build, Build = nil, Options.DryRun);
+    end
+    else if Command = 'which' then
+    begin
+      Count(2, 2);
+      Rows := Engine.Which(Args[1]);
+      if JSONOutput then PrintJSON(Rows)
+      else
+      try
+        for I := 0 to Rows.Count - 1 do with Rows.Objects[I] do
+          begin
+            Text := '';
+            if not Objects['entry'].Get('offered', True) then Text := ' (not reviewed)';
+            WriteLn(Printable(Get('unit', '')), '  in package ', Printable(Get('package', '')), ' of ', Printable(Objects['entry'].Get('name', '')), Text, '  [',
+              Printable(Get('site', '')), '|', Printable(Objects['entry'].Get('key', '')), ']');
+          end;
+        if Rows.Count = 0 then WriteLn('No package of the configured sites has a unit named ', Printable(Args[1]), '.');
+      finally
+        Rows.Free;
+      end;
+    end
+    else if Command = 'clean' then
+    begin
+      Count(1, 1);
+      if JSONOutput then Engine.OnLog := nil;
+      Answer := Clean(Engine, Options.DryRun, AllVersions);
+      if JSONOutput then PrintJSON(Answer)
+      else
+        Answer.Free;
+    end
+    else if Command = 'doctor' then
+    begin
+      Count(1, 1);
+      Rows := Doctor(Engine);
+      Bad := 0;
+      for I := 0 to Rows.Count - 1 do if Rows.Objects[I].Get('state', '') = 'problem' then Inc(Bad);
+      if Bad > 0 then ExitCode := 1;
+      if JSONOutput then PrintJSON(Rows)
+      else
+      try
+        for I := 0 to Rows.Count - 1 do with Rows.Objects[I] do
+          begin
+            State := Get('state', '');
+            Text := Get('text', '');
+            if Get('advice', '') <> '' then Text := Text + ' ' + Get('advice', '');
+            WriteLn(Printable(State), StringOfChar(' ', 9 - Length(State)), Printable(Get('area', '')), ': ', Printable(Get('subject', '')), ': ', Printable(Text));
+          end;
+        if Bad = 0 then WriteLn('No problem found.')
+        else
+          WriteLn(Bad, ' problem(s) found.');
+      finally
+        Rows.Free;
+      end;
+    end
+    else if Command = 'config' then
+    begin
+      Count(1, 3);
+      if Args.Count = 1 then
+      begin
+        if JSONOutput then PrintJSON(TJSONObject.Create(['count-installs', CountMode]))
+        else
+          WriteLn('count-installs ', CountMode);
+      end
+      else
+      begin
+        if Args[1] <> 'count-installs' then raise EUsage.Create('The setting is count-installs');
+        if Args.Count = 3 then
+        begin
+          if Options.DryRun then WriteLn('Save count-installs ', Printable(Args[2]), ' in ', SettingsFile)
+          else
+            SetCountMode(Args[2]);
+        end;
+        if JSONOutput then PrintJSON(TJSONObject.Create(['count-installs', CountMode]))
+        else
+          WriteLn('count-installs ', CountMode);
+      end;
+    end
+    else if Command = 'export' then
+    begin
+      Count(1, 1);
+      ChooseBuild;
+      Left := TStringList.Create;
+      try
+        Write(ExportText(Engine, Build, Left));
+        for I := 0 to Left.Count - 1 do WriteLn(StdErr, 'Left out, it comes from no catalog or its package file is not recorded: ', Printable(Left[I]));
+      finally
+        Left.Free;
+      end;
+    end
+    else if Command = 'import' then
+    begin
+      Count(2, 2);
+      ChooseBuild;
+      ConfirmIDE;
+      try
+        ProjectRestore(Engine, ExpandFileName(Args[1]), Build, Options);
+      finally
+        AfterRun;
+      end;
+      Warn;
+    end
+    else if Command = 'project' then ProjectCommand
+    else
+      Result := False;
   end;
 
   { After a compile or IDE install: send its results or say how to. }
@@ -452,9 +820,10 @@ type
     ObjectData: TJSONObject;
     Info: TTestedInfo;
     Loose: boolean;
-    Widgetset: string;
+    Widgetset, Ref: string;
   begin
     Args := TStringList.Create;
+    PackageNames := TStringList.Create;
     try
       Parse;
       Fetcher := THTTPFetcher.Create;
@@ -462,6 +831,10 @@ type
       Engine.OnLog := @Log;
       Engine.OnConfirmCommands := @ConfirmCommands;
       Engine.OnConfirmSources := @ConfirmSources;
+      Engine.OnConfirmUnlisted := @ConfirmUnlisted;
+      Engine.OnChoosePackages := @ChoosePackages;
+      // The question about counting installs is for a person, not for a script.
+      if StdinIsTerminal and not JSONOutput then Engine.OnConfirmCount := @ConfirmCount;
       Command := Args[0];
       if Command = 'site' then SiteCommand
       else if Command = 'builds' then BuildsCommand
@@ -484,6 +857,7 @@ type
       begin
         Count(1, 1);
         ChooseBuild;
+        Engine.LoadCatalog;
         Data := Engine.InstalledJSON(Build);
         if JSONOutput then PrintJSON(Data)
         else
@@ -494,10 +868,28 @@ type
             Write(Printable(ObjectData.Get('name', '')), ' ', Printable(ObjectData.Get('version', '')), '  ', Printable(ObjectData.Get('file', '')));
             if ObjectData.Get('managed', False) then Write(' [managed]');
             if ObjectData.Get('installed_ide', False) then Write(' [IDE]');
+            if ObjectData.Get('unlisted', False) then Write(' [from no catalog]');
+            if ObjectData.Get('held', False) then Write(' [held]');
+            if ObjectData.Get('withdrawn', False) then Write(' [WITHDRAWN]');
+            if ObjectData.Get('removed', False) then Write(' [no longer offered]');
             WriteLn;
           end;
         finally
           Data.Free;
+        end;
+        Warn;
+      end
+      else if (Command = 'install') and (FromSource <> '') then
+      begin
+        Count(1, 1);
+        if JSONOutput then raise EUsage.Create('--json does not apply to install --from');
+        Engine.LoadCatalog;
+        ChooseBuild;
+        ConfirmIDE;
+        try
+          Engine.InstallFrom(FromSource, GivenName, PackageNames, Build, Options);
+        finally
+          AfterRun;
         end;
       end
       else
@@ -559,19 +951,25 @@ type
         else if Command = 'install' then
         begin
           Count(2, 2);
-          E := Engine.Catalog.FindEntry(Args[1]);
+          E := EntryAndRelease(Args[1], Ref);
+          S := Args[1];
+          if Ref <> '' then S := Copy(S, 1, RPos('@', S) - 1);
           // A package's own name asks for that package, not all its entry holds.
-          if not SameText(Args[1], E.Name) and (Args[1] <> E.Key) and (Args[1] <> E.Identity) then Options.Package := Args[1];
+          if not SameText(S, E.Name) and (S <> E.Key) and (S <> E.Identity) then Options.Package := S;
           ChooseBuild;
-          if JSONOutput then PrintJSON(Engine.InstallPlan(E, Build, Options))
+          if JSONOutput and (Ref <> '') then PrintJSON(Engine.ReleasePlan(E, Ref, Build, Options))
+          else if JSONOutput then PrintJSON(Engine.InstallPlan(E, Build, Options))
           else
           begin
             ConfirmIDE;
             try
-              Engine.Install(E, Build, Options);
+              if Ref <> '' then Engine.InstallRelease(E, Ref, Build, Options)
+              else
+                Engine.Install(E, Build, Options);
             finally
               AfterRun;
             end;
+            Warn;
           end;
         end
         else if Command = 'outdated' then
@@ -582,11 +980,16 @@ type
           else
           try
             for I := 0 to Data.Count - 1 do with Data.Objects[I] do
+              begin
+                S := '';
+                if Get('held', False) then S := '  (held)';
                 WriteLn(Printable(Get('name', '')), '  ', Printable(Get('installed_tag', '')), ' -> ', Printable(Get('latest_tag', '')),
-                  '  [', Printable(Get('site', '')), '|', Printable(Get('key', '')), ']');
+                  '  [', Printable(Get('site', '')), '|', Printable(Get('key', '')), ']', S);
+              end;
           finally
             Data.Free;
           end;
+          Warn;
         end
         else if Command = 'update' then
         begin
@@ -600,6 +1003,7 @@ type
           finally
             AfterRun;
           end;
+          Warn;
         end
         else if Command = 'remove' then
         begin
@@ -607,13 +1011,13 @@ type
           if not FPCOnly then ChooseBuild;
           Engine.Remove(Args[1], Build, FPCOnly, Options.DryRun);
         end
-        else
-          raise EUsage.Create('Unknown command: ' + Command);
+        else if not MoreCommands(Command) then raise EUsage.Create('Unknown command: ' + Command);
       end;
     finally
       Build.Free;
       Engine.Free;
       Fetcher.Free;
+      PackageNames.Free;
       Args.Free;
     end;
   end;

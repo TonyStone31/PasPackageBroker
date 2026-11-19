@@ -14,6 +14,8 @@ const
   DefaultSite = '';
   StateName = CommandName;
   ManifestName = '.' + StateName + '.json';
+  // The site recorded for a package that came from no catalog.
+  UnlistedSite = 'unlisted';
   IndexLimit = 32 * 1024 * 1024;
   ArchiveLimit = 512 * 1024 * 1024;
 
@@ -47,6 +49,25 @@ function MoveOver(const Source, Target: string): boolean;
   Each LockState needs its UnlockState. }
 procedure LockState;
 procedure UnlockState;
+function StateLockFolder: string;
+{ Whether a program with this process number is running now. }
+function ProcessAlive(PID: int64): boolean;
+{ A lock folder that names its owner: MakeLock fails when the folder
+  exists, LockOwner gives the process number written in it (0 when none
+  is written) and DropLock removes the folder. }
+function MakeLock(const Folder: string): boolean;
+function LockOwner(const Folder: string): int64;
+function DropLock(const Folder: string): boolean;
+{ Whether standard input is a terminal a person can answer on. }
+function StdinIsTerminal: boolean;
+{ Lets only the user who owns the file read and write it.  False where
+  that could not be done. }
+function RestrictToOwner(const Filename: string): boolean;
+{ Whether only its owner may read the file, on systems with file modes.
+  True elsewhere. }
+function RestrictedToOwner(const Filename: string): boolean;
+{ The bytes of every file in a folder and below it. }
+function FolderSize(const Path: string): int64;
 { Text for a terminal or a log: control characters, and the characters
   that reverse or hide text, are shown as codes.  KeepLines leaves line
   ends as they are, for output that has several lines. }
@@ -87,13 +108,30 @@ procedure SplitArguments(const Text: string; Args: TStrings);
 
 implementation
 
-uses jsonparser, fpsha256, Process, StrUtils, Character, {$ifdef unix}BaseUnix,{$endif} DateUtils;
+uses jsonparser, fpsha256, Process, StrUtils, Character, {$ifdef unix}BaseUnix, termio,{$endif} DateUtils;
 
   {$ifdef windows}
 // Declared here: the Windows unit has its own DeleteFile and CreateDir.
 function MoveFileExW(Existing, Replacement: pwidechar; Flags: longword): longbool; stdcall; external 'kernel32' Name 'MoveFileExW';
 function CreateFileW(Name: pwidechar; Access, Share: longword; Security: pointer; Creation, Flags: longword; Template: THandle): THandle;
   stdcall; external 'kernel32' Name 'CreateFileW';
+function OpenProcess(Access: longword; Inherit: longbool; PID: longword): THandle; stdcall; external 'kernel32' Name 'OpenProcess';
+function GetExitCodeProcess(Process: THandle; out Code: longword): longbool; stdcall; external 'kernel32' Name 'GetExitCodeProcess';
+function CloseHandle(H: THandle): longbool; stdcall; external 'kernel32' Name 'CloseHandle';
+function GetCurrentProcess: THandle; stdcall; external 'kernel32' Name 'GetCurrentProcess';
+function GetStdHandle(Which: longword): THandle; stdcall; external 'kernel32' Name 'GetStdHandle';
+function GetFileType(H: THandle): longword; stdcall; external 'kernel32' Name 'GetFileType';
+function LocalFree(P: pointer): pointer; stdcall; external 'kernel32' Name 'LocalFree';
+function OpenProcessToken(Process: THandle; Access: longword; out Token: THandle): longbool; stdcall; external 'advapi32' Name 'OpenProcessToken';
+function GetTokenInformation(Token: THandle; InfoClass: longword; Info: pointer; Size: longword; out Needed: longword): longbool;
+  stdcall; external 'advapi32' Name 'GetTokenInformation';
+function ConvertSidToStringSidW(Sid: pointer; out Text: pwidechar): longbool; stdcall; external 'advapi32' Name 'ConvertSidToStringSidW';
+function ConvertStringSecurityDescriptorToSecurityDescriptorW(Text: pwidechar; Revision: longword; out Descriptor: pointer; Size: pointer): longbool;
+  stdcall; external 'advapi32' Name 'ConvertStringSecurityDescriptorToSecurityDescriptorW';
+function GetSecurityDescriptorDacl(Descriptor: pointer; out Present: longbool; out List: pointer; out Defaulted: longbool): longbool;
+  stdcall; external 'advapi32' Name 'GetSecurityDescriptorDacl';
+function SetNamedSecurityInfoW(Name: pwidechar; Kind, Info: longword; Owner, Group, List, Audit: pointer): longword;
+  stdcall; external 'advapi32' Name 'SetNamedSecurityInfoW';
   {$endif}
 
 var
@@ -290,6 +328,138 @@ end;
 function StateLockFolder: string;
 begin
   Result := ConfigRoot + PathDelim + '.' + StateName + '-settings-lock';
+end;
+
+function ProcessAlive(PID: int64): boolean;
+{$ifdef windows}
+var
+  H: THandle;
+  Code: longword;
+begin
+  if PID <= 0 then Exit(False);
+  // Leave to ask for the exit code only.
+  H := OpenProcess($1000, False, longword(PID));
+  // Access refused means there is such a process, owned by somebody else.
+  if H = 0 then Exit(GetLastOSError = 5);
+  Result := GetExitCodeProcess(H, Code) and (Code = 259);
+  CloseHandle(H);
+end;
+  {$else}
+begin
+  if PID <= 0 then Exit(False);
+  // Signal 0 sends nothing and tells whether the process is there.
+  Result := (fpKill(PID, 0) = 0) or (fpGetErrno = ESysEPERM);
+end;
+{$endif}
+
+function MakeLock(const Folder: string): boolean;
+begin
+  Result := CreateDir(Folder);
+  if Result then
+  try
+    WriteText(Folder + PathDelim + 'owner', IntToStr(GetProcessID));
+  except
+    on Exception do ;
+  end;
+end;
+
+function LockOwner(const Folder: string): int64;
+begin
+  Result := 0;
+  try
+    if FileExists(Folder + PathDelim + 'owner') then Result := StrToInt64Def(Trim(ReadText(Folder + PathDelim + 'owner')), 0);
+  except
+    on Exception do Result := 0;
+  end;
+end;
+
+function DropLock(const Folder: string): boolean;
+begin
+  if FileExists(Folder + PathDelim + 'owner') then DeleteFile(Folder + PathDelim + 'owner');
+  Result := RemoveDir(Folder);
+end;
+
+function StdinIsTerminal: boolean;
+begin
+  {$ifdef windows}
+  // 2 is a character device: the console.
+  Result := GetFileType(GetStdHandle(longword(-10))) = 2;
+  {$else}
+  Result := IsATTY(StdInputHandle) = 1;
+  {$endif}
+end;
+
+function RestrictToOwner(const Filename: string): boolean;
+{$ifdef windows}
+var
+  Token: THandle;
+  Buffer: array[0..255] of byte;
+  Needed: longword;
+  SidText: pwidechar;
+  Descriptor, List: pointer;
+  Present, Defaulted: longbool;
+  Rule: unicodestring;
+begin
+  Result := False;
+  // The user this program runs as, from its own token.
+  if not OpenProcessToken(GetCurrentProcess, 8, Token) then Exit;
+  try
+    if not GetTokenInformation(Token, 1, @Buffer[0], SizeOf(Buffer), Needed) then Exit;
+  finally
+    CloseHandle(Token);
+  end;
+  if not ConvertSidToStringSidW(PPointer(@Buffer[0])^, SidText) then Exit;
+  // One rule: full access for that user.  P: nothing is taken over from the folder.
+  Rule := 'D:P(A;;FA;;;' + unicodestring(SidText) + ')';
+  LocalFree(SidText);
+  if not ConvertStringSecurityDescriptorToSecurityDescriptorW(pwidechar(Rule), 1, Descriptor, nil) then Exit;
+  try
+    if GetSecurityDescriptorDacl(Descriptor, Present, List, Defaulted) and Present then
+      // A file, its access list, and the list is not to be widened by the folder's.
+      Result := SetNamedSecurityInfoW(pwidechar(unicodestring(Filename)), 1, 4 or $80000000, nil, nil, List, nil) = 0;
+  finally
+    LocalFree(Descriptor);
+  end;
+end;
+  {$else}
+begin
+  {$ifdef unix}
+  Result := fpChmod(Filename, &600) = 0;
+  {$else}
+  Result := False;
+  {$endif}
+end;
+{$endif}
+
+function RestrictedToOwner(const Filename: string): boolean;
+{$ifdef unix}
+var
+  Info: Stat;
+begin
+  Result := (fpStat(Filename, Info) = 0) and (Info.st_mode and &077 = 0);
+end;
+  {$else}
+begin
+  Result := True;
+end;
+{$endif}
+
+function FolderSize(const Path: string): int64;
+var
+  Rec: TSearchRec;
+begin
+  Result := 0;
+  if FindFirst(IncludeTrailingPathDelimiter(Path) + '*', faAnyFile, Rec) <> 0 then Exit;
+  try
+    repeat
+      if (Rec.Name = '.') or (Rec.Name = '..') then Continue;
+      if (Rec.Attr and faDirectory <> 0) and (Rec.Attr and faSymLink = 0) then Inc(Result, FolderSize(IncludeTrailingPathDelimiter(Path) + Rec.Name))
+      else
+        Inc(Result, Rec.Size);
+    until FindNext(Rec) <> 0;
+  finally
+    FindClose(Rec);
+  end;
 end;
 
 { Seconds since the settings lock was made, or -1 when there is none. }
@@ -554,9 +724,8 @@ begin
   S := NewPrivateFile(ExtractFileDir(ExpandFileName(Filename)), '.write-', OwnerOnly, Temp);
   try
     try
-      {$ifdef unix}
-      if OwnerOnly then fpChmod(Temp, &600);
-      {$endif}
+      // The file takes its access rules along when it is moved into place.
+      if OwnerOnly then RestrictToOwner(Temp);
       if Content <> '' then S.WriteBuffer(Content[1], Length(Content));
     finally
       FileClose(S.Handle);

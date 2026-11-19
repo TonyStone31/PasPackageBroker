@@ -36,6 +36,5 @@
     <Parsing><SyntaxOptions><SyntaxMode Value="ObjFPC"/></SyntaxOptions></Parsing>
     <CodeGeneration><SmartLinkUnit Value="True"/><Optimizations><OptimizationLevel Value="2"/></Optimizations></CodeGeneration>
     <Linking><Options><Win32><GraphicApplication Value="True"/></Win32></Options><Debugging><DebugInfoType Value="dsDwarf3"/></Debugging></Linking>
-    <Other><CustomOptions Value="-FF"/></Other>
   </CompilerOptions>
 </CONFIG>

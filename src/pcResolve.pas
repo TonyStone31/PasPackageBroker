@@ -104,7 +104,12 @@ var
     for R in P.Requires do
     begin
       if Present(Known, R.Name, R.Minimum, CompilerOnly) then Continue;
-      Dep := Catalog.FindPackage(R.Name, R.Minimum, Wanted.Site);
+      // A package of the wanted entry itself comes first: the entry may be an older release than the catalog's.
+      Dep := nil;
+      for J := 0 to Wanted.Packages.Count - 1 do
+        if SameText(TCatalogPackage(Wanted.Packages[J]).Name, R.Name) and (CompareVersions(TCatalogPackage(Wanted.Packages[J]).Version, R.Minimum) >= 0) then
+          Dep := TCatalogPackage(Wanted.Packages[J]);
+      if Dep = nil then Dep := Catalog.FindPackage(R.Name, R.Minimum, Wanted.Site);
       if Dep = nil then raise EPkgError.Create('Missing dependency: ' + R.Name + ' (minimum ' + R.Minimum + ')');
       Visit(Dep);
     end;

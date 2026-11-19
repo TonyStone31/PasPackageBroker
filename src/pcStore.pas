@@ -14,13 +14,25 @@ type
     procedure Log(const S: string);
     function EntryFolder(E: TCatalogEntry): string;
     function FetchEntry(E: TCatalogEntry): string;
+    { Brings in a package that is in no catalog, from a zip address, a zip
+      file or a folder, with every archive rule.  Fills E with the folder,
+      the SHA-256 (also used where a commit is needed), the size and the
+      package files found.  Name is the entry's name, '' for the source's own. }
+    function FetchUnlisted(const Source, Name: string; E: TCatalogEntry): string;
     function Manifests: TStringList;
     procedure RecordUse(E: TCatalogEntry; P: TCatalogPackage; Build: TBuild);
     procedure WriteCompilerConfig;
     function IsReferenced(const Folder: string; Builds: TObjectList): boolean;
   end;
 
-procedure ExtractSafe(const ZipFile, Destination: string);
+{ Unpacks an archive with every check.  The archive needs one top folder,
+  which is left out.  AnyLayout also takes an archive without one. }
+procedure ExtractSafe(const ZipFile, Destination: string; AnyLayout: boolean = False);
+{ Copies a folder with the rules for archives: no links, safe names, the
+  size limit.  Version control folders are left out. }
+procedure CopyTreeSafe(const Source, Destination: string);
+{ One SHA-256 for a folder: the names and contents of all its files. }
+function HashTree(const Folder: string): string;
 procedure AddLPKPaths(const Filename, PackageRoot: string; Lines, Notes: TStrings);
 { What the package file at Filename asks of a build, one object each in
   Items: kind is command (run before or after compiling), compiler (a
@@ -56,6 +68,8 @@ type
   TSafeExtractor = class
   public
     Root, Top: string;
+    // The archive has no single top folder to leave out.
+    NoTop: boolean;
     // Bytes written for the whole archive so far.
     Written: int64;
     // Name and size of each entry as the central directory gives them.
@@ -94,8 +108,12 @@ begin
   // links are left out by the caller; devices and the like refuse the archive
   if not Item.IsLink and (Mode <> 0) and (Mode <> $8000) and (Mode <> $4000) and (Mode <> $A000) then
     raise EPkgError.Create('ZIP contains a special file: ' + Name);
-  if Copy(Name, 1, Length(Top) + 1) <> Top + '/' then raise EPkgError.Create('ZIP must have a single top folder');
-  Result := Copy(Name, Length(Top) + 2, MaxInt);
+  if NoTop then Result := Name
+  else
+  begin
+    if Copy(Name, 1, Length(Top) + 1) <> Top + '/' then raise EPkgError.Create('ZIP must have a single top folder');
+    Result := Copy(Name, Length(Top) + 2, MaxInt);
+  end;
   SafeRelative(Result, True);
   if SameText(Result, ManifestName) then raise EPkgError.Create('ZIP contains reserved manifest name');
 end;
@@ -127,7 +145,7 @@ begin
   FreeAndNil(Stream);
 end;
 
-procedure ExtractSafe(const ZipFile, Destination: string);
+procedure ExtractSafe(const ZipFile, Destination: string; AnyLayout: boolean);
 var
   Z: TUnZipper;
   Guard: TSafeExtractor;
@@ -150,8 +168,14 @@ begin
     Name := Z.Entries[0].ArchiveFileName;
     SafeRelative(Name);
     Slash := Pos('/', Name);
-    if Slash < 2 then raise EPkgError.Create('ZIP has no top folder');
-    Guard.Top := Copy(Name, 1, Slash - 1);
+    if Slash >= 2 then Guard.Top := Copy(Name, 1, Slash - 1)
+    else if not AnyLayout then raise EPkgError.Create('ZIP has no top folder')
+    else
+      Guard.NoTop := True;
+    // Without one folder that holds everything, the names are kept whole.
+    if AnyLayout and not Guard.NoTop then
+      for I := 0 to Z.Entries.Count - 1 do
+        if Copy(Z.Entries[I].ArchiveFileName, 1, Length(Guard.Top) + 1) <> Guard.Top + '/' then Guard.NoTop := True;
     Guard.Root := Destination;
     Total := 0;
     SetLength(Guard.CentralNames, Z.Entries.Count);
@@ -186,6 +210,167 @@ begin
     Names.Free;
     Guard.Free;
     Z.Free;
+  end;
+end;
+
+procedure CopyTreeSafe(const Source, Destination: string);
+var
+  Count: integer;
+  Total: int64;
+
+  procedure Walk(const Rel: string; Depth: integer);
+  var
+    Rec: TSearchRec;
+    From, Into, Name: string;
+    Input, Output: TFileStream;
+  begin
+    if Depth > 40 then raise EPkgError.Create('Folders nested too deeply in ' + Source);
+    From := Source;
+    Into := Destination;
+    if Rel <> '' then
+    begin
+      From := From + PathDelim + NativePath(Rel);
+      Into := Into + PathDelim + NativePath(Rel);
+    end;
+    if not ForceDirectories(Into) then raise EPkgError.Create('Cannot create ' + Into);
+    if FindFirst(From + PathDelim + '*', faAnyFile, Rec) <> 0 then Exit;
+    try
+      repeat
+        if (Rec.Name = '.') or (Rec.Name = '..') then Continue;
+        // A link could point anywhere, as in an archive: it is left out.
+        if Rec.Attr and faSymLink <> 0 then Continue;
+        if (Rec.Attr and faDirectory <> 0) and ((Rec.Name = '.git') or (Rec.Name = '.svn') or (Rec.Name = '.hg')) then Continue;
+        Name := Rec.Name;
+        if Rel <> '' then Name := Rel + '/' + Name;
+        SafeRelative(Name);
+        if SameText(Name, ManifestName) then raise EPkgError.Create('The folder holds the reserved manifest name');
+        Inc(Count);
+        if Count > 100000 then raise EPkgError.Create('Too many files in ' + Source);
+        if Rec.Attr and faDirectory <> 0 then Walk(Name, Depth + 1)
+        else
+        begin
+          if (Rec.Size < 0) or (Rec.Size > ExpandedLimit - Total) then raise EPkgError.Create('The folder exceeds the size cap');
+          Inc(Total, Rec.Size);
+          Input := TFileStream.Create(From + PathDelim + Rec.Name, fmOpenRead or fmShareDenyNone);
+          try
+            Output := TFileStream.Create(Into + PathDelim + Rec.Name, fmCreate);
+            try
+              if Input.Size > 0 then Output.CopyFrom(Input, 0);
+            finally
+              Output.Free;
+            end;
+          finally
+            Input.Free;
+          end;
+        end;
+      until FindNext(Rec) <> 0;
+    finally
+      FindClose(Rec);
+    end;
+  end;
+
+begin
+  if DirectoryExists(Destination) then raise EPkgError.Create('Extraction folder already exists');
+  CheckNoLinks(Destination);
+  Count := 0;
+  Total := 0;
+  try
+    Walk('', 0);
+  except
+    if DirectoryExists(Destination) then DeleteTree(Destination);
+    raise;
+  end;
+end;
+
+function HashTree(const Folder: string): string;
+var
+  Lines: TStringList;
+
+  procedure Walk(const Rel: string);
+  var
+    Rec: TSearchRec;
+    Name, Dir: string;
+  begin
+    Dir := Folder;
+    if Rel <> '' then Dir := Dir + PathDelim + NativePath(Rel);
+    if FindFirst(Dir + PathDelim + '*', faAnyFile, Rec) <> 0 then Exit;
+    try
+      repeat
+        if (Rec.Name = '.') or (Rec.Name = '..') or (Rec.Attr and faSymLink <> 0) then Continue;
+        Name := Rec.Name;
+        if Rel <> '' then Name := Rel + '/' + Name;
+        if Rec.Attr and faDirectory <> 0 then Walk(Name)
+        else if Name <> ManifestName then Lines.Add(Name + #9 + HashFile(Dir + PathDelim + Rec.Name));
+      until FindNext(Rec) <> 0;
+    finally
+      FindClose(Rec);
+    end;
+  end;
+
+begin
+  Lines := TStringList.Create;
+  try
+    Lines.CaseSensitive := True;
+    Walk('');
+    // The same folder gives the same sum on every system.
+    Lines.Sort;
+    Lines.LineBreak := #10;
+    Result := HashText(Lines.Text);
+  finally
+    Lines.Free;
+  end;
+end;
+
+{ The package files of an unpacked folder as packages of E.  A file whose
+  name or place cannot be used is named in Skipped. }
+procedure ReadPackageFiles(const Folder: string; E: TCatalogEntry; Skipped: TStrings);
+var
+  Files: TStringList;
+  S, Rel, Kind: string;
+  P: TCatalogPackage;
+  Doc: TXMLDocument;
+begin
+  Files := TStringList.Create;
+  try
+    FindPackageFiles(Folder, Files);
+    for S in Files do
+    begin
+      Rel := StringReplace(Copy(S, Length(IncludeTrailingPathDelimiter(Folder)) + 1, MaxInt), PathDelim, '/', [rfReplaceAll]);
+      P := TCatalogPackage.Create;
+      try
+        P.Entry := E;
+        P.Filename := ExtractFileName(S);
+        P.Path := '';
+        if Pos('/', Rel) > 0 then P.Path := Copy(Rel, 1, RPos('/', Rel) - 1);
+        SafeRelative(P.Path, True);
+        SafeComponent(P.Filename);
+        ReadXMLFile(Doc, S);
+        try
+          P.Name := XMLValue(Doc.DocumentElement, 'Package/Name');
+          P.Version := LPKVersion(Child(Doc.DocumentElement, 'Package/Version'));
+          Kind := LowerCase(XMLValue(Doc.DocumentElement, 'Package/Type'));
+        finally
+          Doc.Free;
+        end;
+        if (P.Name = '') or HasControls(P.Name) or (Pos('/', P.Name) > 0) or (Pos('\', P.Name) > 0) then
+          raise EPkgError.Create('the package has no usable name');
+        CompareVersions(P.Version, '');
+        if Kind = 'runanddesigntime' then P.Kind := 0
+        else if Kind = 'designtime' then P.Kind := 1
+        else if Kind = 'runtimeonly' then P.Kind := 3
+        else
+          P.Kind := 2;
+        E.Packages.Add(P);
+      except
+        on X: Exception do
+        begin
+          if Skipped <> nil then Skipped.Add(Printable(Rel) + ': ' + Printable(X.Message));
+          P.Free;
+        end;
+      end;
+    end;
+  finally
+    Files.Free;
   end;
 end;
 
@@ -276,6 +461,118 @@ begin
   end;
 end;
 
+function TPackageStore.FetchUnlisted(const Source, Name: string; E: TCatalogEntry): string;
+var
+  Parent, Temp, Stage, ETag, From, Given: string;
+  Stream: THandleStream;
+  Status: integer;
+  Data: TJSONData;
+  O: TJSONObject;
+  Skipped: TStringList;
+  S: string;
+  IsAddress: boolean;
+begin
+  IsAddress := AnsiStartsText('https://', Source) or AnsiStartsText('http://', Source);
+  if HasControls(Source) then raise EPkgError.Create('Control character in the source');
+  From := Source;
+  if not IsAddress then
+  begin
+    From := ExpandFileName(Source);
+    if not (FileExists(From) or DirectoryExists(From)) then raise EPkgError.Create('No such file or folder: ' + From);
+  end;
+  Given := Name;
+  if Given = '' then
+  begin
+    Given := From;
+    if Pos('?', Given) > 0 then Given := Copy(Given, 1, Pos('?', Given) - 1);
+    Given := ExtractFileName(ExcludeTrailingPathDelimiter(StringReplace(Given, '/', PathDelim, [rfReplaceAll])));
+    if SameText(ExtractFileExt(Given), '.zip') then Given := ChangeFileExt(Given, '');
+  end;
+  E.Site := UnlistedSite;
+  E.Key := From;
+  E.Name := Given;
+  E.Title := Given;
+  E.ZipURL := From;
+  E.ID := 0;
+  E.Offered := False;
+  E.Folder := FolderName(Given, 0);
+  if Copy(E.Folder, 1, 6) = 'entry-' then E.Folder := 'unlisted';
+  Parent := Root + PathDelim + E.Folder;
+  CheckNoLinks(Parent);
+  if not ForceDirectories(Parent) then raise EPkgError.Create('Cannot create packages root');
+  Temp := '';
+  Stage := NewPrivateFolder(Parent, '.stage-');
+  RemoveDir(Stage);
+  Skipped := TStringList.Create;
+  try
+    if IsAddress then
+    begin
+      Stream := NewPrivateFile(Parent, '.download-', False, Temp);
+      try
+        Log('Fetch ' + From);
+        Status := Fetcher.Fetch(From, '', Stream, ArchiveLimit, ETag);
+        if Status <> 200 then raise EPkgError.CreateFmt('Archive request failed: HTTP %d', [Status]);
+        E.Size := Stream.Size;
+      finally
+        FileClose(Stream.Handle);
+        Stream.Free;
+      end;
+      E.SHA256 := HashFile(Temp);
+      ExtractSafe(Temp, Stage, True);
+    end
+    else if DirectoryExists(From) then
+    begin
+      CopyTreeSafe(From, Stage);
+      E.SHA256 := HashTree(Stage);
+      E.Size := FolderSize(Stage);
+    end
+    else
+    begin
+      E.SHA256 := HashFile(From);
+      E.Size := Length(ReadText(From));
+      ExtractSafe(From, Stage, True);
+    end;
+    // No commit comes with it: the SHA-256 names the release.
+    E.Commit := E.SHA256;
+    Log('SHA-256 ' + E.SHA256);
+    ReadPackageFiles(Stage, E, Skipped);
+    for S in Skipped do Log('Left out: ' + S);
+    Result := EntryFolder(E);
+    CheckNoLinks(Result);
+    if DirectoryExists(Result) then
+    begin
+      // The same content was brought in before.
+      Data := ReadJSON(Result + PathDelim + ManifestName);
+      try
+        if not (Data is TJSONObject) or (TJSONObject(Data).Get('site', '') <> UnlistedSite) or not SameText(TJSONObject(Data).Get('sha256', ''), E.SHA256) then
+          raise EPkgError.Create('Existing folder belongs to a different entry or archive: ' + Result);
+        E.Key := TJSONObject(Data).Get('key', E.Key);
+      finally
+        Data.Free;
+      end;
+      Exit;
+    end;
+    O := E.ToJSON;
+    try
+      O.Add('tag', '');
+      O.Add('commit', E.Commit);
+      O.Add('sha256', E.SHA256);
+      O.Add('when', DateToISO8601(LocalTimeToUniversal(Now), True));
+      O.Add('unlisted', True);
+      O.Add('source', From);
+      O.Add('users', TJSONArray.Create);
+      WriteJSON(Stage + PathDelim + ManifestName, O);
+    finally
+      O.Free;
+    end;
+    if not RenameFile(Stage, Result) then raise EPkgError.Create('Cannot publish package folder: ' + Result);
+  finally
+    Skipped.Free;
+    if (Temp <> '') and FileExists(Temp) then DeleteFile(Temp);
+    if DirectoryExists(Stage) then DeleteTree(Stage);
+  end;
+end;
+
 function TPackageStore.Manifests: TStringList;
 var
   Names, Versions: TSearchRec;
@@ -293,6 +590,8 @@ begin
         try
           repeat
             if (Versions.Name = '.') or (Versions.Name = '..') or (Versions.Attr and faDirectory = 0) then Continue;
+            // A folder being unpacked has a name that starts with a dot.
+            if Versions.Name[1] = '.' then Continue;
             Folder := Base + PathDelim + Versions.Name;
             CheckNoLinks(Folder);
             if FileExists(Folder + PathDelim + ManifestName) then Result.Add(Folder + PathDelim + ManifestName);

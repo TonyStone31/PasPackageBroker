@@ -15,6 +15,10 @@ type
     Widgetset: string;
     // Lets entries in that the site has not reviewed or that another site provides.
     AllowUnreviewed: boolean;
+    // Lets a release in that its site withdrew.  Only a project restore offers this.
+    AllowWithdrawn: boolean;
+    // Lets a package in that comes from no catalog.
+    AllowUnlisted: boolean;
     // The caller already asked about the wanted entry itself.
     WantedAsked: boolean;
   end;
@@ -30,6 +34,14 @@ type
   { Asked before anything is fetched when a planned entry is not reviewed
     or comes from another site.  Each object has name, site, key, reason. }
   TConfirmSources = function(Items: TJSONArray): boolean of object;
+  { Asked before a package from outside any catalog is fetched.  Source
+    is the address, file or folder. }
+  TConfirmUnlisted = function(const Source: string): boolean of object;
+  { Asked when a source from outside a catalog holds several package
+    files.  Names holds them all: the answer leaves the wanted ones. }
+  TChoosePackages = function(Names: TStrings): boolean of object;
+  { Asked once whether installs may be counted by the site. }
+  TConfirmCount = function: boolean of object;
 
   TCompanion = class
   private
@@ -41,14 +53,15 @@ type
     function CollectCommands(Plan: TInstallPlan; Known: TObjectList; Strict: boolean; out Checked: boolean): TJSONArray;
     procedure ReviewCommands(Commands: TJSONArray; Checked: boolean; Build: TBuild; const Options: TInstallOptions);
     procedure ReviewSources(Plan: TInstallPlan; Wanted: TCatalogEntry; const Options: TInstallOptions);
-    procedure BeginMutation(DryRun: boolean);
-    procedure EndMutation(DryRun: boolean);
+    procedure SetAside(const ManifestFile, UserID, NewCommit: string; DryRun: boolean);
+    function HoldsFile: string;
+    function KnownFor(Build: TBuild; const Options: TInstallOptions): TObjectList;
     procedure DoInstall(E: TCatalogEntry; Build: TBuild; const Options: TInstallOptions; Names: TStrings = nil);
+    procedure InstallPlanned(Plan: TInstallPlan; Build: TBuild; Known: TObjectList; const Options: TInstallOptions);
     procedure DoUpdate(const Name: string; const Options: TInstallOptions);
     procedure DoRemove(const Name: string; Build: TBuild; FPCOnly, DryRun: boolean);
     procedure LazCommand(Build: TBuild; const Action, Filename: string; DryRun: boolean; const Widgetset: string);
     procedure RetireUse(const ManifestFile, UserID, PackageName: string; DryRun: boolean);
-    function KnownBuildsWithManifests: TObjectList;
   public
     Catalog: TCatalog;
     Store: TPackageStore;
@@ -56,8 +69,51 @@ type
     OnLog: TLogEvent;
     OnConfirmCommands: TConfirmCommands;
     OnConfirmSources: TConfirmSources;
+    OnConfirmUnlisted: TConfirmUnlisted;
+    OnChoosePackages: TChoosePackages;
+    OnConfirmCount: TConfirmCount;
     // Results kept by this object since it was created.
     NewResults: integer;
+    // The package lock.  Dry runs take none.
+    procedure BeginMutation(DryRun: boolean);
+    procedure EndMutation(DryRun: boolean);
+    function LockFolder: string;
+    // Every build found plus those the manifests name.
+    function KnownBuildsWithManifests: TObjectList;
+    { What is installed that its site has withdrawn or no longer offers:
+      objects with kind (withdrawn, removed), name, site, key, tag, commit,
+      note, when, folder, manifest and advice. }
+    function Audit: TJSONArray;
+    // Logs one warning line for each audit finding.
+    procedure WarnAudit;
+    { The releases of an entry from its site, newest first, each with
+      installable, installed (on disk here) and latest. }
+    function Versions(E: TCatalogEntry): TJSONArray;
+    { The release of E that Ref names: a tag, or the start of a commit.
+      The caller frees it. }
+    function FindRelease(E: TCatalogEntry; const Ref: string): TCatalogEntry;
+    procedure InstallRelease(E: TCatalogEntry; const Ref: string; Build: TBuild; const Options: TInstallOptions);
+    function ReleasePlan(E: TCatalogEntry; const Ref: string; Build: TBuild; const Options: TInstallOptions): TJSONObject;
+    { Installs exactly these entries, each a TCatalogEntry with the
+      packages wanted, without the index and without looking for
+      dependencies. }
+    procedure InstallExact(Entries: TFPList; Build: TBuild; const Options: TInstallOptions);
+    { Installs a package that is in no catalog from a zip address, a zip
+      file or a folder.  Packages names the package files wanted, nil or
+      empty to ask. }
+    procedure InstallFrom(const Source, Name: string; Packages: TStrings; Build: TBuild; const Options: TInstallOptions);
+    // Keeps update and outdated from moving an entry, or lets them again.
+    procedure Hold(const Name: string; Held: boolean);
+    function IsHeld(const Site, Key: string): boolean;
+    function Holds: TJSONArray;
+    { Links the release that an update replaced again, for one build or
+      for compiler-only use.  The release it replaces is kept in turn. }
+    procedure Rollback(const Name: string; Build: TBuild; FPCOnly, DryRun: boolean);
+    { The packages that hold a unit, asked of every site: objects with
+      unit, package, site and entry (id, key, name, offered). }
+    function Which(const AUnit: string): TJSONArray;
+    // Tells the site of an install when the user said yes to that.
+    procedure CountIfAllowed(E: TCatalogEntry);
     constructor Create(const PackagesRoot: string; Fetcher: TFetcher);
     destructor Destroy; override;
     procedure Log(const S: string);
@@ -76,9 +132,44 @@ type
     procedure Remove(const Name: string; Build: TBuild; FPCOnly, DryRun: boolean);
   end;
 
+{ Whether installs are counted: on, off or ask (not decided yet). }
+function CountMode: string;
+procedure SetCountMode(const Mode: string);
+
 implementation
 
 uses StrUtils, DateUtils, pcReport;
+
+function CountMode: string;
+var
+  Settings: TJSONObject;
+begin
+  Settings := LoadSettings;
+  try
+    Result := Settings.Get('count_installs', 'ask');
+    if (Result <> 'on') and (Result <> 'off') then Result := 'ask';
+  finally
+    Settings.Free;
+  end;
+end;
+
+procedure SetCountMode(const Mode: string);
+var
+  Settings: TJSONObject;
+begin
+  if (Mode <> 'on') and (Mode <> 'off') and (Mode <> 'ask') then raise EUsage.Create('count-installs is on, off or ask');
+  Settings := nil;
+  LockState;
+  try
+    Settings := LoadSettings;
+    if Settings.Find('count_installs') <> nil then Settings.Delete('count_installs');
+    Settings.Add('count_installs', Mode);
+    SaveSettings(Settings);
+  finally
+    Settings.Free;
+    UnlockState;
+  end;
+end;
 
 function NewerEntry(E: TCatalogEntry; Manifest: TJSONObject): boolean;
 var
@@ -156,6 +247,8 @@ begin
         Log('GET ' + S + '/catalog-index.json with cached ETag');
       if not DryRun then Catalog.Refresh(S, Store.Fetcher, SiteWantsAll(S));
     end;
+    // What is installed is compared with what the sites pulled or no longer offer.
+    if not DryRun then WarnAudit;
   finally
     Sites.Free;
   end;
@@ -200,9 +293,14 @@ begin
   end;
 end;
 
+function TCompanion.LockFolder: string;
+begin
+  Result := Store.Root + PathDelim + '.' + StateName + '-lock';
+end;
+
 procedure TCompanion.BeginMutation(DryRun: boolean);
 var
-  LockDir: string;
+  Owner: int64;
 begin
   if DryRun then Exit;
   if FMutationDepth > 0 then
@@ -212,20 +310,33 @@ begin
   end;
   CheckNoLinks(Store.Root);
   if not ForceDirectories(Store.Root) then raise EPkgError.Create('Cannot create packages root');
-  LockDir := Store.Root + PathDelim + '.' + StateName + '-lock';
-  if not CreateDir(LockDir) then raise EPkgError.Create('Package operation lock exists: ' + LockDir + '. Remove it only after the other operation has stopped.');
+  if not MakeLock(LockFolder) then
+  begin
+    // The lock names the program that made it.  When that program is gone the lock is taken over.
+    Owner := LockOwner(LockFolder);
+    if (Owner > 0) and not ProcessAlive(Owner) then
+    begin
+      Log('Took over the package lock of a program that has stopped (process ' + IntToStr(Owner) + ').');
+      DropLock(LockFolder);
+      if MakeLock(LockFolder) then
+      begin
+        FMutationDepth := 1;
+        Exit;
+      end;
+    end;
+    if Owner > 0 then raise EPkgError.Create('Package operation lock exists: ' + LockFolder + '. Process ' + IntToStr(Owner) + ' is working on the packages.')
+    else
+      raise EPkgError.Create('Package operation lock exists: ' + LockFolder + '. Remove it only after the other operation has stopped.');
+  end;
   FMutationDepth := 1;
 end;
 
 procedure TCompanion.EndMutation(DryRun: boolean);
-var
-  LockDir: string;
 begin
   if DryRun then Exit;
   Dec(FMutationDepth);
   if FMutationDepth > 0 then Exit;
-  LockDir := Store.Root + PathDelim + '.' + StateName + '-lock';
-  if not RemoveDir(LockDir) then Log('Could not remove operation lock: ' + LockDir);
+  if not DropLock(LockFolder) then Log('Could not remove operation lock: ' + LockFolder);
 end;
 
 procedure TCompanion.Install(E: TCatalogEntry; Build: TBuild; const Options: TInstallOptions);
@@ -236,6 +347,7 @@ begin
   finally
     EndMutation(Options.DryRun);
   end;
+  if not Options.DryRun then CountIfAllowed(E);
 end;
 
 procedure TCompanion.Update(const Name: string; const Options: TInstallOptions);
@@ -439,8 +551,9 @@ begin
     begin
       E := TCatalogEntry(Plan.Entries[I]);
       Reason := '';
+      if E.Site = UnlistedSite then Continue;
       if not E.Offered then Reason := 'not reviewed by its site';
-      if E.Site <> Wanted.Site then
+      if (Wanted <> nil) and (E.Site <> Wanted.Site) then
       begin
         if Reason <> '' then Reason := Reason + ', ';
         Reason := Reason + 'from another site';
@@ -463,37 +576,36 @@ begin
   end;
 end;
 
-procedure TCompanion.DoInstall(E: TCatalogEntry; Build: TBuild; const Options: TInstallOptions; Names: TStrings);
+{ The packages the target has, after the checks every install starts with. }
+function TCompanion.KnownFor(Build: TBuild; const Options: TInstallOptions): TObjectList;
 var
-  Known: TObjectList;
-  Lines, Notes, Skipped: TStringList;
-  Plan: TInstallPlan;
-  I: integer;
-  Entry: TCatalogEntry;
-  P: TCatalogPackage;
   Compiler: TBuild;
-  Folder, Filename: string;
-  Design: TFPList;
-  Commands: TJSONArray;
-  Checked: boolean;
 begin
   if (Build = nil) and (Options.Compile or Options.InstallIDE) then raise EUsage.Create('--compile and --install-ide require a Lazarus build');
   if (Build <> nil) and (Build.Directory = '') then raise EUsage.Create('Choose a Lazarus build or use --fpc');
   // The build was chosen as the target: its own programs may be asked now.
   if (Build <> nil) and not Options.DryRun then AskBuild(Build);
-  if Build <> nil then Known := Build.Inventory(Store.Root)
+  if Build <> nil then Result := Build.Inventory(Store.Root)
   else
   begin
     Compiler := CompilerBuild(ExeSearch('fpc' + ExeSuffix, GetEnvironmentVariable('PATH')));
     try
-      Known := Compiler.Inventory(Store.Root);
+      Result := Compiler.Inventory(Store.Root);
     finally
       Compiler.Free;
     end;
   end;
+end;
+
+procedure TCompanion.DoInstall(E: TCatalogEntry; Build: TBuild; const Options: TInstallOptions; Names: TStrings);
+var
+  Known: TObjectList;
+  Skipped: TStringList;
+  Plan: TInstallPlan;
+  I: integer;
+begin
+  Known := KnownFor(Build, Options);
   Plan := nil;
-  Commands := nil;
-  Design := TFPList.Create;
   try
     Skipped := TStringList.Create;
     try
@@ -503,6 +615,45 @@ begin
       Skipped.Free;
     end;
     ReviewSources(Plan, E, Options);
+    InstallPlanned(Plan, Build, Known, Options);
+  finally
+    Plan.Free;
+    Known.Free;
+  end;
+end;
+
+{ Fetches, checks and links what a plan holds.  Every kind of install ends here. }
+procedure TCompanion.InstallPlanned(Plan: TInstallPlan; Build: TBuild; Known: TObjectList; const Options: TInstallOptions);
+var
+  Lines, Notes: TStringList;
+  I: integer;
+  Entry: TCatalogEntry;
+  P: TCatalogPackage;
+  Folder, Filename, Note, Since: string;
+  Design: TFPList;
+  Commands: TJSONArray;
+  Checked: boolean;
+begin
+  // A release its site pulled is not installed.
+  for I := 0 to Plan.Entries.Count - 1 do
+  begin
+    Entry := TCatalogEntry(Plan.Entries[I]);
+    if Catalog.IsWithdrawn(Entry.Site, Entry.Key, Entry.Commit, Note, Since) then
+    begin
+      if Note = '' then Note := 'no reason given';
+      if FPlan <> nil then
+        FPlan.Arrays['withdrawn'].Add(TJSONObject.Create(['name', Entry.Name, 'site', Entry.Site, 'key', Entry.Key, 'tag', Entry.Tag,
+          'commit', Entry.Commit, 'note', Note, 'when', Since]));
+      if Options.AllowWithdrawn then Log('Warning: release ' + Entry.Tag + ' of ' + Entry.Name + ' was withdrawn by its site (' + Note + '). Installed because it was allowed.')
+      else if Options.DryRun then Log('Refused when run: release ' + Entry.Tag + ' of ' + Entry.Name + ' was withdrawn by its site (' + Note + ').')
+      else
+        raise EPkgError.Create('Release ' + Entry.Tag + ' of ' + Entry.Name + ' was withdrawn by its site: ' + Note + '. Nothing was installed. ' +
+          'Run refresh and install again for a newer release, or see: ' + CommandName + ' versions ' + Entry.Name);
+    end;
+  end;
+  Commands := nil;
+  Design := TFPList.Create;
+  try
     for I := 0 to Plan.Entries.Count - 1 do
     begin
       Entry := TCatalogEntry(Plan.Entries[I]);
@@ -521,9 +672,10 @@ begin
         P := TCatalogPackage(Plan.Packages[I]);
         FPlan.Arrays['packages'].Add(TJSONObject.Create(['name', P.Name, 'version', P.Version, 'kind', KindName(P.Kind), 'file', PackageFile(P)]));
       end;
-    // Fetch all archives before changing a build's links.
+    // Fetch all archives before changing a build's links.  One from outside a catalog is unpacked already.
     if not Options.DryRun then
-      for I := 0 to Plan.Entries.Count - 1 do Store.FetchEntry(TCatalogEntry(Plan.Entries[I]));
+      for I := 0 to Plan.Entries.Count - 1 do
+        if TCatalogEntry(Plan.Entries[I]).Site <> UnlistedSite then Store.FetchEntry(TCatalogEntry(Plan.Entries[I]));
     if not Options.DryRun then
     begin
       Lines := TStringList.Create;
@@ -586,8 +738,6 @@ begin
   finally
     Design.Free;
     Commands.Free;
-    Plan.Free;
-    Known.Free;
   end;
 end;
 
@@ -602,7 +752,8 @@ begin
   O.DryRun := True;
   SavedLog := OnLog;
   OnLog := nil;
-  FPlan := TJSONObject.Create(['entry', E.Identity, 'entries', TJSONArray.Create, 'packages', TJSONArray.Create, 'commands', TJSONArray.Create]);
+  FPlan := TJSONObject.Create(['entry', E.Identity, 'entries', TJSONArray.Create, 'packages', TJSONArray.Create, 'commands', TJSONArray.Create,
+    'withdrawn', TJSONArray.Create]);
   try
     try
       if Build <> nil then FPlan.Add('build', Build.ID)
@@ -634,7 +785,7 @@ var
   D: TJSONData;
   O, U, Row: TJSONObject;
   Users: TJSONArray;
-  Packages: TJSONArray;
+  Packages, Marks: TJSONArray;
 begin
   Result := TJSONArray.Create;
   try
@@ -677,6 +828,21 @@ begin
         Files.Free;
       end;
     end;
+    // A managed package also says where it came from and whether it is held, withdrawn or removed.
+    Marks := Managed(Build);
+    try
+      for I := 0 to Result.Count - 1 do
+      begin
+        Row := Result.Objects[I];
+        if not Row.Get('managed', False) then Continue;
+        for J := 0 to Marks.Count - 1 do
+          if SamePath(Marks.Objects[J].Get('file', ''), Row.Get('file', '')) then
+            for S in ['site', 'key', 'tag', 'commit', 'entry', 'unlisted', 'held', 'withdrawn', 'withdrawn_note', 'removed', 'rollback_tag'] do
+              if (Row.Find(S) = nil) and (Marks.Objects[J].Find(S) <> nil) then Row.Add(S, Marks.Objects[J].Find(S).Clone);
+      end;
+    finally
+      Marks.Free;
+    end;
   except
     Result.Free;
     raise;
@@ -686,16 +852,18 @@ end;
 function TCompanion.Managed(Build: TBuild): TJSONArray;
 var
   Files: TStringList;
-  S, ID, Version, Filename: string;
+  S, ID, Version, Filename, Note, Since: string;
   D: TJSONData;
-  O, U: TJSONObject;
+  O, U, Row: TJSONObject;
   Users, Packages: TJSONArray;
   I, J: integer;
+  Kept: TStringList;
 begin
   if Build = nil then ID := 'fpc'
   else
     ID := Build.Identity;
   Result := TJSONArray.Create;
+  Kept := TStringList.Create;
   Files := Store.Manifests;
   try
     try
@@ -716,19 +884,37 @@ begin
             // A package at the top of its archive is recorded as "/name.lpk".
             Filename := U.Get('file', '');
             while (Filename <> '') and (Filename[1] = '/') do Delete(Filename, 1, 1);
-            Result.Add(TJSONObject.Create(['name', U.Get('package', ''), 'version', Version, 'entry', O.Get('name', ''), 'site',
+            Row := TJSONObject.Create(['name', U.Get('package', ''), 'version', Version, 'entry', O.Get('name', ''), 'site',
               O.Get('site', ''), 'key', O.Get('key', ''), 'tag', O.Get('tag', ''), 'commit', O.Get('commit', ''), 'folder', ExtractFileDir(S),
-              'file', ExtractFileDir(S) + PathDelim + NativePath(Filename), 'manifest', S]));
+              'file', ExtractFileDir(S) + PathDelim + NativePath(Filename), 'manifest', S]);
+            Result.Add(Row);
+            // What the window and scripts need to mark a row.
+            Row.Add('unlisted', O.Get('site', '') = UnlistedSite);
+            Row.Add('held', IsHeld(O.Get('site', ''), O.Get('key', '')));
+            Row.Add('withdrawn', Catalog.IsWithdrawn(O.Get('site', ''), O.Get('key', ''), O.Get('commit', ''), Note, Since));
+            Row.Add('withdrawn_note', Note);
+            Row.Add('removed', Catalog.IsRemoved(O.Get('site', ''), O.Get('key', '')));
           end;
+          // A release an update replaced, kept for this build's rollback.
+          if O.Find('previous') <> nil then
+            for I := 0 to O.Arrays['previous'].Count - 1 do
+              if O.Arrays['previous'].Objects[I].Get('id', '') = ID then
+                Kept.Values[O.Get('site', '') + '|' + O.Get('key', '')] := O.Get('tag', '') + ' ' + Copy(O.Get('commit', ''), 1, 12);
         finally
           D.Free;
         end;
+      end;
+      for I := 0 to Result.Count - 1 do
+      begin
+        Row := Result.Objects[I];
+        Row.Add('rollback_tag', Trim(Kept.Values[Row.Get('site', '') + '|' + Row.Get('key', '')]));
       end;
     except
       Result.Free;
       raise;
     end;
   finally
+    Kept.Free;
     Files.Free;
   end;
 end;
@@ -742,6 +928,7 @@ var
   E: TCatalogEntry;
   I: integer;
   Newer: boolean;
+  Note, Since: string;
 begin
   Result := TJSONArray.Create;
   Files := Store.Manifests;
@@ -758,7 +945,9 @@ begin
             E := TCatalogEntry(Catalog.Entries[I]);
             if (E.Site <> O.Get('site', '')) or (E.Key <> O.Get('key', '')) or (E.Commit = O.Get('commit', '')) then Continue;
             Newer := NewerEntry(E, O);
-            if Newer then Result.Add(TJSONObject.Create(['name', E.Name, 'site', E.Site, 'key', E.Key, 'installed_tag', O.Get('tag', ''), 'latest_tag', E.Tag, 'manifest', S]));
+            if Newer then Result.Add(TJSONObject.Create(['name', E.Name, 'site', E.Site, 'key', E.Key, 'installed_tag', O.Get('tag', ''),
+                'latest_tag', E.Tag, 'manifest', S, 'held', IsHeld(E.Site, E.Key), 'installed_commit', O.Get('commit', ''), 'latest_commit',
+                E.Commit, 'installed_withdrawn', Catalog.IsWithdrawn(E.Site, E.Key, O.Get('commit', ''), Note, Since), 'installed_withdrawn_note', Note]));
           end;
         finally
           D.Free;
@@ -878,7 +1067,7 @@ var
   O, U: TJSONObject;
   Users: TJSONArray;
   I: integer;
-  Match, Found, Linked: boolean;
+  Match, Found, Linked, Changed: boolean;
   Known: TObjectList;
   J: integer;
   Folder: string;
@@ -899,8 +1088,25 @@ begin
         Users := O.Arrays['users'];
         for I := 0 to Users.Count - 1 do if SameText(Name, Users.Objects[I].Get('package', '')) then Match := True;
         if not Match then Continue;
+        // A release kept for a rollback goes with the entry: for this build, or for all when none is named.
+        if O.Find('previous') <> nil then
+        begin
+          Changed := False;
+          for I := O.Arrays['previous'].Count - 1 downto 0 do
+            if (ID = '') or (O.Arrays['previous'].Objects[I].Get('id', '') = ID) then
+            begin
+              O.Arrays['previous'].Delete(I);
+              Changed := True;
+            end;
+          if Changed then
+          begin
+            Found := True;
+            if not DryRun then WriteJSON(S, O);
+          end;
+        end;
         if Users.Count = 0 then
         begin
+          if (O.Find('previous') <> nil) and (O.Arrays['previous'].Count > 0) then Continue;
           Found := True;
           RetireUse(S, '', '', DryRun);
           Continue;
@@ -973,6 +1179,11 @@ begin
     begin
       Row := Rows.Objects[I];
       if (Name <> '') and not SameText(Name, Row.Get('name', '')) and (Name <> Row.Get('key', '')) and (Name <> Row.Get('site', '') + '|' + Row.Get('key', '')) then Continue;
+      if Row.Get('held', False) then
+      begin
+        Log(Row.Get('name', '') + ' is held and stays at ' + Row.Get('installed_tag', '') + '. Release it with: ' + CommandName + ' unhold ' + Row.Get('name', ''));
+        Continue;
+      end;
       Matched := True;
       E := Catalog.FindEntry(Row.Get('site', '') + '|' + Row.Get('key', ''));
       S := Row.Get('manifest', '');
@@ -999,7 +1210,8 @@ begin
               InUse.Free;
               B.Free;
             end;
-            RetireUse(S, U.Get('id', ''), '', Options.DryRun);
+            // The replaced release stays on disk for a rollback until clean.
+            SetAside(S, U.Get('id', ''), E.Commit, Options.DryRun);
           end;
         finally
           UpdatedIDs.Free;
@@ -1016,6 +1228,653 @@ begin
     end;
   finally
     Rows.Free;
+  end;
+end;
+
+function TCompanion.Audit: TJSONArray;
+var
+  Files: TStringList;
+  S, Note, Since, Name: string;
+  D: TJSONData;
+  O: TJSONObject;
+begin
+  Result := TJSONArray.Create;
+  Files := Store.Manifests;
+  try
+    try
+      for S in Files do
+      begin
+        D := ReadJSON(S);
+        try
+          O := TJSONObject(D);
+          // Only what a build or the compiler uses counts as installed.
+          if (O.Arrays['users'].Count = 0) or (O.Get('site', '') = UnlistedSite) then Continue;
+          Name := O.Get('name', '');
+          if Catalog.IsWithdrawn(O.Get('site', ''), O.Get('key', ''), O.Get('commit', ''), Note, Since) then
+            Result.Add(TJSONObject.Create(['kind', 'withdrawn', 'name', Name, 'site', O.Get('site', ''), 'key', O.Get('key', ''), 'tag',
+              O.Get('tag', ''), 'commit', O.Get('commit', ''), 'note', Note, 'when', Since, 'folder', ExtractFileDir(S), 'manifest', S,
+              'advice', 'Run "' + CommandName + ' update ' + Name + '" after a refresh for a newer release, pick another with "' +
+              CommandName + ' versions ' + Name + '", or remove it with "' + CommandName + ' remove ' + Name + '".']));
+          if Catalog.IsRemoved(O.Get('site', ''), O.Get('key', '')) then
+            Result.Add(TJSONObject.Create(['kind', 'removed', 'name', Name, 'site', O.Get('site', ''), 'key', O.Get('key', ''), 'tag',
+              O.Get('tag', ''), 'commit', O.Get('commit', ''), 'note', '', 'when', '', 'folder', ExtractFileDir(S), 'manifest', S, 'advice',
+              'What is installed keeps working and gets no updates. Remove it with "' + CommandName + ' remove ' + Name + '" if you no longer want it.']));
+        finally
+          D.Free;
+        end;
+      end;
+    except
+      Result.Free;
+      raise;
+    end;
+  finally
+    Files.Free;
+  end;
+end;
+
+procedure TCompanion.WarnAudit;
+var
+  Items: TJSONArray;
+  I: integer;
+  O: TJSONObject;
+  Note: string;
+begin
+  Items := Audit;
+  try
+    for I := 0 to Items.Count - 1 do
+    begin
+      O := Items.Objects[I];
+      if O.Get('kind', '') = 'withdrawn' then
+      begin
+        Note := O.Get('note', '');
+        if Note = '' then Note := 'no reason given';
+        Log('Warning: ' + O.Get('name', '') + ' ' + O.Get('tag', '') + ' is installed and was withdrawn by its site: ' + Note + '. ' + O.Get('advice', ''));
+      end
+      else
+        Log('Warning: ' + O.Get('name', '') + ' is installed and is no longer offered by its site. ' + O.Get('advice', ''));
+    end;
+  finally
+    Items.Free;
+  end;
+end;
+
+function TCompanion.Versions(E: TCatalogEntry): TJSONArray;
+var
+  Answer: TJSONObject;
+  List: TJSONArray;
+  I: integer;
+  Row: TJSONObject;
+  Note, Since, Folder: string;
+  X: TCatalogEntry;
+begin
+  Result := TJSONArray.Create;
+  Answer := FetchReleases(E, Store.Fetcher);
+  try
+    try
+      List := Answer.Arrays['releases'];
+      for I := 0 to List.Count - 1 do
+      begin
+        Row := TJSONObject(List.Objects[I].Clone);
+        Result.Add(Row);
+        // The index can name a withdrawn release that the route does not mark.
+        if Catalog.IsWithdrawn(E.Site, E.Key, Row.Get('commit', ''), Note, Since) and not Row.Get('withdrawn', False) then
+        begin
+          Row.Booleans['withdrawn'] := True;
+          Row.Strings['withdrawn_note'] := Note;
+        end;
+        Row.Add('latest', Row.Get('commit', '') = LowerCase(E.Commit));
+        Folder := '';
+        if Length(Row.Get('commit', '')) >= 12 then
+        begin
+          X := TCatalogEntry.Create;
+          try
+            X.Name := E.Name;
+            X.Folder := E.Folder;
+            X.ID := E.ID;
+            X.Commit := Row.Get('commit', '');
+            Folder := Store.EntryFolder(X);
+          finally
+            X.Free;
+          end;
+        end;
+        Row.Add('installed', (Folder <> '') and DirectoryExists(Folder));
+        Row.Delete('packages');
+      end;
+    except
+      Result.Free;
+      raise;
+    end;
+  finally
+    Answer.Free;
+  end;
+end;
+
+function TCompanion.FindRelease(E: TCatalogEntry; const Ref: string): TCatalogEntry;
+var
+  Answer: TJSONObject;
+  List: TJSONArray;
+  I, Found, Exact: integer;
+  Row: TJSONObject;
+  C: char;
+  Hex: boolean;
+begin
+  if (Ref = '') or HasControls(Ref) then raise EUsage.Create('Name a release by its tag or the start of its commit');
+  Hex := Length(Ref) >= 7;
+  for C in Ref do if not (C in ['0'..'9', 'a'..'f', 'A'..'F']) then Hex := False;
+  Answer := FetchReleases(E, Store.Fetcher);
+  try
+    List := Answer.Arrays['releases'];
+    Found := -1;
+    Exact := 0;
+    // A tag comes first.  The start of a commit is tried when no tag fits.
+    for I := 0 to List.Count - 1 do
+      if List.Objects[I].Get('tag', '') = Ref then
+      begin
+        Found := I;
+        Inc(Exact);
+      end;
+    if Exact = 0 then
+      for I := 0 to List.Count - 1 do
+        if Hex and (Pos(LowerCase(Ref), List.Objects[I].Get('commit', '')) = 1) then
+        begin
+          Found := I;
+          Inc(Exact);
+        end;
+    if Exact = 0 then raise EPkgError.Create('No release of ' + E.Name + ' has the tag or commit ' + Ref + '. See: ' + CommandName + ' versions ' + E.Name);
+    if Exact > 1 then raise EPkgError.Create('More than one release of ' + E.Name + ' fits ' + Ref + '. Give more of the commit.');
+    Row := List.Objects[Found];
+    // A release the route marks as withdrawn is refused like one the index names.
+    if Row.Get('withdrawn', False) then
+      Catalog.Withdrawn.Add(TJSONObject.Create(['site', E.Site, 'key', E.Key, 'commit', Row.Get('commit', ''), 'tag', Row.Get('tag', ''),
+        'note', Row.Get('withdrawn_note', ''), 'when', '']));
+    Result := ReleaseEntry(E, Row);
+    Result.Offered := Answer.Get('offered', E.Offered);
+  finally
+    Answer.Free;
+  end;
+end;
+
+procedure TCompanion.InstallRelease(E: TCatalogEntry; const Ref: string; Build: TBuild; const Options: TInstallOptions);
+var
+  X: TCatalogEntry;
+begin
+  X := FindRelease(E, Ref);
+  try
+    BeginMutation(Options.DryRun);
+    try
+      DoInstall(X, Build, Options);
+    finally
+      EndMutation(Options.DryRun);
+    end;
+    if not Options.DryRun then CountIfAllowed(X);
+  finally
+    X.Free;
+  end;
+end;
+
+function TCompanion.ReleasePlan(E: TCatalogEntry; const Ref: string; Build: TBuild; const Options: TInstallOptions): TJSONObject;
+var
+  X: TCatalogEntry;
+begin
+  X := FindRelease(E, Ref);
+  try
+    Result := InstallPlan(X, Build, Options);
+  finally
+    X.Free;
+  end;
+end;
+
+procedure TCompanion.InstallExact(Entries: TFPList; Build: TBuild; const Options: TInstallOptions);
+var
+  Known: TObjectList;
+  Plan: TInstallPlan;
+  I, J: integer;
+  E: TCatalogEntry;
+begin
+  BeginMutation(Options.DryRun);
+  try
+    Known := KnownFor(Build, Options);
+    Plan := TInstallPlan.Create;
+    try
+      for I := 0 to Entries.Count - 1 do
+      begin
+        E := TCatalogEntry(Entries[I]);
+        if E.Packages.Count = 0 then raise EPkgError.Create('No package is named for ' + E.Name);
+        Plan.Entries.Add(E);
+        for J := 0 to E.Packages.Count - 1 do Plan.Packages.Add(E.Packages[J]);
+      end;
+      ReviewSources(Plan, nil, Options);
+      InstallPlanned(Plan, Build, Known, Options);
+    finally
+      Plan.Free;
+      Known.Free;
+    end;
+  finally
+    EndMutation(Options.DryRun);
+  end;
+  if not Options.DryRun then
+    for I := 0 to Entries.Count - 1 do CountIfAllowed(TCatalogEntry(Entries[I]));
+end;
+
+procedure TCompanion.InstallFrom(const Source, Name: string; Packages: TStrings; Build: TBuild; const Options: TInstallOptions);
+var
+  E: TCatalogEntry;
+  Known: TObjectList;
+  Plan: TInstallPlan;
+  Chosen, Needs, Files: TStringList;
+  I, J: integer;
+  P: TCatalogPackage;
+  S, All, ID: string;
+  D: TJSONData;
+  O: TJSONObject;
+  Older: boolean;
+begin
+  Log('No catalog has checked this package: ' + Source);
+  Log('Nobody reviewed it and no site vouches for its archive. Its SHA-256 is recorded when it is fetched.');
+  if Options.DryRun then
+  begin
+    Log('Fetch it, unpack it under ' + Store.Root + ' with every archive check, read its package files, then link them.');
+    Exit;
+  end;
+  if not Options.AllowUnlisted and (not Assigned(OnConfirmUnlisted) or not OnConfirmUnlisted(Source)) then
+    raise EPkgError.Create('A package from outside the catalogs was not allowed, so nothing was fetched. Allow it with --allow-unlisted.');
+  E := TCatalogEntry.Create;
+  Chosen := TStringList.Create;
+  Needs := TStringList.Create;
+  Known := nil;
+  Plan := nil;
+  BeginMutation(False);
+  try
+    Known := KnownFor(Build, Options);
+    Store.FetchUnlisted(Source, Name, E);
+    if E.Packages.Count = 0 then raise EPkgError.Create('The source holds no package file that can be used.');
+    All := '';
+    for I := 0 to E.Packages.Count - 1 do
+    begin
+      if All <> '' then All := All + ', ';
+      All := All + TCatalogPackage(E.Packages[I]).Name;
+    end;
+    if (Packages <> nil) and (Packages.Count > 0) then
+    begin
+      for S in Packages do
+      begin
+        J := -1;
+        for I := 0 to E.Packages.Count - 1 do if SameText(TCatalogPackage(E.Packages[I]).Name, S) then J := I;
+        if J < 0 then raise EPkgError.Create('The source holds no package named ' + S + '. It holds: ' + All);
+        Chosen.Add(TCatalogPackage(E.Packages[J]).Name);
+      end;
+    end
+    else if E.Packages.Count = 1 then Chosen.Add(TCatalogPackage(E.Packages[0]).Name)
+    else
+    begin
+      for I := 0 to E.Packages.Count - 1 do Chosen.Add(TCatalogPackage(E.Packages[I]).Name);
+      if not Assigned(OnChoosePackages) or not OnChoosePackages(Chosen) or (Chosen.Count = 0) then
+        raise EPkgError.Create('The source holds several package files: ' + All + '. Name the ones to install with --package.');
+    end;
+    Plan := TInstallPlan.Create;
+    Plan.Entries.Add(E);
+    for I := 0 to E.Packages.Count - 1 do
+    begin
+      P := TCatalogPackage(E.Packages[I]);
+      if Chosen.IndexOf(P.Name) < 0 then Continue;
+      Plan.Packages.Add(P);
+      // What it requires is not fetched: no catalog says where that comes from.
+      Needs.Clear;
+      LPKRequires(PackageFile(P), Needs);
+      for S in Needs do
+        if not Present(Known, S, '', Build = nil) then Log('Note: ' + P.Name + ' requires ' + S + ', which this installation does not have. Install it first.');
+    end;
+    InstallPlanned(Plan, Build, Known, Options);
+    // The same source brought in before with other content: that release steps aside, as in an update.
+    if Build = nil then ID := 'fpc'
+    else
+      ID := Build.Identity;
+    Files := Store.Manifests;
+    try
+      for S in Files do
+      begin
+        D := ReadJSON(S);
+        try
+          O := TJSONObject(D);
+          Older := (O.Get('site', '') = UnlistedSite) and (O.Get('key', '') = E.Key) and (O.Get('commit', '') <> E.Commit);
+          if Older then
+          begin
+            Older := False;
+            for I := 0 to O.Arrays['users'].Count - 1 do if O.Arrays['users'].Objects[I].Get('id', '') = ID then Older := True;
+          end;
+        finally
+          D.Free;
+        end;
+        if Older then SetAside(S, ID, E.Commit, False);
+      end;
+    finally
+      Files.Free;
+    end;
+    if Build = nil then Store.WriteCompilerConfig;
+  finally
+    EndMutation(False);
+    Plan.Free;
+    Known.Free;
+    Needs.Free;
+    Chosen.Free;
+    E.Free;
+  end;
+end;
+
+function TCompanion.HoldsFile: string;
+begin
+  Result := Store.Root + PathDelim + 'holds.json';
+end;
+
+function TCompanion.Holds: TJSONArray;
+var
+  D: TJSONData;
+begin
+  if not FileExists(HoldsFile) then Exit(TJSONArray.Create);
+  D := ReadJSON(HoldsFile);
+  if not (D is TJSONArray) then
+  begin
+    D.Free;
+    raise EPkgError.Create('Invalid holds file: ' + HoldsFile);
+  end;
+  Result := TJSONArray(D);
+end;
+
+function TCompanion.IsHeld(const Site, Key: string): boolean;
+var
+  List: TJSONArray;
+  I: integer;
+begin
+  Result := False;
+  List := Holds;
+  try
+    for I := 0 to List.Count - 1 do
+      if (List[I] is TJSONObject) and (List.Objects[I].Get('site', '') = Site) and (List.Objects[I].Get('key', '') = Key) then Result := True;
+  finally
+    List.Free;
+  end;
+end;
+
+procedure TCompanion.Hold(const Name: string; Held: boolean);
+var
+  Files: TStringList;
+  S, Site, Key, Shown: string;
+  D: TJSONData;
+  O: TJSONObject;
+  List: TJSONArray;
+  I: integer;
+  Found: boolean;
+begin
+  Found := False;
+  Files := Store.Manifests;
+  try
+    for S in Files do
+    begin
+      D := ReadJSON(S);
+      try
+        O := TJSONObject(D);
+        if (O.Arrays['users'].Count > 0) and (SameText(Name, O.Get('name', '')) or (Name = O.Get('key', '')) or (Name = O.Get('site', '') + '|' + O.Get('key', ''))) then
+        begin
+          if Found and ((Site <> O.Get('site', '')) or (Key <> O.Get('key', ''))) then
+            raise EPkgError.Create('More than one installed entry is named ' + Name + '. Use site|key.');
+          Found := True;
+          Site := O.Get('site', '');
+          Key := O.Get('key', '');
+          Shown := O.Get('name', '');
+        end;
+      finally
+        D.Free;
+      end;
+    end;
+  finally
+    Files.Free;
+  end;
+  if not Found then raise EPkgError.Create('No matching managed installation: ' + Name);
+  LockState;
+  try
+    List := Holds;
+    try
+      for I := List.Count - 1 downto 0 do
+        if (List[I] is TJSONObject) and (List.Objects[I].Get('site', '') = Site) and (List.Objects[I].Get('key', '') = Key) then List.Delete(I);
+      if Held then List.Add(TJSONObject.Create(['site', Site, 'key', Key, 'name', Shown]));
+      WriteJSON(HoldsFile, List);
+    finally
+      List.Free;
+    end;
+  finally
+    UnlockState;
+  end;
+  if Held then Log(Shown + ' is held: update and outdated leave it where it is.')
+  else
+    Log(Shown + ' is no longer held.');
+end;
+
+{ Moves a build's use of a release aside when an update replaces it, so a
+  rollback can find it.  One earlier release is kept per build: a use set
+  aside before that is dropped. }
+procedure TCompanion.SetAside(const ManifestFile, UserID, NewCommit: string; DryRun: boolean);
+var
+  Files: TStringList;
+  S: string;
+  D, Other: TJSONData;
+  O, U: TJSONObject;
+  Users, Previous: TJSONArray;
+  I: integer;
+  Changed: boolean;
+begin
+  D := ReadJSON(ManifestFile);
+  try
+    O := TJSONObject(D);
+    Users := O.Arrays['users'];
+    if O.Find('previous') = nil then O.Add('previous', TJSONArray.Create);
+    Previous := O.Arrays['previous'];
+    for I := Previous.Count - 1 downto 0 do if Previous.Objects[I].Get('id', '') = UserID then Previous.Delete(I);
+    for I := Users.Count - 1 downto 0 do
+    begin
+      U := Users.Objects[I];
+      if U.Get('id', '') <> UserID then Continue;
+      U := TJSONObject(Users.Extract(I));
+      if U.Find('replaced_by') <> nil then U.Delete('replaced_by');
+      U.Add('replaced_by', NewCommit);
+      Previous.Add(U);
+    end;
+    Log('Keep ' + ExtractFileDir(ManifestFile) + ' for a rollback.');
+    if DryRun then Exit;
+    WriteJSON(ManifestFile, O);
+    // An older release kept for this build's rollback is no longer needed for it.
+    Files := Store.Manifests;
+    try
+      for S in Files do
+      begin
+        if SamePath(S, ManifestFile) then Continue;
+        Other := ReadJSON(S);
+        try
+          if (TJSONObject(Other).Get('site', '') <> O.Get('site', '')) or (TJSONObject(Other).Get('key', '') <> O.Get('key', '')) or
+            (TJSONObject(Other).Find('previous') = nil) then Continue;
+          Previous := TJSONObject(Other).Arrays['previous'];
+          Changed := False;
+          for I := Previous.Count - 1 downto 0 do
+            if Previous.Objects[I].Get('id', '') = UserID then
+            begin
+              Previous.Delete(I);
+              Changed := True;
+            end;
+          if Changed then WriteJSON(S, Other);
+        finally
+          Other.Free;
+        end;
+      end;
+    finally
+      Files.Free;
+    end;
+  finally
+    D.Free;
+  end;
+end;
+
+procedure TCompanion.Rollback(const Name: string; Build: TBuild; FPCOnly, DryRun: boolean);
+var
+  Files: TStringList;
+  S, ID, OldFile, NowFile, OldCommit, Filename: string;
+  D, Current: TJSONData;
+  O, U: TJSONObject;
+  Previous, Users: TJSONArray;
+  I: integer;
+begin
+  if Build <> nil then ID := Build.Identity
+  else if FPCOnly then ID := 'fpc'
+  else
+    raise EUsage.Create('Choose a Lazarus build or use --fpc');
+  BeginMutation(DryRun);
+  try
+    OldFile := '';
+    NowFile := '';
+    Files := Store.Manifests;
+    try
+      for S in Files do
+      begin
+        D := ReadJSON(S);
+        try
+          O := TJSONObject(D);
+          if not (SameText(Name, O.Get('name', '')) or (Name = O.Get('key', '')) or (Name = O.Get('site', '') + '|' + O.Get('key', ''))) then Continue;
+          if O.Find('previous') <> nil then
+            for I := 0 to O.Arrays['previous'].Count - 1 do if O.Arrays['previous'].Objects[I].Get('id', '') = ID then OldFile := S;
+          for I := 0 to O.Arrays['users'].Count - 1 do if O.Arrays['users'].Objects[I].Get('id', '') = ID then NowFile := S;
+        finally
+          D.Free;
+        end;
+      end;
+    finally
+      Files.Free;
+    end;
+    if OldFile = '' then raise EPkgError.Create('No earlier release of ' + Name + ' is kept for this installation. An update keeps one until clean --all-versions.');
+    if (Build <> nil) and not DryRun then AskBuild(Build);
+    D := ReadJSON(OldFile);
+    try
+      O := TJSONObject(D);
+      OldCommit := O.Get('commit', '');
+      Previous := O.Arrays['previous'];
+      Users := O.Arrays['users'];
+      Log('Roll ' + O.Get('name', '') + ' back to ' + O.Get('tag', '') + ' ' + Copy(OldCommit, 1, 12) + ' in ' + ExtractFileDir(OldFile));
+      for I := Previous.Count - 1 downto 0 do
+      begin
+        U := Previous.Objects[I];
+        if U.Get('id', '') <> ID then Continue;
+        Filename := U.Get('file', '');
+        while (Filename <> '') and (Filename[1] = '/') do Delete(Filename, 1, 1);
+        Filename := ExtractFileDir(OldFile) + PathDelim + NativePath(Filename);
+        if not FileExists(Filename) then raise EPkgError.Create('Package file missing from the kept release: ' + Filename);
+        // The use is recorded before lazbuild can make the link, as in an install.
+        U := TJSONObject(Previous.Extract(I));
+        if U.Find('replaced_by') <> nil then U.Delete('replaced_by');
+        Users.Add(U);
+        if not DryRun then WriteJSON(OldFile, O);
+        if Build <> nil then LazCommand(Build, '--add-package-link', Filename, DryRun, '');
+      end;
+    finally
+      D.Free;
+    end;
+    // The release that was in use is kept in turn, so rollback can be taken back.
+    if (NowFile <> '') and not SamePath(NowFile, OldFile) then
+    begin
+      Current := ReadJSON(NowFile);
+      try
+        O := TJSONObject(Current);
+        if O.Find('previous') = nil then O.Add('previous', TJSONArray.Create);
+        Users := O.Arrays['users'];
+        for I := Users.Count - 1 downto 0 do
+          if Users.Objects[I].Get('id', '') = ID then
+          begin
+            U := TJSONObject(Users.Extract(I));
+            U.Add('replaced_by', OldCommit);
+            O.Arrays['previous'].Add(U);
+          end;
+        if not DryRun then WriteJSON(NowFile, O);
+      finally
+        Current.Free;
+      end;
+    end;
+    if Build = nil then
+    begin
+      Log('Regenerate ' + Store.Root + PathDelim + 'fpc-units.cfg');
+      if not DryRun then Store.WriteCompilerConfig;
+    end
+    else
+      Log('Lazarus keeps its link to the newer release too. When it still opens that one, remove the link in Lazarus Package Links.');
+    Log('Run "' + CommandName + ' hold ' + Name + '" to keep update from moving it forward again.');
+  finally
+    EndMutation(DryRun);
+  end;
+end;
+
+function TCompanion.Which(const AUnit: string): TJSONArray;
+var
+  Sites: TStringList;
+  S: string;
+  Rows: TJSONArray;
+  I, Failed: integer;
+  First: string;
+begin
+  if (Trim(AUnit) = '') or HasControls(AUnit) then raise EUsage.Create('Name a unit');
+  Result := TJSONArray.Create;
+  Sites := LoadSites;
+  try
+    try
+      if Sites.Count = 0 then raise EPkgError.Create('No sites configured. Use ' + CommandName + ' site add <url>.');
+      Failed := 0;
+      First := '';
+      for S in Sites do
+      try
+        Rows := FetchUnits(S, Trim(AUnit), SiteWantsAll(S), Store.Fetcher);
+        try
+          for I := 0 to Rows.Count - 1 do Result.Add(Rows[I].Clone);
+        finally
+          Rows.Free;
+        end;
+      except
+        on X: Exception do
+        begin
+          Inc(Failed);
+          if First = '' then First := S + ': ' + X.Message;
+          Log('Could not ask ' + S + ': ' + X.Message);
+        end;
+      end;
+      if Failed = Sites.Count then raise EPkgError.Create('No site could be asked. ' + First);
+    except
+      Result.Free;
+      raise;
+    end;
+  finally
+    Sites.Free;
+  end;
+end;
+
+procedure TCompanion.CountIfAllowed(E: TCatalogEntry);
+var
+  Mode: string;
+begin
+  // Never for a package from outside a catalog, and never while only a plan is made.
+  if (FPlan <> nil) or (E.Site = UnlistedSite) or (E.ID <= 0) then Exit;
+  try
+    Mode := CountMode;
+    if Mode = 'off' then Exit;
+    if Mode = 'ask' then
+    begin
+      // Nobody to ask: nothing is sent and the question stays open.
+      if not Assigned(OnConfirmCount) then Exit;
+      if OnConfirmCount() then SetCountMode('on')
+      else
+      begin
+        SetCountMode('off');
+        Exit;
+      end;
+    end;
+    if CountInstall(E, Store.Fetcher) then Log('Counted this install of ' + E.Name + ' at ' + E.Site + '.')
+    else
+      Log('The install was not counted: the site did not confirm it.');
+  except
+    // Counting never fails an install.
+    on X: Exception do Log('The install was not counted: ' + X.Message);
   end;
 end;
 
