@@ -36,7 +36,7 @@ version, summary and rating, and badges that say whether it was reported to
 build with your installation ("works with yours", "fails with yours", "not
 tested with yours"), on how many setups it builds or fails, and whether the
 site has reviewed it. A release its site withdrew has a red "withdrawn"
-badge. Search filters as you type. With "units" checked beside the search
+badge. Search filters as you type. With "by unit" checked beside the search
 box, the text is a unit name: the sites are asked which packages have that
 unit, and each package found names it ("has unit BGRABitmap"). The filter
 beside it shows
@@ -89,11 +89,19 @@ After a refresh a notice names every installed package its site withdrew or
 no longer offers. "Show" goes to it, and "Update" installs the release the
 site offers now.
 
-"Project" at the top right works with a project file: add the selected
-package to one, restore one, check one against the chosen installation,
-export what is installed, or import such a file. Restore and import show
-first what would be fetched, what is already there and what was withdrawn.
-The last file is remembered.
+The heading of the "Installed" tab names the installation it shows, and
+"Change" beside it switches to another. Under the list are "Save
+portfolio..." and "Install from a portfolio...". A portfolio is the list of
+packages you hold, with their exact versions, in a file. See "Portfolios"
+below. Saving shows the list first. Installing shows, for the installation
+on its button, how each package of the file stands: whether it is known to
+build there, and whether it is installed already. The arrow beside the
+button chooses another installation, and the list is worked out again for
+it. "Add to a portfolio file..." on a package's About page adds that one
+package to a file. The last file is remembered.
+
+If you publish a component yourself, "Publishing your own component?" in
+the Sites dialog opens the directions on the catalog site.
 
 "Sites..." holds the catalog sites, your API token for each, and the choice
 whether installs are counted. After your first install from a catalog a
@@ -139,10 +147,11 @@ and an `fpcres` that reads `.rc` files is on PATH (it comes with FPC 3.3.1;
 `FPCRES=/path/to/fpcres` names one). Without it the script says so and
 builds with the `paspackagebroker.res` that is there. `paspackagebroker.manifest` is the Windows
 manifest listed there: themed controls and sharp text on dense screens. Run it after changing `VERSION` or a
-picture in `images/` or `icons/`. The pictures `images/empty-96.png`,
-`images/building-96.png` and `images/installed-96.png` are optional, as are
-their `-192` versions for dense screens and `icons/companion.ico`, the icon
-Windows shows for the program file. The
+picture in `images/` or `icons/`. `images/README.md` lists every picture
+and where the window shows it. All but the version are optional: a picture
+that is missing leaves its place empty. `icons/ppb.ico` is the icon Windows
+shows for the program file, and `icons/ppb.png` is the icon of the window
+and of the macOS bundle. The
 window's file name is `WindowName` in `src/pcCommon.pas`, where the
 product and command names are too. The script stops when
 `paspackagebroker.lpi` names another target.
@@ -188,13 +197,13 @@ ppb rollback repo --build my-build
 ppb remove repo --build my-build
 ppb remove repo --fpc
 ppb audit
-ppb project init
-ppb project add repo
-ppb project add repo@v1.2.0
-ppb project restore --build my-build --compile
-ppb project check --build my-build
-ppb export --build my-build > packages.json
-ppb import packages.json --build other-build
+ppb portfolio init
+ppb portfolio add repo
+ppb portfolio add repo@v1.2.0
+ppb portfolio check --build my-build
+ppb portfolio install --build my-build --compile
+ppb portfolio save --build my-build --file mine.json
+ppb portfolio install --file mine.json --build other-build
 ppb clean --dry-run
 ppb clean --all-versions
 ppb doctor
@@ -213,9 +222,9 @@ files, or running lazbuild. With `--json` an install dry run prints the
 plan as data.
 
 `site list`, `search`, `show`, `builds`, `list`, `outdated`, `versions`,
-`which`, `audit`, `project check`, `clean`, `doctor` and `config` accept
+`which`, `audit`, `portfolio check`, `clean`, `doctor` and `config` accept
 `--json`. Exit codes are 0 for success, 1 for a failed operation, and 2 for
-bad usage. `audit`, `project check` and `doctor` also exit 1 when they find
+bad usage. `audit`, `portfolio check` and `doctor` also exit 1 when they find
 something, so a script can test them. Reading commands use the cached
 index. Run `refresh` to check for newer releases before `outdated` or
 `update`.
@@ -237,6 +246,112 @@ reason: one with control characters in its key, tag, package names or
 dependency names, or without a commit and SHA-256 for its release. The rest
 of the index is kept. A name that is not a folder name ("Synopse PDF") is
 fine. The entry keeps its name and its files go into a folder made from it.
+
+## Portfolios
+
+A portfolio is the list of packages you hold, with their exact versions,
+saved in a file. The file is called `ppb.json` unless you name another. It
+records each package's catalog site, the exact release and the checksum of
+its archive, so the same file always installs the same thing.
+
+It is for three situations:
+
+- A second Lazarus on your computer should have what the first one has.
+- A new machine should be set up like the old one.
+- A teammate or a build server should get exactly the packages one of
+  your applications needs.
+
+An installed package belongs to one Lazarus or to one FPC. A portfolio
+belongs to no installation. It becomes installed packages when you install
+it into one, and you can install the same portfolio into as many as you
+like.
+
+Before anything is installed you see how each package of the portfolio
+stands with the installation you chose. The badges are those of the list:
+"works with yours" when a build with the same Lazarus and FPC versions was
+reported, "fails with yours" when a build was reported to fail there, and
+"not tested with yours" when nobody has reported either. The catalog has
+reports for the newest release of a package. When the portfolio names an
+older one it says "this version not tested; newest works with yours". One
+line sums it up: "7 packages: 5 work with Lazarus 4.0 (FPC 3.2.2), 1 not
+tested, 1 fails." "Not tested" does not mean broken. It means nobody has
+told the site yet.
+
+In the window this is "Save portfolio..." and "Install from a portfolio..."
+on the Installed tab, and "Add to a portfolio file..." on a package's page.
+On the command line:
+
+- `portfolio save` writes everything a build has from catalogs to the
+  file. A file that is there is replaced. `--file -` prints it instead.
+- `portfolio init` writes an empty file, and `portfolio add <name>` records
+  the current release of an entry in it. `portfolio add <name>@<tag or
+  commit>` records another release. What the entry requires from the
+  catalog is recorded before it. A package name records only that package
+  of its entry.
+- `portfolio check` compares the file with what the build has, says for
+  each package whether it is known to build there, and prints the summary
+  line. It exits 1 when file and build are not in step: `missing`,
+  `different` (another release is installed) or `withdrawn`.
+- `portfolio install` prints the same summary and then installs exactly
+  what the file lists, into the build named with `--build` or `--lazarus`,
+  or with `--fpc`. It needs no index: each archive is fetched from the
+  recorded address and checked against the recorded size and SHA-256. The
+  questions and the rules for package files are those of any install. A
+  release that the current index lists as withdrawn is refused.
+  `--allow-withdrawn` installs it with a warning.
+
+`--file <path>` names another file than `ppb.json` in the current folder
+for all of them.
+
+A short session, from one Lazarus to another:
+
+```sh
+ppb portfolio save --build "Lazarus 4.0"
+# Wrote ppb.json
+ppb portfolio check --build "Lazarus trunk"
+# missing  repo v1.2.0 0123456789ab  works with yours  not installed
+# 1 package: 1 works with Lazarus 5.99 (FPC 3.3.1).
+# 1 of 1 not in step. Run: ppb portfolio install
+ppb portfolio install --build "Lazarus trunk"
+```
+
+The file:
+
+```json
+{
+  "format": 1,
+  "packages": [
+    {
+      "name": "repo",
+      "site": "https://example.org",
+      "key": "github.com/owner/repo",
+      "id": 12,
+      "offered": true,
+      "tag": "v1.2.0",
+      "commit": "0123456789abcdef0123456789abcdef01234567",
+      "released": "2026-10-29T12:15:39Z",
+      "zip": "https://example.org/files/repo-v1.2.0.zip",
+      "size": 48213,
+      "sha256": "64 hexadecimal digits",
+      "packages": [
+        { "name": "RepoPkg", "file": "repopkg.lpk", "path": "src", "version": "1.2.0.0", "kind": 2 }
+      ]
+    }
+  ]
+}
+```
+
+`format` is 1. Each object of `packages` is one release: `site` and `key`
+say which entry it is, `commit` is the full commit, `zip`, `size` and
+`sha256` are the archive, and the inner `packages` are the package files
+to link, in order, each with its `name`, its `file`, the folder `path`
+inside the archive, its `version` and its `kind` (0 run and design time,
+1 design time, 2 run time, 3 run time only). `offered` is false for an
+entry its site had not reviewed when it was recorded: an install from the portfolio
+asks about it like any install does. `id`, `tag` and `released` are for people and for
+counting installs. Members the program does not know are ignored. The
+releases are installed in the order of the file, so what a package
+requires stands before it.
 
 ## Withdrawn releases and removed entries
 
@@ -281,66 +396,6 @@ Lazarus keeps its link to the newer release as well, because lazbuild
 cannot remove a link: when Lazarus still opens the newer one, remove that
 link in Package Links.
 
-## A project file
-
-A project file lists the exact releases a project needs, so another
-computer installs the same ones.
-
-- `project init` writes an empty `ppb.json` in the current folder.
-- `project add <name>` records the current release of an entry, and
-  `project add <name>@<tag or commit>` another one. What the entry requires
-  from the catalog is recorded before it. A package name records only that
-  package of its entry.
-- `project restore` installs exactly what the file lists, into the build
-  named with `--build` or `--lazarus`, or with `--fpc`. It needs no index:
-  each archive is fetched from the recorded address and checked against the
-  recorded size and SHA-256. The questions and the rules for package files
-  are those of any install. A release that the current index lists as
-  withdrawn is refused. `--allow-withdrawn` installs it with a warning.
-- `project check` compares the file with what the build has and exits 1
-  when they are not in step: `missing`, `different` (another release is
-  installed) or `withdrawn`.
-- `export` prints the same format for everything a build has from
-  catalogs, and `import <file>` restores from such a file.
-
-`--file <path>` names another file for the `project` commands.
-
-```json
-{
-  "format": 1,
-  "packages": [
-    {
-      "name": "repo",
-      "site": "https://example.org",
-      "key": "github.com/owner/repo",
-      "id": 12,
-      "offered": true,
-      "tag": "v1.2.0",
-      "commit": "0123456789abcdef0123456789abcdef01234567",
-      "released": "2026-10-29T12:15:39Z",
-      "zip": "https://example.org/files/repo-v1.2.0.zip",
-      "size": 48213,
-      "sha256": "64 hexadecimal digits",
-      "packages": [
-        { "name": "RepoPkg", "file": "repopkg.lpk", "path": "src", "version": "1.2.0.0", "kind": 2 }
-      ]
-    }
-  ]
-}
-```
-
-`format` is 1. Each object of `packages` is one release: `site` and `key`
-say which entry it is, `commit` is the full commit, `zip`, `size` and
-`sha256` are the archive, and the inner `packages` are the package files
-to link, in order, each with its `name`, its `file`, the folder `path`
-inside the archive, its `version` and its `kind` (0 run and design time,
-1 design time, 2 run time, 3 run time only). `offered` is false for an
-entry its site had not reviewed when it was recorded: a restore asks about
-it like an install does. `id`, `tag` and `released` are for people and for
-counting installs. Members the program does not know are ignored. The
-releases are installed in the order of the file, so what a package
-requires stands before it.
-
 ## Which package has a unit
 
 `which <unit>` asks every configured site for the packages that hold a
@@ -370,7 +425,8 @@ question. `--yes` does not.
 - From then on it is listed (marked "from no catalog"), removed and rolled
   back like any other. Installing the same source again after it changed
   makes a new release and keeps the earlier one for a rollback.
-  `outdated` and `update` skip it, and `export` leaves it out and says so.
+  `outdated` and `update` skip it, and `portfolio save` leaves it out and
+  says so.
 
 ## Counting installs
 
@@ -440,7 +496,7 @@ What these questions do not cover:
   with your rights the next time Lazarus starts. No question here can make
   that safe. Install into the IDE only what you would run as a program.
 - A link without `--compile` runs nothing now. Lazarus compiles the package
-  later, when a project uses it, and runs its build commands then.
+  later, when one of your programs uses it, and runs its build commands then.
 - The site decides which archive and which checksum the index names. The
   checksum proves the download is the file the site meant, not that the
   file is harmless.

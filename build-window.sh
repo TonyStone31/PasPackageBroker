@@ -14,28 +14,34 @@ fi
 # optional ones that are present.
 list=$(
   echo 'PCWVERSION RCDATA "VERSION"'
-  echo 'PCWMASCOT144 RCDATA "images/mascot-144.png"'
-  echo 'PCWMASCOT288 RCDATA "images/mascot-288.png"'
-  # The window icon: companion.png, else the largest companion-<size>.png.
-  icon=icons/companion.png
+  # The broker at the desk, in the window's header.
+  echo 'PCWHEADER RCDATA "images/header-144.png"'
+  echo 'PCWHEADER2 RCDATA "images/header-288.png"'
+  # The window icon: ppb.png, else the largest ppb-<size>.png.
+  icon=icons/ppb.png
   if [[ ! -f $icon ]]; then
-    icon=$(ls icons/companion-*.png 2>/dev/null | sort -t- -k2 -n | tail -n 1)
+    icon=$(ls icons/ppb-*.png 2>/dev/null | sort -t- -k2 -n | tail -n 1)
   fi
   echo "PCWICON RCDATA \"$icon\""
   # The icon Windows shows for the program file.
-  if [[ -f icons/companion.ico ]]; then
-    echo 'MAINICON ICON "icons/companion.ico"'
+  if [[ -f icons/ppb.ico ]]; then
+    echo 'MAINICON ICON "icons/ppb.ico"'
   fi
   # Windows reads this for themed controls and for scaling on dense screens.
   echo '1 24 "paspackagebroker.manifest"'
-  for picture in empty building installed; do
+  # The optional pictures, each in a size for normal and for dense
+  # screens.  images/README.md says where each is shown.
+  for picture in offer:144:288 move:144:288 courier:144:288 empty:96:192 building:96:192 installed:96:192 \
+    courier-empty:96:192 courier-building:96:192 courier-installed:96:192; do
+    file=${picture%%:*}
+    sizes=${picture#*:}
     # Upper case with tr: the bash of macOS has no ${name^^}.
-    upper=$(printf '%s' "$picture" | tr '[:lower:]' '[:upper:]')
-    if [[ -f images/$picture-96.png ]]; then
-      echo "PCW${upper} RCDATA \"images/$picture-96.png\""
+    upper=$(printf '%s' "$file" | tr -d '-' | tr '[:lower:]' '[:upper:]')
+    if [[ -f images/$file-${sizes%%:*}.png ]]; then
+      echo "PCW${upper} RCDATA \"images/$file-${sizes%%:*}.png\""
     fi
-    if [[ -f images/$picture-192.png ]]; then
-      echo "PCW${upper}192 RCDATA \"images/$picture-192.png\""
+    if [[ -f images/$file-${sizes##*:}.png ]]; then
+      echo "PCW${upper}2 RCDATA \"images/$file-${sizes##*:}.png\""
     fi
   done
 )

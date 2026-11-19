@@ -7,7 +7,7 @@ unit pcwSites;
 interface
 
 uses
-  Classes, SysUtils, Forms, Controls, Graphics, StdCtrls, Dialogs, LCLType, pcCommon, pcIndex, pcEngine;
+  Classes, SysUtils, Forms, Controls, Graphics, StdCtrls, Dialogs, LCLType, LCLIntf, pcCommon, pcIndex, pcEngine;
 
 type
   TPcwSite = record
@@ -21,7 +21,8 @@ type
     AddressEdit, TokenEdit: TEdit;
     AllCheck: TCheckBox;
     SiteList: TListBox;
-    CountLabel, CountNote, ErrorLabel, SitesLabel, TokenLabel, TokenNote: TLabel;
+    AuthorsLink, CountLabel, CountNote, ErrorLabel, SitesLabel, TokenLabel, TokenNote: TLabel;
+    procedure AuthorsClick(Sender: TObject);
     procedure FormShow(Sender: TObject);
     procedure AddClick(Sender: TObject);
     procedure AddressChange(Sender: TObject);
@@ -192,6 +193,24 @@ begin
   if N >= SiteList.Count then N := SiteList.Count - 1;
   SiteList.ItemIndex := N;
   ShowSelected;
+end;
+
+{ The one thing here for authors: the directions the catalog site keeps for them. }
+procedure TPcwSitesForm.AuthorsClick(Sender: TObject);
+var
+  Address: string;
+begin
+  if SiteList.Items.Count = 0 then
+  begin
+    ErrorLabel.Caption := 'Add a catalog site first. Its directions for authors open from here.';
+    Exit;
+  end;
+  if SiteList.ItemIndex >= 0 then Address := SiteList.Items[SiteList.ItemIndex]
+  else
+    Address := SiteList.Items[0];
+  while (Address <> '') and (Address[Length(Address)] = '/') do Delete(Address, Length(Address), 1);
+  Address := Address + '/catalog-how';
+  if not OpenURL(Address) then ErrorLabel.Caption := 'Could not open a browser. The page is at ' + Address;
 end;
 
 procedure TPcwSitesForm.SiteClick(Sender: TObject);

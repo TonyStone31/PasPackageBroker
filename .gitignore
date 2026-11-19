@@ -20,6 +20,7 @@
 !/icons/*.ico
 !/images/
 !/images/*.png
+!/images/README.md
 *SPEC*.md
 /tests/
 /tools/

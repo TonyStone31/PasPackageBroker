@@ -49,6 +49,11 @@ procedure FindPackageFiles(const Folder: string; Files: TStrings);
 { The package's own name in a package file, made printable. }
 function LPKName(const Filename: string): string;
 procedure LPKRequires(const Filename: string; Names: TStrings);
+{ The package files a package file's requirements name with a
+  DefaultFilename, as full paths.  Lazarus opens such a file when it has
+  no link for the requirement.  A path with a macro that cannot be filled
+  in is left out. }
+procedure LPKDefaultFiles(const Filename: string; Files: TStrings);
 
 implementation
 
@@ -942,6 +947,31 @@ begin
     finally
       Known.Free;
     end;
+  end;
+end;
+
+procedure LPKDefaultFiles(const Filename: string; Files: TStrings);
+var
+  Doc: TXMLDocument;
+  Item: TDOMNode;
+  Text, Target: string;
+begin
+  ReadXMLFile(Doc, Filename);
+  try
+    Item := Child(Doc.DocumentElement, 'Package/RequiredPkgs');
+    if Item <> nil then Item := Item.FirstChild;
+    while Item <> nil do
+    begin
+      Text := Trim(XMLValue(Item, 'DefaultFilename'));
+      if Text <> '' then
+      begin
+        Target := PackagePath(Text, ExtractFileDir(Filename));
+        if Target <> '' then Files.Add(Target);
+      end;
+      Item := Item.NextSibling;
+    end;
+  finally
+    Doc.Free;
   end;
 end;
 

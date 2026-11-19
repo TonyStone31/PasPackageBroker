@@ -24,15 +24,15 @@ object PcwMainForm: TPcwMainForm
     TabOrder = 0
     object Badge: TImage
       Left = 16
-      Top = 8
-      Width = 88
+      Top = 10
+      Width = 108
       Height = 88
       Center = True
       Proportional = True
       Stretch = True
     end
     object TitleLabel: TLabel
-      Left = 114
+      Left = 140
       Top = 12
       Caption = 'PasPackageBroker'
       Font.Height = -26
@@ -40,14 +40,14 @@ object PcwMainForm: TPcwMainForm
       ParentFont = False
     end
     object IntroLabel: TLabel
-      Left = 114
+      Left = 140
       Top = 50
       Caption = 'Packages for the Lazarus and Free Pascal you already have.'
     end
     object SecondLabel: TLabel
-      Left = 114
+      Left = 140
       Top = 78
-      Caption = 'Installs through each build''s own lazbuild. Changes nothing else.'
+      Caption = 'Each package is added to the installation you choose, with that Lazarus''s own tools. Nothing else is changed.'
       Font.Height = -12
       ParentFont = False
     end
@@ -62,17 +62,6 @@ object PcwMainForm: TPcwMainForm
       Caption = 'Version'
       Font.Height = -12
       ParentFont = False
-    end
-    object ProjectButton: TButton
-      Left = 968
-      Top = 44
-      Width = 116
-      Height = 32
-      Anchors = [akTop, akRight]
-      Caption = 'Project  ▾'
-      Hint = 'A project file lists the exact releases a project needs, so another computer can install the same ones.'
-      TabOrder = 0
-      OnClick = ProjectButtonClick
     end
   end
   object NoticePanel: TPanel
@@ -192,24 +181,24 @@ object PcwMainForm: TPcwMainForm
           object SearchEdit: TEdit
             Left = 12
             Top = 10
-            Width = 330
+            Width = 312
             Height = 32
             Anchors = [akTop, akLeft, akRight]
             AutoSize = False
-            Hint = 'Type words from a name or summary. With "units" checked, type the name of a unit. Ctrl+F puts the cursor here.'
+            Hint = 'Type words from a package''s name or summary. With "by unit" checked, type the name of a unit instead. Ctrl+F puts the cursor here.'
             TabOrder = 0
             TextHint = 'Search packages'
             OnChange = SearchChange
             OnKeyDown = SearchKeyDown
           end
           object UnitsCheck: TCheckBox
-            Left = 352
+            Left = 334
             Top = 14
-            Width = 66
+            Width = 86
             Height = 24
             Anchors = [akTop, akRight]
-            Caption = 'units'
-            Hint = 'Find packages by a unit they hold: the sites are asked which packages have a unit of the name you type.'
+            Caption = 'by unit'
+            Hint = 'Search by the name of a unit instead: type a unit name, such as BGRABitmap, to find the packages that contain it. The catalog sites are asked.'
             TabOrder = 6
             OnChange = UnitsChange
           end
@@ -219,7 +208,7 @@ object PcwMainForm: TPcwMainForm
             Width = 196
             Height = 32
             Anchors = [akTop, akRight]
-            Hint = 'Show packages by what the build reports say for your chosen installation.'
+            Hint = 'Show only the packages that someone reported to build with the Lazarus and FPC you chose, or all of them.'
             ItemHeight = 0
             Items.Strings = (
               'Works with mine'
@@ -238,7 +227,7 @@ object PcwMainForm: TPcwMainForm
             Height = 28
             Anchors = [akTop, akRight]
             Caption = '?'
-            Hint = 'Tested is about build reports: a package works with yours when someone reported that it built with the same Lazarus and FPC versions as the installation you chose.'
+            Hint = '"Works with yours" means someone reported that the package built with the same Lazarus and FPC versions as the installation you chose. "Fails with yours" means a build was reported to fail there. "Not tested with yours" means nobody has reported either yet, so the package may still build. This is about building. Whether the site has looked at a package is "reviewed": see the ? under the list.'
             TabOrder = 2
             OnClick = HelpClick
           end
@@ -278,7 +267,7 @@ object PcwMainForm: TPcwMainForm
             Height = 32
             Anchors = [akTop, akRight]
             Caption = 'Sites...'
-            Hint = 'The catalog sites to read, and your token for sending build reports.'
+            Hint = 'Catalog sites are where the list of packages comes from. Add or remove sites here, enter your token for sending build reports, and check the setup.'
             TabOrder = 5
             OnClick = SitesClick
           end
@@ -297,23 +286,33 @@ object PcwMainForm: TPcwMainForm
             AnchorSideTop.Control = EmptyPanel
             AnchorSideTop.Side = asrCenter
             Left = 250
-            Top = 115
+            Top = 90
             Width = 560
-            Height = 200
+            Height = 250
             BevelOuter = bvNone
             TabOrder = 0
-            object EmptyImage: TImage
-              Left = 232
+            object OfferImage: TImage
+              Left = 224
               Top = 0
-              Width = 96
-              Height = 96
+              Width = 112
+              Height = 144
               Center = True
               Proportional = True
               Stretch = True
             end
+            object EmptyImage: TImage
+              Left = 227
+              Top = 48
+              Width = 105
+              Height = 96
+              Center = True
+              Proportional = True
+              Stretch = True
+              Visible = False
+            end
             object EmptyLabel: TLabel
               Left = 0
-              Top = 108
+              Top = 160
               Width = 560
               Height = 22
               Alignment = taCenter
@@ -322,11 +321,12 @@ object PcwMainForm: TPcwMainForm
             end
             object AddSiteButton: TButton
               Left = 170
-              Top = 146
+              Top = 198
               Width = 220
               Height = 36
               Caption = 'Add a catalog site...'
               Font.Style = [fsBold]
+              Hint = 'A catalog site lists packages and where to download them. Add the address of one to begin.'
               ParentFont = False
               TabOrder = 0
               OnClick = SitesClick
@@ -376,7 +376,7 @@ object PcwMainForm: TPcwMainForm
                 Height = 28
                 BorderSpacing.Left = 2
                 Caption = '?'
-                    Hint = 'Reviewed is the site''s own approval: its staff looked at the package before offering it. Entries not reviewed yet are listed only when you ask, and a site sends them when that is checked for it under Sites.'
+                    Hint = '"Reviewed" means the catalog site''s staff looked at the package before offering it. A package that is "not reviewed" is listed by the site, and nobody there has checked it yet. This is not about building. Whether a package builds with your Lazarus is "tested": see the ? above the list.'
                 TabOrder = 1
                 OnClick = HelpClick
               end
@@ -409,11 +409,23 @@ object PcwMainForm: TPcwMainForm
               OnMouseUp = CatalogListMouseUp
               OnSelectionChange = CatalogListSelect
             end
+            object ListEmptyImage: TImage
+              AnchorSideLeft.Control = ListPanel
+              AnchorSideLeft.Side = asrCenter
+              Left = 132
+              Top = 44
+              Width = 105
+              Height = 96
+              Center = True
+              Proportional = True
+              Stretch = True
+              Visible = False
+            end
             object ListEmptyLabel: TLabel
-              Left = 0
-              Top = 60
-              Width = 370
-              Height = 60
+              Left = 12
+              Top = 152
+              Width = 346
+              Height = 80
               Alignment = taCenter
               Anchors = [akTop, akLeft, akRight]
               AutoSize = False
@@ -455,28 +467,28 @@ object PcwMainForm: TPcwMainForm
                 AnchorSideTop.Control = DetailEmpty
                 AnchorSideTop.Side = asrCenter
                 Left = 87
-                Top = 129
+                Top = 105
                 Width = 480
-                Height = 160
+                Height = 208
                 BevelOuter = bvNone
                 TabOrder = 0
                 object DetailEmptyImage: TImage
-                  Left = 192
+                  Left = 184
                   Top = 0
-                  Width = 96
-                  Height = 96
+                  Width = 112
+                  Height = 144
                   Center = True
                   Proportional = True
                   Stretch = True
                 end
                 object DetailEmptyLabel: TLabel
                   Left = 0
-                  Top = 108
+                  Top = 158
                   Width = 480
                   Height = 44
                   Alignment = taCenter
                   AutoSize = False
-                  Caption = 'Select a package to see its release, requirements, README and build reports.'
+                  Caption = 'Select a package on the left to see what it is, what it needs, its README and who has built it.'
                   Font.Color = clGrayText
                   ParentFont = False
                   WordWrap = True
@@ -527,7 +539,7 @@ object PcwMainForm: TPcwMainForm
                 Width = 32
                 Height = 34
                 Caption = '▾'
-                Hint = 'Choose the Lazarus build or compiler to install into.'
+                Hint = 'Choose the Lazarus build or compiler to install into. Each Lazarus and each FPC on this computer keeps its own packages.'
                 TabOrder = 1
                 OnClick = TargetClick
               end
@@ -537,7 +549,7 @@ object PcwMainForm: TPcwMainForm
                 Width = 160
                 Height = 34
                 Caption = 'Install and compile'
-                Hint = 'Add the link, then compile the package with the chosen build''s lazbuild.'
+                Hint = 'Install and compile: download the package, tell this Lazarus where it is, and compile it now to see that it builds. The result is kept as a build report you can send.'
                 TabOrder = 2
                 OnClick = InstallClick
               end
@@ -547,7 +559,7 @@ object PcwMainForm: TPcwMainForm
                 Width = 180
                 Height = 34
                 Caption = 'Install into the IDE...'
-                Hint = 'Add the design-time packages to the chosen build''s IDE and rebuild it. You are asked first.'
+                Hint = 'Install into the IDE: for packages with components for the form designer. Adds them to this Lazarus and rebuilds its IDE, which takes minutes. You are asked first.'
                 TabOrder = 3
                 OnClick = InstallClick
               end
@@ -603,6 +615,16 @@ object PcwMainForm: TPcwMainForm
                     Hint = 'Asking for a package to be offered happens on the catalog site. This opens the package''s page there.'
                     TabOrder = 3
                     OnClick = PageLinkClick
+                  end
+                  object AddPortfolioButton: TButton
+                    Left = 40
+                    Top = 110
+                    Width = 196
+                    Height = 28
+                    Caption = 'Add to a portfolio file...'
+                    Hint = 'A portfolio is the list of packages you hold, with their exact versions, in a file that sets up another Lazarus, machine or teammate the same way. This adds this package to one.'
+                    TabOrder = 4
+                    OnClick = AddPortfolioClick
                   end
                   object RateButton: TButton
                     Left = 370
@@ -697,7 +719,7 @@ object PcwMainForm: TPcwMainForm
                 object TestedNote: TLabel
                   Left = 12
                   Top = 12
-                  Caption = 'Reports from members and from the site''s own test runs.'
+                  Caption = 'Each row is a Lazarus, FPC and system on which someone compiled this package.'
                 end
                 object TestedLegend: TLabel
                   Left = 12
@@ -710,17 +732,30 @@ object PcwMainForm: TPcwMainForm
                   Font.Height = -12
                   ParentFont = False
                 end
+                object TestedEmptyImage: TImage
+                  AnchorSideLeft.Control = TestedTab
+                  AnchorSideLeft.Side = asrCenter
+                  Left = 265
+                  Top = 66
+                  Width = 115
+                  Height = 96
+                  Center = True
+                  Proportional = True
+                  Stretch = True
+                  Visible = False
+                end
                 object TestedEmpty: TLabel
                   Left = 12
-                  Top = 90
+                  Top = 172
                   Width = 622
-                  Height = 22
+                  Height = 44
                   Alignment = taCenter
                   Anchors = [akTop, akLeft, akRight]
                   AutoSize = False
-                  Caption = 'No build reports yet.'
+                  Caption = 'Nobody has reported a build of this package yet. "Install and compile" keeps a report that you can send.'
                   Font.Color = clGrayText
                   ParentFont = False
+                  WordWrap = True
                 end
                 object TestedGrid: TStringGrid
                   Left = 12
@@ -779,28 +814,83 @@ object PcwMainForm: TPcwMainForm
           Left = 0
           Top = 0
           Width = 1060
-          Height = 52
+          Height = 54
           Align = alTop
           BevelOuter = bvNone
           TabOrder = 0
           object InstalledLabel: TLabel
             Left = 12
-            Top = 17
-            Caption = 'Installed in'
+            Top = 14
+            Caption = 'Installed packages'
+            Font.Height = -18
+            Font.Style = [fsBold]
+            ParentFont = False
           end
           object InstalledTarget: TButton
             AnchorSideLeft.Control = InstalledLabel
             AnchorSideLeft.Side = asrBottom
-            Left = 96
-            Top = 9
-            Width = 280
+            Left = 190
+            Top = 10
+            Width = 210
             Height = 34
-            BorderSpacing.Left = 12
+            BorderSpacing.Left = 16
             Caption = 'Choose an installation...'
-            Font.Style = [fsBold]
-            ParentFont = False
+            Hint = 'Each Lazarus and each FPC on this computer keeps its own packages. This switches to another one.'
             TabOrder = 0
             OnClick = TargetClick
+          end
+        end
+        object PortfolioPanel: TPanel
+          Left = 0
+          Top = 500
+          Width = 1060
+          Height = 66
+          Align = alBottom
+          BevelOuter = bvNone
+          TabOrder = 3
+          object PortfolioImage: TImage
+            Left = 12
+            Top = 4
+            Width = 44
+            Height = 56
+            Center = True
+            Proportional = True
+            Stretch = True
+          end
+          object PortfolioNote: TLabel
+            Left = 66
+            Top = 10
+            Width = 600
+            Height = 44
+            Anchors = [akTop, akLeft, akRight]
+            AutoSize = False
+            Caption = 'A portfolio is the list of packages you hold, with their exact versions. Save it to set up another Lazarus, another machine or a teammate the same way.'
+            Font.Color = clGrayText
+            Layout = tlCenter
+            ParentFont = False
+            WordWrap = True
+          end
+          object SavePortfolioButton: TButton
+            Left = 678
+            Top = 16
+            Width = 152
+            Height = 34
+            Anchors = [akTop, akRight]
+            Caption = 'Save portfolio...'
+            Hint = 'Write the packages this installation holds, with their exact versions, to a file. You see the list first.'
+            TabOrder = 0
+            OnClick = SavePortfolioClick
+          end
+          object InstallPortfolioButton: TButton
+            Left = 838
+            Top = 16
+            Width = 210
+            Height = 34
+            Anchors = [akTop, akRight]
+            Caption = 'Install from a portfolio...'
+            Hint = 'Choose a portfolio file and see how each of its packages stands with this installation. Nothing is installed before you say so.'
+            TabOrder = 1
+            OnClick = InstallPortfolioClick
           end
         end
         object InstalledButtons: TPanel
@@ -817,7 +907,7 @@ object PcwMainForm: TPcwMainForm
             Width = 84
             Height = 34
             Caption = 'Update'
-            Hint = 'Install the newer release of the selected package.'
+            Hint = 'Install the newer version of the selected package.'
             TabOrder = 0
             OnClick = UpdateClick
           end
@@ -878,7 +968,7 @@ object PcwMainForm: TPcwMainForm
             Height = 34
             Anchors = [akTop, akRight]
             Caption = 'Send build reports'
-            Hint = 'Send the kept compile results to their catalog sites. Nothing is sent until you press this.'
+            Hint = 'A build report says whether a package compiled with your Lazarus and FPC. "Install and compile" keeps one. This sends the kept reports to their catalog sites, so others see what works. Nothing is sent until you press it, and it needs your token under Sites.'
             TabOrder = 6
             OnClick = ReportClick
           end
@@ -935,30 +1025,31 @@ object PcwMainForm: TPcwMainForm
               AnchorSideTop.Control = InstalledEmpty
               AnchorSideTop.Side = asrCenter
               Left = 238
-              Top = 99
+              Top = 60
               Width = 560
-              Height = 150
+              Height = 210
               BevelOuter = bvNone
               TabOrder = 0
               object InstalledImage: TImage
-                Left = 232
+                Left = 222
                 Top = 0
-                Width = 96
-                Height = 96
+                Width = 115
+                Height = 144
                 Center = True
                 Proportional = True
                 Stretch = True
               end
               object InstalledEmptyLabel: TLabel
                 Left = 0
-                Top = 108
+                Top = 158
                 Width = 560
-                Height = 22
+                Height = 44
                 Alignment = taCenter
                 AutoSize = False
                 Caption = 'Choose an installation above to see what it holds.'
                 Font.Color = clGrayText
                 ParentFont = False
+                WordWrap = True
               end
             end
           end
@@ -991,42 +1082,15 @@ object PcwMainForm: TPcwMainForm
     Left = 128
     Top = 64
   end
-  object ProjectMenu: TPopupMenu
-    Left = 688
-    Top = 64
-    object ProjectAddItem: TMenuItem
-      Caption = 'Add this package to a project file...'
-      OnClick = ProjectItemClick
-    end
-    object ProjectRestoreItem: TMenuItem
-      Caption = 'Restore a project file...'
-      OnClick = ProjectItemClick
-    end
-    object ProjectCheckItem: TMenuItem
-      Caption = 'Check a project file...'
-      OnClick = ProjectItemClick
-    end
-    object ProjectSeparator: TMenuItem
-      Caption = '-'
-    end
-    object ProjectExportItem: TMenuItem
-      Caption = 'Export installed packages...'
-      OnClick = ProjectItemClick
-    end
-    object ProjectImportItem: TMenuItem
-      Caption = 'Import...'
-      OnClick = ProjectItemClick
-    end
-  end
-  object ProjectOpen: TOpenDialog
-    Filter = 'Project files|*.json|All files|*'
+  object PortfolioOpen: TOpenDialog
+    Filter = 'Portfolio files|*.json|All files|*'
     Options = [ofFileMustExist, ofEnableSizing]
     Left = 768
     Top = 64
   end
-  object ProjectSave: TSaveDialog
+  object PortfolioSave: TSaveDialog
     DefaultExt = '.json'
-    Filter = 'Project files|*.json|All files|*'
+    Filter = 'Portfolio files|*.json|All files|*'
     Options = [ofEnableSizing]
     Left = 848
     Top = 64

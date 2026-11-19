@@ -1,0 +1,112 @@
+object PcwPortfolioForm: TPcwPortfolioForm
+  Left = 10
+  Top = 10
+  Width = 780
+  Height = 560
+  Caption = 'Portfolio'
+  Constraints.MinHeight = 440
+  Constraints.MinWidth = 600
+  Position = poMainFormCenter
+  ShowHint = True
+  OnShow = FormShow
+  object OfferImage: TImage
+    Left = 20
+    Top = 16
+    Width = 75
+    Height = 96
+    Center = True
+    Proportional = True
+    Stretch = True
+  end
+  object ExplainLabel: TLabel
+    Left = 112
+    Top = 16
+    Width = 648
+    Height = 96
+    Anchors = [akTop, akLeft, akRight]
+    AutoSize = False
+    Layout = tlCenter
+    WordWrap = True
+  end
+  object InstallButton: TButton
+    Left = 20
+    Top = 126
+    Width = 340
+    Height = 36
+    Caption = 'Install'
+    Font.Style = [fsBold]
+    Hint = 'Fetch what is missing and add every package of the portfolio to this installation, with the same questions as any install.'
+    ModalResult = 1
+    ParentFont = False
+    TabOrder = 0
+  end
+  object ArrowButton: TButton
+    Left = 360
+    Top = 126
+    Width = 32
+    Height = 36
+    Caption = '▾'
+    Hint = 'Choose another Lazarus build or compiler. The list below is then worked out again for it.'
+    TabOrder = 1
+    OnClick = ArrowClick
+  end
+  object SummaryLabel: TLabel
+    Left = 20
+    Top = 176
+    Width = 740
+    Height = 22
+    Anchors = [akTop, akLeft, akRight]
+    AutoSize = False
+    Font.Style = [fsBold]
+    ParentFont = False
+  end
+  object Rows: TListBox
+    Left = 20
+    Top = 204
+    Width = 740
+    Height = 248
+    Anchors = [akTop, akLeft, akRight, akBottom]
+    ItemHeight = 56
+    Options = []
+    Style = lbOwnerDrawFixed
+    TabOrder = 2
+    OnDrawItem = RowsDrawItem
+  end
+  object NoteLabel: TLabel
+    Left = 20
+    Top = 460
+    Width = 740
+    Height = 40
+    Anchors = [akLeft, akRight, akBottom]
+    AutoSize = False
+    Font.Color = clGrayText
+    ParentFont = False
+    WordWrap = True
+  end
+  object SaveButton: TButton
+    Left = 532
+    Top = 510
+    Width = 120
+    Height = 34
+    Anchors = [akRight, akBottom]
+    Caption = 'Save...'
+    Hint = 'Choose where to write the portfolio file.'
+    ModalResult = 1
+    TabOrder = 3
+  end
+  object CloseButton: TButton
+    Left = 660
+    Top = 510
+    Width = 100
+    Height = 34
+    Anchors = [akRight, akBottom]
+    Cancel = True
+    Caption = 'Close'
+    ModalResult = 2
+    TabOrder = 4
+  end
+  object TargetMenu: TPopupMenu
+    Left = 440
+    Top = 120
+  end
+end

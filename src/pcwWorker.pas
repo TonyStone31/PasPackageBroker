@@ -8,11 +8,11 @@ unit pcwWorker;
 interface
 
 uses
-  Classes, SysUtils, Contnrs, SyncObjs, fpjson, pcCommon, pcIndex, pcBuilds, pcReport, pcEngine, pcProject, pcCare;
+  Classes, SysUtils, Contnrs, SyncObjs, fpjson, pcCommon, pcIndex, pcBuilds, pcReport, pcEngine, pcPortfolio, pcCare;
 
 type
   TPcwJobKind = (jkRescan, jkAddBuild, jkAddIni, jkState, jkRefresh, jkInstall, jkUpdate, jkRemove, jkReport, jkReadme, jkPictures, jkPlan, jkVersions, jkInstallRelease,
-    jkHold, jkRollback, jkWhich, jkProjectAdd, jkProjectCheck, jkProjectRestore, jkExport, jkClean, jkDoctor, jkInstallFrom, jkCount);
+    jkHold, jkRollback, jkWhich, jkPortfolioAdd, jkPortfolioCheck, jkPortfolioInstall, jkPortfolioSave, jkClean, jkDoctor, jkInstallFrom, jkCount);
 
   TPcwJob = class
   public
@@ -37,6 +37,8 @@ type
     // What was declined: 'commands' or 'sources'.
     DeclinedWhat: string;
     Notes: TStringList;
+    // The text a job made: a portfolio.
+    Text: string;
     Builds, Known: TObjectList;
     Installed, Outdated: TJSONArray;
     Unsent: integer;
@@ -420,26 +422,27 @@ begin
             Engine.Rollback(Job.Entry, Target, Target = nil, False);
           end;
           jkWhich: Job.Data := Engine.Which(Job.Ref);
-          jkProjectAdd:
+          jkPortfolioAdd:
           begin
             Engine.LoadCatalog;
-            if not FileExists(Job.Ref) then ProjectInit(Job.Ref);
-            ProjectAdd(Engine, Job.Ref, Job.Entry, '', '');
+            if not FileExists(Job.Ref) then PortfolioInit(Job.Ref);
+            PortfolioAdd(Engine, Job.Ref, Job.Entry, '', '');
           end;
-          jkProjectCheck:
+          jkPortfolioCheck:
           begin
             Engine.LoadCatalog;
-            Job.Data := ProjectCheck(Engine, Job.Ref, Target);
+            Job.Data := PortfolioCheck(Engine, Job.Ref, Target);
           end;
-          jkProjectRestore:
+          jkPortfolioInstall:
           begin
             Engine.LoadCatalog;
-            ProjectRestore(Engine, Job.Ref, Target, Job.Options);
+            PortfolioInstall(Engine, Job.Ref, Target, Job.Options);
           end;
-          jkExport:
+          jkPortfolioSave:
           begin
             Engine.LoadCatalog;
-            WriteText(Job.Ref, ExportText(Engine, Target, Job.Notes));
+            // Only read here.  The window shows it and writes the file when the user says so.
+            Job.Text := PortfolioOfBuild(Engine, Target, Job.Notes);
           end;
           jkClean:
           begin
@@ -478,7 +481,7 @@ begin
     try
       try
         if Job.Kind in [jkRescan, jkAddBuild, jkAddIni] then Job.Builds := DiscoverBuilds;
-        if (Job.Build <> nil) and not (Job.Kind in [jkPlan, jkVersions, jkWhich, jkCount, jkDoctor, jkProjectCheck]) then
+        if (Job.Build <> nil) and not (Job.Kind in [jkPlan, jkVersions, jkWhich, jkCount, jkDoctor, jkPortfolioCheck, jkPortfolioSave]) then
         begin
           if Job.Ask then AskBuild(Job.Build);
           Job.Known := Job.Build.Inventory(Engine.Store.Root);

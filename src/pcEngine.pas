@@ -15,7 +15,7 @@ type
     Widgetset: string;
     // Lets entries in that the site has not reviewed or that another site provides.
     AllowUnreviewed: boolean;
-    // Lets a release in that its site withdrew.  Only a project restore offers this.
+    // Lets a release in that its site withdrew.  Only an install from a portfolio offers this.
     AllowWithdrawn: boolean;
     // Lets a package in that comes from no catalog.
     AllowUnlisted: boolean;
@@ -140,7 +140,7 @@ procedure SetCountMode(const Mode: string);
 
 implementation
 
-uses StrUtils, DateUtils, pcReport;
+uses StrUtils, DateUtils, XMLRead, pcReport;
 
 function CountMode: string;
 var
@@ -408,13 +408,40 @@ end;
   unpacked folders of the plan, and the linked packages the planned ones
   require, which lazbuild compiles along with them.  Checked is False
   when a planned file is not on disk yet.  Strict refuses a file that
-  moves tools or outputs out of its folder. }
+  moves tools or outputs out of its folder.  A planned package file, or
+  one a planned one names as the file of a requirement, has to be
+  readable.  Any other package file of the archive that cannot be read is
+  skipped and said: lazbuild cannot load it either. }
 function TBroker.CollectCommands(Plan: TInstallPlan; Known: TObjectList; Strict: boolean; out Checked: boolean): TJSONArray;
 var
-  Seen, Files, Found: TStringList;
+  Seen, Files, Found, Reached: TStringList;
   Complete: boolean;
   I: integer;
   Folder, S: string;
+
+// The package files that requirements name, and the ones those name.
+  procedure Reach(const Filename, Why: string);
+  var
+    More: TStringList;
+    M: string;
+  begin
+    More := TStringList.Create;
+    try
+      try
+        LPKDefaultFiles(Filename, More);
+      except
+        on X: EXMLReadError do raise EPkgError.Create('The package file ' + Why + ' cannot be read: ' + Filename + ': ' + Printable(X.Message));
+      end;
+      for M in More do
+        if FileExists(M) and (Reached.IndexOf(M) < 0) then
+        begin
+          Reached.Add(M);
+          Reach(M, 'that ' + ExtractFileName(Filename) + ' requires');
+        end;
+    finally
+      More.Free;
+    end;
+  end;
 
   procedure Visit(const Name, Filename, Inside: string);
   var
@@ -431,6 +458,7 @@ var
       Exit;
     end;
     Files.Add(Filename);
+    Reach(Filename, 'of ' + Name);
     AddLPKReview(Filename, Name, Inside, Result);
     Needs := TStringList.Create;
     try
@@ -459,6 +487,7 @@ begin
   Seen := TStringList.Create;
   Files := TStringList.Create;
   Found := TStringList.Create;
+  Reached := TStringList.Create;
   Complete := True;
   try
     try
@@ -479,9 +508,18 @@ begin
           if Files.IndexOf(S) < 0 then
           begin
             Files.Add(S);
-            if Strict then AddLPKReview(S, LPKName(S), Folder, Result)
-            else
-              AddLPKReview(S, LPKName(S), '', Result);
+            try
+              if Strict then AddLPKReview(S, LPKName(S), Folder, Result)
+              else
+                AddLPKReview(S, LPKName(S), '', Result);
+            except
+              on X: EXMLReadError do
+              begin
+                // A template or a broken file nothing planned leads to.
+                if Reached.IndexOf(S) >= 0 then raise EPkgError.Create('A package file that a planned package requires cannot be read: ' + S + ': ' + Printable(X.Message));
+                Log('Skipped a package file that could not be read: ' + StringReplace(Copy(S, Length(Folder) + 2, MaxInt), PathDelim, '/', [rfReplaceAll]));
+              end;
+            end;
           end;
       end;
     except
@@ -489,6 +527,7 @@ begin
       raise;
     end;
   finally
+    Reached.Free;
     Found.Free;
     Files.Free;
     Seen.Free;

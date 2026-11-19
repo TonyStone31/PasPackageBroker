@@ -9,7 +9,17 @@ object PcwReportForm: TPcwReportForm
   Position = poMainFormCenter
   ShowHint = True
   OnResize = FormResize
-  OnShow = FormResize
+  OnShow = FormShow
+  object Picture: TImage
+    Left = 16
+    Top = 14
+    Width = 115
+    Height = 96
+    Center = True
+    Proportional = True
+    Stretch = True
+    Visible = False
+  end
   object IntroLabel: TLabel
     Left = 16
     Top = 14

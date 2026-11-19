@@ -11,7 +11,7 @@ uses
   pcBuilds,
   pcReport,
   pcEngine,
-  pcProject,
+  pcPortfolio,
   pcCare;
 
 type
@@ -25,7 +25,7 @@ type
     Wanted: TTestedState;
     BuildName, LazarusDir, ConfigDir, PackagesRoot, GivenName, FpcupdeluxeFile: string;
     // --from, --file, each --package, --all-versions.
-    FromSource, ProjectFile: string;
+    FromSource, PortfolioFile: string;
     PackageNames: TStringList;
     AllVersions: boolean;
     Options: TInstallOptions;
@@ -36,7 +36,7 @@ type
     function EntryAndRelease(const Text: string; out Ref: string): TCatalogEntry;
     procedure Warn;
     function MoreCommands(const Command: string): boolean;
-    procedure ProjectCommand;
+    procedure PortfolioCommand;
     procedure Parse;
     procedure PrintHelp;
     procedure PrintJSON(Data: TJSONData);
@@ -79,9 +79,9 @@ type
     WriteLn('  versions <name> | which <unit> | audit');
     WriteLn('  outdated | update [<name>] | remove <name> [--build <name> | --fpc]');
     WriteLn('  hold <name> | unhold <name> | rollback <name> [--build <name> | --fpc]');
-    WriteLn('  project init | project add <name>[@<tag or commit>] | project check [--build <name> | --fpc]');
-    WriteLn('  project restore [--build <name> | --fpc] [--compile] [--allow-withdrawn]   (all: [--file <path>])');
-    WriteLn('  export [--build <name> | --fpc]   (prints a project file) | import <file> [as project restore]');
+    WriteLn('  portfolio init | portfolio add <name>[@<tag or commit>] | portfolio check [--build <name> | --fpc]');
+    WriteLn('  portfolio install [--build <name> | --fpc] [--compile] [--allow-withdrawn]');
+    WriteLn('  portfolio save [--build <name> | --fpc]   (all: [--file <path>], ', PortfolioFileName, ' here when left out. save --file - prints it)');
     WriteLn('  clean [--all-versions] | doctor | config [count-installs on|off|ask]');
     WriteLn('  report');
     WriteLn('Options: --lazarus <dir> --config <dir> --packages-root <dir>');
@@ -131,7 +131,7 @@ type
       else if Key = '--fpcupdeluxe' then FpcupdeluxeFile := TakeValue
       else if Key = '--widgetset' then Options.Widgetset := TakeValue
       else if Key = '--from' then FromSource := TakeValue
-      else if Key = '--file' then ProjectFile := TakeValue
+      else if Key = '--file' then PortfolioFile := TakeValue
       else if Key = '--package' then PackageNames.Add(TakeValue)
       else if Token = '--all-versions' then AllVersions := True
       else if Token = '--allow-withdrawn' then Options.AllowWithdrawn := True
@@ -168,24 +168,24 @@ type
     if Args.Count = 0 then raise EUsage.Create('A command is required. Use --help.');
     Command := Args[0];
     if Pos(' ' + Command + ' ', ' site refresh search show builds list install outdated update remove report audit versions hold unhold rollback ' +
-      'project export import which clean doctor config ') = 0 then raise EUsage.Create('Unknown command: ' + Command);
-    // What a command does to a build: install, update, a project restore and an import.
-    Installs := (Command = 'install') or (Command = 'update') or (Command = 'import') or ((Command = 'project') and (Args.Count > 1) and (Args[1] = 'restore'));
+      'portfolio which clean doctor config ') = 0 then raise EUsage.Create('Unknown command: ' + Command);
+    // What a command does to a build: install, update and an install from a portfolio.
+    Installs := (Command = 'install') or (Command = 'update') or ((Command = 'portfolio') and (Args.Count > 1) and (Args[1] = 'install'));
     if FPCOnly and ((BuildName <> '') or (LazarusDir <> '') or (ConfigDir <> '')) then
       raise EUsage.Create('--fpc cannot be combined with Lazarus build options');
     if (BuildName <> '') and (LazarusDir <> '') then raise EUsage.Create('Use --build or --lazarus');
     if (ConfigDir <> '') and (LazarusDir = '') then raise EUsage.Create('--config requires --lazarus');
     if (Options.Compile or Options.InstallIDE) and not Installs then
-      raise EUsage.Create('--compile and --install-ide apply to install, update, project restore and import');
+      raise EUsage.Create('--compile and --install-ide apply to install, update and portfolio install');
     if (Options.AllowCommands or Options.AllowUnreviewed or SendReport or (Options.Widgetset <> '')) and not Installs then
-      raise EUsage.Create('--allow-commands, --allow-unreviewed, --widgetset and --report apply to install, update, project restore and import');
-    if Options.AllowWithdrawn and not ((Command = 'import') or ((Command = 'project') and (Args.Count > 1) and (Args[1] = 'restore'))) then
-      raise EUsage.Create('--allow-withdrawn applies to project restore and import');
+      raise EUsage.Create('--allow-commands, --allow-unreviewed, --widgetset and --report apply to install, update and portfolio install');
+    if Options.AllowWithdrawn and not ((Command = 'portfolio') and (Args.Count > 1) and (Args[1] = 'install')) then
+      raise EUsage.Create('--allow-withdrawn applies to portfolio install');
     if ((FromSource <> '') or Options.AllowUnlisted or (PackageNames.Count > 0)) and (Command <> 'install') then
       raise EUsage.Create('--from, --package and --allow-unlisted apply to install');
     if ((PackageNames.Count > 0) or Options.AllowUnlisted) and (FromSource = '') then raise EUsage.Create('--package and --allow-unlisted need --from');
     if AllVersions and (Command <> 'clean') then raise EUsage.Create('--all-versions applies to clean');
-    if (ProjectFile <> '') and (Command <> 'project') then raise EUsage.Create('--file applies to project');
+    if (PortfolioFile <> '') and (Command <> 'portfolio') then raise EUsage.Create('--file applies to portfolio');
     if Tested and (Command <> 'search') then raise EUsage.Create('--works, --untested and --fails apply to search');
     if AllEntries and not ((Command = 'site') and (Args.Count > 1) and (Args[1] = 'add')) then raise EUsage.Create('--all applies to site add');
     if (GivenName <> '') and not (((Command = 'builds') and (Args.Count > 1) and (Args[1] = 'add')) or ((Command = 'install') and (FromSource <> ''))) then
@@ -196,7 +196,7 @@ type
     if JSONOutput and not ((Command = 'search') or (Command = 'show') or ((Command = 'builds') and (Args.Count = 1)) or (Command = 'list') or
       (Command = 'outdated') or ((Command = 'install') and Options.DryRun and (FromSource = '')) or ((Command = 'site') and (Args.Count > 1) and (Args[1] = 'list')) or
       (Command = 'audit') or (Command = 'versions') or (Command = 'which') or (Command = 'doctor') or (Command = 'clean') or (Command = 'config') or
-      ((Command = 'project') and (Args.Count > 1) and (Args[1] = 'check'))) then
+      ((Command = 'portfolio') and (Args.Count > 1) and (Args[1] = 'check'))) then
       raise EUsage.Create('--json applies to reading commands and to install with --dry-run');
   end;
 
@@ -382,25 +382,32 @@ type
     if not JSONOutput then Engine.WarnAudit;
   end;
 
-  procedure TCommandLine.ProjectCommand;
+  procedure TCommandLine.PortfolioCommand;
   var
-    Filename, Ref, Package: string;
+    Filename, Ref, Package, Text: string;
     E: TCatalogEntry;
     Rows: TJSONArray;
+    Left: TStringList;
     I, Bad: integer;
   begin
     Count(2, 3);
-    Filename := ProjectFile;
-    if Filename = '' then Filename := ProjectFileName;
-    Filename := ExpandFileName(Filename);
+    Filename := PortfolioFile;
+    if Filename = '' then Filename := PortfolioFileName;
+    // "-" stands for standard output, for save only.
+    if Filename = '-' then
+    begin
+      if Args[1] <> 'save' then raise EUsage.Create('--file - applies to portfolio save');
+    end
+    else
+      Filename := ExpandFileName(Filename);
     if Args[1] = 'init' then
     begin
       Count(2, 2);
       if Options.DryRun then WriteLn('Write ', Printable(Filename))
       else
       begin
-        ProjectInit(Filename);
-        WriteLn('Wrote ', Printable(Filename), '. Record packages with: ', CommandName, ' project add <name>');
+        PortfolioInit(Filename);
+        WriteLn('Wrote ', Printable(Filename), '. Record packages with: ', CommandName, ' portfolio add <name>');
       end;
     end
     else if Args[1] = 'add' then
@@ -415,15 +422,25 @@ type
       if SameText(Package, E.Name) or (Package = E.Key) or (Package = E.Identity) then Package := '';
       if Options.DryRun then WriteLn('Record ', Printable(E.Name), ' in ', Printable(Filename))
       else
-        ProjectAdd(Engine, Filename, E.Identity, Ref, Package);
+        PortfolioAdd(Engine, Filename, E.Identity, Ref, Package);
     end
-    else if Args[1] = 'restore' then
+    else if Args[1] = 'install' then
     begin
       Count(2, 2);
       ChooseBuild;
+      // How the portfolio stands with this installation, before anything is done.
+      Rows := PortfolioCheck(Engine, Filename, Build, Options.Widgetset);
+      try
+        WriteLn(PortfolioSummary(Rows, TargetName(Build)));
+        for I := 0 to Rows.Count - 1 do with Rows.Objects[I] do
+            if Get('tested', '') <> 'works' then WriteLn('  ', Printable(Get('name', '')), ' ', Printable(IfThen(Get('tag', '') <> '',
+                Get('tag', ''), Copy(Get('commit', ''), 1, 12))), ': ', Get('tested_text', ''));
+      finally
+        Rows.Free;
+      end;
       ConfirmIDE;
       try
-        ProjectRestore(Engine, Filename, Build, Options);
+        PortfolioInstall(Engine, Filename, Build, Options);
       finally
         AfterRun;
       end;
@@ -433,7 +450,7 @@ type
     begin
       Count(2, 2);
       ChooseBuild;
-      Rows := ProjectCheck(Engine, Filename, Build);
+      Rows := PortfolioCheck(Engine, Filename, Build, Options.Widgetset);
       Bad := 0;
       for I := 0 to Rows.Count - 1 do if Rows.Objects[I].Get('state', '') <> 'ok' then Inc(Bad);
       if JSONOutput then PrintJSON(Rows)
@@ -441,17 +458,38 @@ type
       try
         for I := 0 to Rows.Count - 1 do with Rows.Objects[I] do
             WriteLn(Printable(Get('state', '')), '  ', Printable(Get('name', '')), ' ', Printable(Get('tag', '')), ' ', Copy(Get('commit', ''), 1, 12),
-              '  ', Printable(Get('text', '')));
+              '  ', Get('tested_text', ''), IfThen(Get('text', '') <> '', '  ' + Printable(Get('text', '')), ''));
+        WriteLn(PortfolioSummary(Rows, TargetName(Build)));
         if Bad = 0 then WriteLn('In step with ', Printable(Filename), '.')
         else
-          WriteLn(Bad, ' of ', Rows.Count, ' not in step. Run: ', CommandName, ' project restore');
+          WriteLn(Bad, ' of ', Rows.Count, ' not in step. Run: ', CommandName, ' portfolio install');
       finally
         Rows.Free;
       end;
       if Bad > 0 then ExitCode := 1;
     end
+    else if Args[1] = 'save' then
+    begin
+      // Everything the build has from catalogs, as a portfolio.  A file that is there is replaced.
+      Count(2, 2);
+      ChooseBuild;
+      Left := TStringList.Create;
+      try
+        Text := PortfolioOfBuild(Engine, Build, Left);
+        if Filename = '-' then Write(Text)
+        else if Options.DryRun then WriteLn('Write ', Printable(Filename))
+        else
+        begin
+          WriteText(Filename, Text);
+          WriteLn('Wrote ', Printable(Filename), '. Install it elsewhere with: ', CommandName, ' portfolio install');
+        end;
+        for I := 0 to Left.Count - 1 do WriteLn(StdErr, 'Left out, it comes from no catalog or its package file is not recorded: ', Printable(Left[I]));
+      finally
+        Left.Free;
+      end;
+    end
     else
-      raise EUsage.Create('Unknown project command');
+      raise EUsage.Create('Unknown portfolio command');
   end;
 
   { The commands that look after what is installed.  False when Command is none of them. }
@@ -593,31 +631,7 @@ type
           WriteLn('count-installs ', CountMode);
       end;
     end
-    else if Command = 'export' then
-    begin
-      Count(1, 1);
-      ChooseBuild;
-      Left := TStringList.Create;
-      try
-        Write(ExportText(Engine, Build, Left));
-        for I := 0 to Left.Count - 1 do WriteLn(StdErr, 'Left out, it comes from no catalog or its package file is not recorded: ', Printable(Left[I]));
-      finally
-        Left.Free;
-      end;
-    end
-    else if Command = 'import' then
-    begin
-      Count(2, 2);
-      ChooseBuild;
-      ConfirmIDE;
-      try
-        ProjectRestore(Engine, ExpandFileName(Args[1]), Build, Options);
-      finally
-        AfterRun;
-      end;
-      Warn;
-    end
-    else if Command = 'project' then ProjectCommand
+    else if Command = 'portfolio' then PortfolioCommand
     else
       Result := False;
   end;

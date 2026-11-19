@@ -9,20 +9,22 @@ unit pcwReport;
 interface
 
 uses
-  Classes, SysUtils, Forms, Controls, Graphics, StdCtrls, ComCtrls, Dialogs, Clipbrd;
+  Classes, SysUtils, Forms, Controls, Graphics, StdCtrls, ExtCtrls, ComCtrls, Dialogs, Clipbrd, pcwLook;
 
 type
   TPcwReportForm = class(TForm)
     ActionButton, CloseButton, CopyButton: TButton;
     IntroLabel, NoteLabel: TLabel;
+    Picture: TImage;
     Rows: TListView;
     procedure CopyClick(Sender: TObject);
     procedure FormResize(Sender: TObject);
+    procedure FormShow(Sender: TObject);
     procedure RowsSelect(Sender: TObject; Item: TListItem; Selected: boolean);
     procedure RowsDblClick(Sender: TObject);
   private
     FNeedsRow: boolean;
-    FNote, FPlain: string;
+    FNote, FPlain, FPicture: string;
     procedure ActionState;
   end;
 
@@ -31,16 +33,18 @@ type
   NeedsRow: the action is for the selected row, whose index comes back in
   Chosen.  With Checked given, every row has a check box, all checked at
   first, and the first cells of the checked rows come back in it.  Note is
-  a line under the list.  True when the action was chosen. }
+  a line under the list.  Picture names a picture of the program's
+  resources to show beside the introduction, '' for none.  True when the
+  action was chosen. }
 function ShowReport(Owner: TComponent; const Title, Intro: string; const Columns: array of string; Lines: TStrings; const Note, Action: string;
-  NeedsRow: boolean; out Chosen: integer; Checked: TStrings = nil): boolean;
+  NeedsRow: boolean; out Chosen: integer; Checked: TStrings = nil; const Picture: string = ''): boolean;
 
 implementation
 
 {$R *.lfm}
 
 function ShowReport(Owner: TComponent; const Title, Intro: string; const Columns: array of string; Lines: TStrings; const Note, Action: string;
-  NeedsRow: boolean; out Chosen: integer; Checked: TStrings): boolean;
+  NeedsRow: boolean; out Chosen: integer; Checked: TStrings; const Picture: string): boolean;
 var
   Form: TPcwReportForm;
   I, J: integer;
@@ -58,6 +62,7 @@ begin
     Form.NoteLabel.Caption := Note;
     Form.FNote := Note;
     Form.FNeedsRow := NeedsRow;
+    Form.FPicture := Picture;
     Form.ActionButton.Visible := Action <> '';
     Form.ActionButton.Caption := Action;
     Form.Rows.Checkboxes := Checked <> nil;
@@ -89,6 +94,28 @@ begin
     Cells.Free;
     Form.Free;
   end;
+end;
+
+{ The picture stands at the left of the introduction, and the list moves down by what it needs. }
+procedure TPcwReportForm.FormShow(Sender: TObject);
+var
+  Shift: integer;
+begin
+  if (FPicture <> '') and LoadPicture(Picture, FPicture) then
+  begin
+    FPicture := '';
+    Picture.Visible := True;
+    Shift := Picture.Height - IntroLabel.Height;
+    // The words start after the picture and stand at its middle.
+    IntroLabel.AnchorSideLeft.Control := Picture;
+    IntroLabel.AnchorSideLeft.Side := asrRight;
+    IntroLabel.BorderSpacing.Left := Scale96ToFont(16);
+    IntroLabel.Top := Picture.Top;
+    IntroLabel.Height := Picture.Height;
+    IntroLabel.Layout := tlCenter;
+    Rows.SetBounds(Rows.Left, Rows.Top + Shift, Rows.Width, Rows.Height - Shift);
+  end;
+  FormResize(Sender);
 end;
 
 procedure TPcwReportForm.ActionState;

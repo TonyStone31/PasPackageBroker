@@ -1,39 +1,51 @@
-unit pcProject;
+unit pcPortfolio;
 {$mode objfpc}{$H+}
 
-{ The project file: a list of exact releases a project needs, so another
-  computer can install the same ones.  Export and import use the same
-  format for everything a build has. }
+{ The portfolio file: a list of exact releases you hold, so another
+  computer can install the same ones.  Saving everything a build has
+  writes the same format. }
 
 interface
 
-uses Classes, SysUtils, Contnrs, fpjson, pcCommon, pcIndex, pcBuilds, pcEngine;
+uses Classes, SysUtils, Contnrs, fpjson, pcCommon, pcIndex, pcBuilds, pcEngine, pcReport;
 
 const
-  ProjectFileName = StateName + '.json';
-  ProjectFormat = 1;
+  PortfolioFileName = StateName + '.json';
+  PortfolioFormat = 1;
 
-{ Writes an empty project file.  Raises when one is there already. }
-procedure ProjectInit(const Filename: string);
-{ The releases a project file names, each a TCatalogEntry with the
+{ Writes an empty portfolio file.  Raises when one is there already. }
+procedure PortfolioInit(const Filename: string);
+{ The releases a portfolio file names, each a TCatalogEntry with the
   packages wanted.  The list owns them. }
-function ReadProject(const Filename: string): TObjectList;
-{ The text of a project file for these entries. }
-function ProjectText(Entries: TFPList): string;
+function ReadPortfolio(const Filename: string): TObjectList;
+{ The text of a portfolio file for these entries. }
+function PortfolioText(Entries: TFPList): string;
 { Records an entry in the file: its latest release, or the one Ref names.
   Package limits it to one package of the entry.  What it requires from
   the catalog is recorded before it.  An entry already in the file is
   replaced. }
-procedure ProjectAdd(Engine: TBroker; const Filename, Name, Ref, Package: string);
+procedure PortfolioAdd(Engine: TBroker; const Filename, Name, Ref, Package: string);
 { Installs exactly what the file names.  The index is not needed. }
-procedure ProjectRestore(Engine: TBroker; const Filename: string; Build: TBuild; const Options: TInstallOptions);
+procedure PortfolioInstall(Engine: TBroker; const Filename: string; Build: TBuild; const Options: TInstallOptions);
 { Compares the file with what a build, or compiler-only use, has: one
   object per release with name, site, key, tag, commit, state (ok,
-  missing, different, withdrawn) and text. }
-function ProjectCheck(Engine: TBroker; const Filename: string; Build: TBuild): TJSONArray;
+  missing, different, withdrawn) and text.  A portfolio belongs to no
+  installation, so each row also says how the release stands with this
+  one by the build reports in the index: tested (works, fails, untested),
+  built and failed (the counts), and tested_text in words.  The index
+  holds reports for an entry's newest release only.  For another release
+  tested is untested, and newest says what the newest one does (works,
+  fails or '').  Widgetset '' takes the build's own. }
+function PortfolioCheck(Engine: TBroker; const Filename: string; Build: TBuild; const Widgetset: string = ''): TJSONArray;
+{ One line over the rows of PortfolioCheck: "7 packages: 5 work with
+  Lazarus 4.0 (FPC 3.2.2), 1 not tested, 1 fails." }
+function PortfolioSummary(Rows: TJSONArray; const Target: string): string;
+{ A build in a few words: "Lazarus 4.0 (FPC 3.2.2)", "FPC 3.2.2", or its
+  name.  nil is the compiler alone. }
+function TargetName(Build: TBuild): string;
 { Everything a build, or compiler-only use, has from catalogs, as the
-  text of a project file.  Left names what could not be written. }
-function ExportText(Engine: TBroker; Build: TBuild; Left: TStrings): string;
+  text of a portfolio file.  Left names what could not be written. }
+function PortfolioOfBuild(Engine: TBroker; Build: TBuild; Left: TStrings): string;
 
 implementation
 
@@ -55,14 +67,14 @@ begin
     E.Commit, 'released', E.Released, 'zip', E.ZipURL, 'size', E.Size, 'sha256', E.SHA256, 'packages', Packages]);
 end;
 
-function ProjectText(Entries: TFPList): string;
+function PortfolioText(Entries: TFPList): string;
 var
   Root: TJSONObject;
   List: TJSONArray;
   I: integer;
 begin
   List := TJSONArray.Create;
-  Root := TJSONObject.Create(['format', ProjectFormat, 'packages', List]);
+  Root := TJSONObject.Create(['format', PortfolioFormat, 'packages', List]);
   try
     for I := 0 to Entries.Count - 1 do List.Add(EntryRecord(TCatalogEntry(Entries[I])));
     Result := Root.FormatJSON + LineEnding;
@@ -71,20 +83,20 @@ begin
   end;
 end;
 
-procedure ProjectInit(const Filename: string);
+procedure PortfolioInit(const Filename: string);
 var
   None: TFPList;
 begin
-  if FileExists(Filename) then raise EPkgError.Create('There is a project file already: ' + Filename);
+  if FileExists(Filename) then raise EPkgError.Create('There is a portfolio file already: ' + Filename);
   None := TFPList.Create;
   try
-    WriteText(Filename, ProjectText(None));
+    WriteText(Filename, PortfolioText(None));
   finally
     None.Free;
   end;
 end;
 
-function ReadProject(const Filename: string): TObjectList;
+function ReadPortfolio(const Filename: string): TObjectList;
 var
   Data: TJSONData;
   List: TJSONArray;
@@ -95,7 +107,7 @@ var
 
   procedure Need(Good: boolean; const What: string);
   begin
-    if not Good then raise EPkgError.Create('Project file ' + Filename + ', package ' + IntToStr(I + 1) + ': ' + What);
+    if not Good then raise EPkgError.Create('Portfolio file ' + Filename + ', package ' + IntToStr(I + 1) + ': ' + What);
   end;
 
   function Hex(const S: string; Least, Most: integer): boolean;
@@ -105,21 +117,21 @@ var
   end;
 
 begin
-  if not FileExists(Filename) then raise EPkgError.Create('No project file: ' + Filename + '. Make one with: ' + CommandName + ' project init');
+  if not FileExists(Filename) then raise EPkgError.Create('No portfolio file: ' + Filename + '. Make one with: ' + CommandName + ' portfolio init');
   try
     Data := ReadJSON(Filename);
   except
-    on X: Exception do raise EPkgError.Create('The project file is not JSON: ' + Filename);
+    on X: Exception do raise EPkgError.Create('The portfolio file is not JSON: ' + Filename);
   end;
   Result := TObjectList.Create(True);
   try
     try
-      if not (Data is TJSONObject) then raise EPkgError.Create('The project file must be a JSON object: ' + Filename);
-      if TJSONObject(Data).Get('format', 0) > ProjectFormat then
-        raise EPkgError.Create('The project file has a newer format. Upgrade ' + ProductName + '.');
-      if TJSONObject(Data).Get('format', 0) <> ProjectFormat then raise EPkgError.Create('The project file format must be ' + IntToStr(ProjectFormat));
+      if not (Data is TJSONObject) then raise EPkgError.Create('The portfolio file must be a JSON object: ' + Filename);
+      if TJSONObject(Data).Get('format', 0) > PortfolioFormat then
+        raise EPkgError.Create('The portfolio file has a newer format. Upgrade ' + ProductName + '.');
+      if TJSONObject(Data).Get('format', 0) <> PortfolioFormat then raise EPkgError.Create('The portfolio file format must be ' + IntToStr(PortfolioFormat));
       List := TJSONObject(Data).Get('packages', TJSONArray(nil));
-      if List = nil then raise EPkgError.Create('The project file has no packages array');
+      if List = nil then raise EPkgError.Create('The portfolio file has no packages array');
       for I := 0 to List.Count - 1 do
       begin
         Need(List[I] is TJSONObject, 'not an object');
@@ -193,7 +205,7 @@ begin
   end;
 end;
 
-procedure ProjectAdd(Engine: TBroker; const Filename, Name, Ref, Package: string);
+procedure PortfolioAdd(Engine: TBroker; const Filename, Name, Ref, Package: string);
 var
   Existing, Added: TObjectList;
   All: TFPList;
@@ -233,7 +245,7 @@ var
   end;
 
 begin
-  Existing := ReadProject(Filename);
+  Existing := ReadPortfolio(Filename);
   Added := TObjectList.Create(True);
   All := TFPList.Create;
   Order := TFPList.Create;
@@ -289,7 +301,7 @@ begin
       E := TCatalogEntry(Added[I]);
       Engine.Log('Recorded ' + E.Name + ' ' + E.Tag + ' ' + Copy(E.Commit, 1, 12) + ' in ' + Filename);
     end;
-    WriteText(Filename, ProjectText(All));
+    WriteText(Filename, PortfolioText(All));
   finally
     Release.Free;
     Names.Free;
@@ -301,18 +313,18 @@ begin
   end;
 end;
 
-procedure ProjectRestore(Engine: TBroker; const Filename: string; Build: TBuild; const Options: TInstallOptions);
+procedure PortfolioInstall(Engine: TBroker; const Filename: string; Build: TBuild; const Options: TInstallOptions);
 var
   Entries: TObjectList;
   List: TFPList;
   I: integer;
 begin
-  Entries := ReadProject(Filename);
+  Entries := ReadPortfolio(Filename);
   List := TFPList.Create;
   try
     if Entries.Count = 0 then
     begin
-      Engine.Log('The project file names no package: ' + Filename);
+      Engine.Log('The portfolio file names no package: ' + Filename);
       Exit;
     end;
     for I := 0 to Entries.Count - 1 do List.Add(Entries[I]);
@@ -323,8 +335,75 @@ begin
   end;
 end;
 
-function ProjectCheck(Engine: TBroker; const Filename: string; Build: TBuild): TJSONArray;
+function TargetName(Build: TBuild): string;
+begin
+  if Build = nil then Exit('your compiler');
+  if Build.Directory = '' then
+  begin
+    if Build.CompilerVersion <> '' then Result := 'FPC ' + Build.CompilerVersion
+    else
+      Result := Build.Name;
+  end
+  else if Build.Version = '' then Result := Build.Name
+  else
+  begin
+    Result := 'Lazarus ' + Build.Version;
+    if Build.CompilerVersion <> '' then Result := Result + ' (FPC ' + Build.CompilerVersion + ')';
+  end;
+end;
+
+function PortfolioSummary(Rows: TJSONArray; const Target: string): string;
 var
+  I, Works, Fails, Untested: integer;
+  Words: string;
+begin
+  Works := 0;
+  Fails := 0;
+  Untested := 0;
+  for I := 0 to Rows.Count - 1 do
+  begin
+    Words := Rows.Objects[I].Get('tested', '');
+    if Words = 'works' then Inc(Works)
+    else if Words = 'fails' then Inc(Fails)
+    else
+      Inc(Untested);
+  end;
+  if Rows.Count = 1 then Result := '1 package: '
+  else
+    Result := IntToStr(Rows.Count) + ' packages: ';
+  if Rows.Count = 0 then Exit('No packages.');
+  // The first part names the installation, whichever part that is.
+  Words := '';
+  if Works = 1 then Words := '1 works'
+  else if Works > 1 then Words := IntToStr(Works) + ' work';
+  if Untested > 0 then
+  begin
+    if Words <> '' then Words := Words + ', ';
+    Words := Words + IntToStr(Untested) + ' not tested';
+  end;
+  if Fails = 1 then
+  begin
+    if Words <> '' then Words := Words + ', ';
+    Words := Words + '1 fails';
+  end
+  else if Fails > 1 then
+  begin
+    if Words <> '' then Words := Words + ', ';
+    Words := Words + IntToStr(Fails) + ' fail';
+  end;
+  I := Pos(',', Words);
+  if I = 0 then Words := Words + ' with ' + Target
+  else
+    Insert(' with ' + Target, Words, I);
+  Result := Result + Words + '.';
+end;
+
+function PortfolioCheck(Engine: TBroker; const Filename: string; Build: TBuild; const Widgetset: string): TJSONArray;
+var
+  Listed: TCatalogEntry;
+  Info: TTestedInfo;
+  Tested, Newest, TestedText, Ours: string;
+
   Entries: TObjectList;
   Rows: TJSONArray;
   I, J, K: integer;
@@ -333,8 +412,10 @@ var
   State, Text, Note, Since, Missing: string;
   Same, Other, Linked: boolean;
 begin
-  Entries := ReadProject(Filename);
+  Entries := ReadPortfolio(Filename);
   Rows := Engine.Managed(Build);
+  Ours := Widgetset;
+  if (Ours = '') and (Build <> nil) and (Build.Directory <> '') then Ours := Build.DefaultWidgetset;
   Result := TJSONArray.Create;
   try
     try
@@ -384,7 +465,51 @@ begin
           State := 'missing';
           Text := 'not installed';
         end;
-        Result.Add(TJSONObject.Create(['name', E.Name, 'site', E.Site, 'key', E.Key, 'tag', E.Tag, 'commit', E.Commit, 'state', State, 'text', Text]));
+        // How the release stands with this installation, by the reports in the index.
+        Tested := 'untested';
+        Newest := '';
+        TestedText := 'not tested with yours';
+        Info.Built := 0;
+        Info.Failed := 0;
+        Listed := nil;
+        for K := 0 to Engine.Catalog.Entries.Count - 1 do
+          if (TCatalogEntry(Engine.Catalog.Entries[K]).Site = E.Site) and (TCatalogEntry(Engine.Catalog.Entries[K]).Key = E.Key) then
+            Listed := TCatalogEntry(Engine.Catalog.Entries[K]);
+        if (Listed <> nil) and (Build <> nil) then
+        begin
+          Info := TestedWith(Listed, Build, Ours);
+          if SameText(Listed.Commit, E.Commit) then
+          begin
+            if Info.State = tsWorks then
+            begin
+              Tested := 'works';
+              TestedText := 'works with yours';
+            end
+            else if Info.State = tsFails then
+            begin
+              Tested := 'fails';
+              TestedText := 'fails with yours';
+            end;
+          end
+          else
+          begin
+            // The reports are about the newest release, not this one.
+            if Info.State = tsWorks then
+            begin
+              Newest := 'works';
+              TestedText := 'this version not tested; newest works with yours';
+            end
+            else if Info.State = tsFails then
+            begin
+              Newest := 'fails';
+              TestedText := 'this version not tested; newest fails with yours';
+            end;
+            Info.Built := 0;
+            Info.Failed := 0;
+          end;
+        end;
+        Result.Add(TJSONObject.Create(['name', E.Name, 'site', E.Site, 'key', E.Key, 'tag', E.Tag, 'commit', E.Commit, 'state', State,
+          'text', Text, 'tested', Tested, 'newest', Newest, 'tested_text', TestedText, 'built', Info.Built, 'failed', Info.Failed]));
       end;
     except
       Result.Free;
@@ -396,7 +521,7 @@ begin
   end;
 end;
 
-function ExportText(Engine: TBroker; Build: TBuild; Left: TStrings): string;
+function PortfolioOfBuild(Engine: TBroker; Build: TBuild; Left: TStrings): string;
 var
   Rows, Packages: TJSONArray;
   Entries: TObjectList;
@@ -474,7 +599,7 @@ begin
     end;
     for I := 0 to Entries.Count - 1 do
       if TCatalogEntry(Entries[I]).Packages.Count > 0 then List.Add(Entries[I]);
-    Result := ProjectText(List);
+    Result := PortfolioText(List);
   finally
     List.Free;
     Entries.Free;

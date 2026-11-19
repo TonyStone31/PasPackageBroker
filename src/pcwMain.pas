@@ -42,7 +42,7 @@ type
     DetailPages, Pages: TPageControl;
     DetailPaint: TPaintBox;
     Geometry: TIniPropStorage;
-    IniDialog, ProjectOpen: TOpenDialog;
+    IniDialog, PortfolioOpen: TOpenDialog;
     Log: TMemo;
     NoticeBar: TInfoBar;
     NoticeToast: TToast;
@@ -52,10 +52,12 @@ type
     SearchEdit: TEdit;
     DetailTimer, NoticeTimer, SearchTimer: TTimer;
     SortCombo, TestedCombo: TComboBox;
-    ProjectMenu, TargetMenu: TPopupMenu;
-    ProjectAddItem, ProjectCheckItem, ProjectExportItem, ProjectImportItem, ProjectRestoreItem, ProjectSeparator: TMenuItem;
-    ProjectSave: TSaveDialog;
-    AskButton, CleanButton, HoldButton, ProjectButton, RollbackButton, VersionsButton: TButton;
+    TargetMenu: TPopupMenu;
+    PortfolioSave: TSaveDialog;
+    AddPortfolioButton, AskButton, CleanButton, HoldButton, InstallPortfolioButton, RollbackButton, SavePortfolioButton, VersionsButton: TButton;
+    ListEmptyImage, OfferImage, PortfolioImage, TestedEmptyImage: TImage;
+    PortfolioPanel: TPanel;
+    PortfolioNote: TLabel;
     TestedGrid: TStringGrid;
     TestedHelp, UnreviewedHelp: TButton;
     procedure FormCreate(Sender: TObject);
@@ -97,8 +99,9 @@ type
     procedure HoldClick(Sender: TObject);
     procedure RollbackClick(Sender: TObject);
     procedure CleanClick(Sender: TObject);
-    procedure ProjectButtonClick(Sender: TObject);
-    procedure ProjectItemClick(Sender: TObject);
+    procedure AddPortfolioClick(Sender: TObject);
+    procedure InstallPortfolioClick(Sender: TObject);
+    procedure SavePortfolioClick(Sender: TObject);
     procedure VersionsClick(Sender: TObject);
     procedure UnitsChange(Sender: TObject);
     procedure UpdateClick(Sender: TObject);
@@ -125,7 +128,7 @@ type
     FWantedBuild: string;
     // Set when the user picks an installation from the menu.
     FAskChosen: boolean;
-    FClosing, FUpdating, FHasBusyPicture, FFilterChosen, FPicturesQueued, FNoticeQueued: boolean;
+    FClosing, FUpdating, FHasBusyPicture, FMoving, FLogQueued, FFilterChosen, FPicturesQueued, FNoticeQueued: boolean;
     // PPB_TIMING in the environment writes how long the list work takes to the log.
     FTiming: boolean;
     FDrawCount: integer;
@@ -139,6 +142,12 @@ type
     FUnitsFor, FUnitsAsked: string;
     // The install the count question is about.
     FCountEntry, FGoneKeys: string;
+    // A portfolio file to compare once the installation just chosen was read.
+    FPortfolioNext: string;
+    // The picture of the installed state, drawn on the About page.
+    FInstalledPicture: TPortableNetworkGraphic;
+    // What the busy picture shows now: the name of its resource.
+    FBusyShown: string;
     FCountAsked: boolean;
     FVersionsRow: integer;
     FInstallAsk, FRemoveAsk: TPcwAsk;
@@ -148,13 +157,13 @@ type
     function SelectedRow: TJSONObject;
     function OutdatedRow(Row: TJSONObject): TJSONObject;
     function TargetText(B: TBuild): string;
-    function LoadPicture(Image: TImage; const ResName: string): boolean;
     function NewJob(Kind: TPcwJobKind): TPcwJob;
     procedure Start(Job: TPcwJob);
     procedure JobDone(Job: TPcwJob);
     function ConfirmCommands(Commands: TJSONArray): boolean;
     function ConfirmSources(Items: TJSONArray): boolean;
     procedure AddLog(const S: string);
+    procedure LogToEnd(Data: PtrInt);
     procedure Ask(const Message: string; Kind: TMsgDlgType; const Buttons: array of const; const Key: string);
     procedure Tell(const Message: string; Kind: TMsgDlgType; const Key: string);
     procedure NoticeChanged(Data: PtrInt);
@@ -190,8 +199,10 @@ type
     function InstalledRowOf(E: TCatalogEntry): TJSONObject;
     procedure ShowAudit;
     procedure CleanFound(Data: TJSONObject);
-    function AskProjectFile(Save: boolean; const Title: string; out Filename: string): boolean;
-    procedure ProjectChecked(Job: TPcwJob);
+    function AskPortfolioFile(Save: boolean; const Title: string; out Filename: string): boolean;
+    procedure CheckPortfolio(const Filename: string);
+    procedure PortfolioChecked(Job: TPcwJob);
+    procedure PortfolioRead(Job: TPcwJob);
     procedure DoctorFound(Rows: TJSONArray);
     procedure VersionsFound(Job: TPcwJob);
     procedure FromClick(Sender: TObject);
@@ -207,14 +218,11 @@ var
 implementation
 
 uses
-  {$IFDEF LCLGTK3}LazGObject2, LazGLib2, LazGdk3, LazGtk3, gtk3widgets,{$ENDIF} LCLIntf, Clipbrd, Math, StrUtils, pcwSites, pcwAddBuild, pcwReport, pcwFrom;
+  {$IFDEF LCLGTK3}LazGObject2, LazGLib2, LazGdk3, LazGtk3, gtk3widgets,{$ENDIF} LCLIntf, Clipbrd, Math, StrUtils, jsonparser, pcPortfolio, pcwSites, pcwAddBuild, pcwReport, pcwFrom, pcwLook, pcwPortfolio;
 
   {$R *.lfm}
 
 const
-  GreenBase = TColor($0043A02E);
-  RedBase = TColor($003336DA);
-  AmberBase = TColor($00148CD2);
   CheckMark = '✓';
   FetchMark = '↓';
   WarnMark = '⚠';
@@ -230,15 +238,6 @@ const
   EnoughReports = 10;
 
 { A color between A and B: 0 gives A, 1 gives B. }
-function Mix(A, B: TColor; T: double): TColor;
-var
-  X, Y: longint;
-begin
-  X := ColorToRGB(A);
-  Y := ColorToRGB(B);
-  Result := RGBToColor(Round(Red(X) + (Red(Y) - Red(X)) * T), Round(Green(X) + (Green(Y) - Green(X)) * T), Round(Blue(X) + (Blue(Y) - Blue(X)) * T));
-end;
-
 function Plural(N: int64; const One, Many: string): string;
 begin
   if N = 1 then Result := '1 ' + One
@@ -360,27 +359,6 @@ begin
   if Length(Result) > 300 then Result := Copy(Result, 1, 297) + '...';
 end;
 
-{ S cut to fit Width, with three dots when something was left out. }
-function Fit(C: TCanvas; const S: string; Width: integer): string;
-var
-  Low, High, Middle: integer;
-begin
-  if C.TextWidth(S) <= Width then Exit(S);
-  Low := 0;
-  High := Length(S);
-  while Low < High do
-  begin
-    Middle := (Low + High + 1) div 2;
-    // not inside a UTF-8 character
-    while (Middle > Low + 1) and (Middle < Length(S)) and (Ord(S[Middle + 1]) and $C0 = $80) do Dec(Middle);
-    if C.TextWidth(Copy(S, 1, Middle) + '...') <= Width then Low := Middle
-    else
-      High := Middle - 1;
-  end;
-  while (Low > 0) and (Low < Length(S)) and (Ord(S[Low + 1]) and $C0 = $80) do Dec(Low);
-  Result := TrimRight(Copy(S, 1, Low)) + '...';
-end;
-
 {$IFDEF LCLGTK3}
 function StopWheel(Widget: PGtkWidget; Event: PGdkEventScroll; Data: gpointer): gboolean; cdecl;
 begin
@@ -473,10 +451,6 @@ begin
       Picture.Free;
     end;
   end;
-  LoadPicture(EmptyImage, 'PCWEMPTY');
-  LoadPicture(DetailEmptyImage, 'PCWEMPTY');
-  LoadPicture(InstalledImage, 'PCWINSTALLED');
-  FHasBusyPicture := LoadPicture(BusyImage, 'PCWBUILDING');
   FShown := TFPList.Create;
   FBuilds := TObjectList.Create(True);
   FCurrent := -1;
@@ -531,8 +505,27 @@ end;
 { What depends on the screen's density is set here, after the form was scaled. }
 procedure TPcwMainForm.FormShow(Sender: TObject);
 begin
-  // The larger mascot is for screens where the badge covers more pixels.
-  if (Badge.Width <= 144) or not LoadPicture(Badge, 'PCWMASCOT288') then LoadPicture(Badge, 'PCWMASCOT144');
+  // The pictures.  Each has a larger file for dense screens, and the form
+  // is scaled by now.  images/README.md says which picture is where.
+  if LoadPicture(Badge, 'PCWHEADER') then
+  begin
+    // The broker at the desk is wider than tall.  The name and the two
+    // lines beside it start after it.
+    Badge.Width := MulDiv(Badge.Height, Badge.Picture.Width, Max(1, Badge.Picture.Height));
+    TitleLabel.Left := Badge.Left + Badge.Width + Scale96ToFont(16);
+    IntroLabel.Left := TitleLabel.Left;
+    SecondLabel.Left := TitleLabel.Left;
+  end;
+  LoadPicture(OfferImage, 'PCWOFFER');
+  LoadPicture(EmptyImage, 'PCWEMPTY');
+  LoadPicture(ListEmptyImage, 'PCWEMPTY');
+  LoadPicture(DetailEmptyImage, 'PCWOFFER');
+  LoadPicture(TestedEmptyImage, 'PCWCOURIEREMPTY');
+  LoadPicture(InstalledImage, 'PCWCOURIER');
+  LoadPicture(PortfolioImage, 'PCWOFFER');
+  FreeAndNil(FInstalledPicture);
+  FInstalledPicture := PictureOf(Self, 'PCWINSTALLED');
+  FBusyShown := '';
   CatalogList.ItemHeight := RowHeight;
   InstalledList.ItemHeight := RowHeight;
   MakeFullyVisible;
@@ -548,14 +541,6 @@ begin
     KeepTabOnWheel(Pages);
     KeepTabOnWheel(DetailPages);
   end;
-  // The pictures of the empty and busy states have a larger file for dense screens.
-  if EmptyImage.Width > 96 then
-  begin
-    LoadPicture(EmptyImage, 'PCWEMPTY192');
-    LoadPicture(DetailEmptyImage, 'PCWEMPTY192');
-    LoadPicture(InstalledImage, 'PCWINSTALLED192');
-    LoadPicture(BusyImage, 'PCWBUILDING192');
-  end;
   LayoutDetail;
 end;
 
@@ -569,6 +554,7 @@ begin
     FWorker.Stop;
     FWorker.Free;
   end;
+  FInstalledPicture.Free;
   FShown.Free;
   FCatalog.Free;
   FBuilds.Free;
@@ -689,13 +675,6 @@ begin
   if Same > 1 then Result := B.Name;
 end;
 
-{ Pictures are optional: a missing one leaves its place empty. }
-function TPcwMainForm.LoadPicture(Image: TImage; const ResName: string): boolean;
-begin
-  Result := FindResource(HInstance, ResName, RT_RCDATA) <> 0;
-  if Result then Image.Picture.LoadFromResourceName(HInstance, ResName, TPortableNetworkGraphic);
-end;
-
 procedure TPcwMainForm.AddLog(const S: string);
 begin
   // Control characters are shown as codes, as on the command line.
@@ -704,7 +683,19 @@ begin
   // Timing lines also go to standard error, where a script can read them.
   if FTiming and (Copy(S, 1, 7) = 'Timing:') then WriteLn(StdErr, S);
   {$ENDIF}
-  // The newest line stays in view.
+  // The newest line stays in view.  It is done once more when the window
+  // has laid itself out, because a notice or a dialog can move the log.
+  LogToEnd(0);
+  if not FLogQueued then
+  begin
+    FLogQueued := True;
+    Application.QueueAsyncCall(@LogToEnd, 0);
+  end;
+end;
+
+procedure TPcwMainForm.LogToEnd(Data: PtrInt);
+begin
+  if Data = 0 then FLogQueued := False;
   Log.SelStart := Length(Log.Text);
   Log.CaretPos := Point(0, Log.Lines.Count - 1);
 end;
@@ -877,6 +868,7 @@ procedure TPcwMainForm.Start(Job: TPcwJob);
 begin
   if not Job.Light then
   begin
+    if Job.Kind in [jkInstall, jkUpdate, jkInstallRelease, jkRollback, jkInstallFrom, jkPortfolioInstall] then FMoving := True;
     Inc(FPending);
     NoticeBar.Hide('failed');
     NoticeBar.Hide('reports');
@@ -980,7 +972,7 @@ begin
   end;
   FUnsent := Job.Unsent;
   // What an install would do may have changed: the archive is unpacked now, or gone.
-  if Job.Kind in [jkInstall, jkUpdate, jkRemove, jkRefresh, jkInstallRelease, jkRollback, jkInstallFrom, jkProjectRestore, jkClean] then FPlanFor := '';
+  if Job.Kind in [jkInstall, jkUpdate, jkRemove, jkRefresh, jkInstallRelease, jkRollback, jkInstallFrom, jkPortfolioInstall, jkClean] then FPlanFor := '';
   if Job.Kind = jkRefresh then LoadCatalog;
   if Job.Builds <> nil then
   begin
@@ -1116,18 +1108,14 @@ begin
         AddLog('Done.');
         NoticeToast.Show(Job.Title + ' rolled back in ' + Job.Target);
       end;
-      jkProjectAdd: NoticeToast.Show(Job.Title + ' added to ' + ExtractFileName(Job.Ref));
-      jkProjectCheck: ProjectChecked(Job);
-      jkProjectRestore:
+      jkPortfolioAdd: NoticeToast.Show(Job.Title + ' added to ' + ExtractFileName(Job.Ref));
+      jkPortfolioCheck: PortfolioChecked(Job);
+      jkPortfolioInstall:
       begin
         AddLog('Done.');
         NoticeToast.Show('What ' + Job.Title + ' lists is installed in ' + Job.Target);
       end;
-      jkExport:
-      begin
-        NoticeToast.Show('Installed packages written to ' + ExtractFileName(Job.Ref));
-        if Job.Notes.Count > 0 then Tell('Not written to the file: ' + StringReplace(Trim(Job.Notes.Text), LineEnding, ', ', [rfReplaceAll]), mtWarning, 'help');
-      end;
+      jkPortfolioSave: PortfolioRead(Job);
       jkClean:
         if Job.Flag then CleanFound(TJSONObject(Job.Data))
         else
@@ -1158,6 +1146,13 @@ begin
     NoticeBar.Hide('updates');
     if FOutdated.Count > 0 then Ask(Plural(FOutdated.Count, 'package', 'packages') + ' can be updated.', mtInformation, [mrYes, 'Update all'], 'updates');
     QueueNoticeChanged;
+  end;
+  // An installation chosen in the portfolio dialog was read: now the portfolio is compared with it.
+  if (Job.Kind = jkState) and (FPortfolioNext <> '') then
+  begin
+    Words := FPortfolioNext;
+    FPortfolioNext := '';
+    if (Job.Error = '') and not Busy and not FClosing then CheckPortfolio(Words);
   end;
   if FClosing and not Busy then Close;
 end;
@@ -1333,10 +1328,16 @@ begin
   EmptyPanel.Visible := FCatalog.Entries.Count = 0;
   BodyPanel.Visible := FCatalog.Entries.Count > 0;
   AddSiteButton.Visible := FSiteCount = 0;
+  // The broker offers a first step.  With a site and nothing read, the shelf is empty.
+  OfferImage.Visible := FSiteCount = 0;
+  EmptyImage.Visible := FSiteCount > 0;
   if FSiteCount = 0 then EmptyLabel.Caption := 'Add a catalog site to see the packages it lists.'
   else
     EmptyLabel.Caption := 'The catalog has not been read yet. Press Refresh.';
   ListEmptyLabel.Visible := FShown.Count = 0;
+  ListEmptyImage.Visible := FShown.Count = 0;
+  // One picture at a time: with an empty list the other side stays blank.
+  DetailEmptyBox.Visible := FShown.Count > 0;
   CatalogList.Visible := FShown.Count > 0;
   if UnitsCheck.Checked and (Trim(SearchEdit.Text) <> '') and (FUnitsFor <> Trim(SearchEdit.Text)) then
   begin
@@ -2190,8 +2191,33 @@ begin
         if FInstalled.Objects[I].Get('commit', '') = E.Commit then Words := 'this release'
         else
           Words := 'an earlier release, commit ' + Copy(FInstalled.Objects[I].Get('commit', ''), 1, 12);
-        X := M + Pill(M, Y, 'installed', GreenBase) + Gap;
-        Inc(Y, Wrapped(X, Y, W - M - X, 2, 'Installed in ' + TargetText(B) + Dot + Words, Fore));
+        if FInstalledPicture <> nil then
+        begin
+          // A card with the picture of the installed state, and the words beside it.
+          J := Scale96ToFont(64);
+          CardBottom := J + 2 * Scale96ToFont(8);
+          Inc(Y, Scale96ToFont(4));
+          X := M + Scale96ToFont(12);
+          if Draw then
+          begin
+            C.Brush.Style := bsSolid;
+            C.Brush.Color := Mix(clWindow, GreenBase, 0.08);
+            C.Pen.Color := Mix(clWindow, GreenBase, 0.35);
+            C.RoundRect(M, Y, W - M, Y + CardBottom, Scale96ToFont(10), Scale96ToFont(10));
+            C.StretchDraw(Rect(X, Y + Scale96ToFont(8), X + MulDiv(J, FInstalledPicture.Width, Max(1, FInstalledPicture.Height)), Y + Scale96ToFont(8) + J), FInstalledPicture);
+            C.Brush.Style := bsClear;
+          end;
+          Inc(X, MulDiv(J, FInstalledPicture.Width, Max(1, FInstalledPicture.Height)) + Scale96ToFont(14));
+          Put(X, Y + CardBottom div 2 - LH + Scale96ToFont(2), Fit(C, 'Installed in ' + TargetText(B), W - M - X - Scale96ToFont(8)), Fore, True);
+          Words[1] := UpCase(Words[1]);
+          Put(X, Y + CardBottom div 2 + Scale96ToFont(2), Fit(C, Words, W - M - X - Scale96ToFont(8)), Muted);
+          Inc(Y, CardBottom + Scale96ToFont(8));
+        end
+        else
+        begin
+          X := M + Pill(M, Y, 'installed', GreenBase) + Gap;
+          Inc(Y, Wrapped(X, Y, W - M - X, 2, 'Installed in ' + TargetText(B) + Dot + Words, Fore));
+        end;
         Break;
       end;
   // A dependency that is asked about before anything is fetched.
@@ -2235,6 +2261,7 @@ begin
   if PageButton.Visible then Inc(ButtonsWide, PageButton.Width + Scale96ToFont(8));
   if RateButton.Visible then Inc(ButtonsWide, RateButton.Width + Scale96ToFont(8));
   if AskButton.Visible then Inc(ButtonsWide, AskButton.Width + Scale96ToFont(8));
+  Inc(ButtonsWide, AddPortfolioButton.Width + Scale96ToFont(8));
   Words := RatingText(E);
   FLinksBelow := (ButtonsWide > 0) and (ValueX + Wide(Words) + Scale96ToFont(12) + ButtonsWide > W - M);
   Put(M, Y + (PageButton.Height - LH) div 2 + Scale96ToFont(3), 'Rating', Muted);
@@ -2293,12 +2320,13 @@ procedure TPcwMainForm.LayoutAbout;
 var
   Bitmap: TBitmap;
   W, H, X, Y, I: integer;
-  Links: array[0..2] of TButton;
+  Links: array[0..3] of TButton;
   Button: TButton;
 begin
-  Links[0] := AskButton;
-  Links[1] := RateButton;
-  Links[2] := PageButton;
+  Links[0] := AddPortfolioButton;
+  Links[1] := AskButton;
+  Links[2] := RateButton;
+  Links[3] := PageButton;
   if FSelected = nil then Exit;
   W := Max(DetailBox.ClientWidth, Scale96ToFont(260));
   Bitmap := TBitmap.Create;
@@ -2422,6 +2450,7 @@ begin
   begin
     TestedGrid.Visible := False;
     TestedEmpty.Visible := True;
+    TestedEmptyImage.Visible := True;
     TestedLegend.Caption := '';
     Exit;
   end;
@@ -2452,6 +2481,7 @@ begin
   end;
   TestedGrid.Visible := True;
   TestedEmpty.Visible := False;
+  TestedEmptyImage.Visible := False;
   if B = nil then TestedLegend.Caption := ''
   else if Marked = 0 then TestedLegend.Caption := 'No report matches ' + TargetText(B) + ' yet.'
   else if Info.Loose then
@@ -2676,13 +2706,15 @@ begin
   end;
   if Chosen >= 0 then InstalledList.ItemIndex := Chosen;
   OutdatedLabel.Caption := Body;
+  // It stands above the buttons, not between them and the portfolio line.
+  if Body <> '' then OutdatedLabel.Top := InstalledButtons.Top - OutdatedLabel.Height - 1;
   OutdatedLabel.Visible := Body <> '';
   InstalledEmpty.Visible := InstalledList.Count = 0;
   InstalledList.Visible := InstalledList.Count > 0;
   if B = nil then InstalledEmptyLabel.Caption := 'Choose an installation above to see what it holds.'
   else if FInstalled = nil then InstalledEmptyLabel.Caption := 'Reading what ' + TargetText(B) + ' holds.'
   else
-    InstalledEmptyLabel.Caption := 'Nothing from the catalog is installed in ' + TargetText(B) + ' yet.';
+    InstalledEmptyLabel.Caption := 'Nothing installed from here in ' + TargetText(B) + ' yet. Pick a package on the Catalog tab, or install from a portfolio below.';
   if (FInstalled = nil) or (FInstalled.Count = 0) then InstalledTab.Caption := 'Installed'
   else
     InstalledTab.Caption := 'Installed (' + IntToStr(FInstalled.Count) + ')';
@@ -2908,174 +2940,186 @@ begin
   Start(Job);
 end;
 
-procedure TPcwMainForm.ProjectButtonClick(Sender: TObject);
-var
-  P: TPoint;
-begin
-  ProjectAddItem.Enabled := (FSelected <> nil) and not Busy;
-  if FSelected <> nil then ProjectAddItem.Caption := 'Add ' + FSelected.Name + ' to a project file...'
-  else
-    ProjectAddItem.Caption := 'Add this package to a project file...';
-  P := ProjectButton.ClientToScreen(Point(0, ProjectButton.Height));
-  ProjectMenu.PopUp(P.X, P.Y);
-end;
-
-{ The project file dialogs start at the file used last. }
-function TPcwMainForm.AskProjectFile(Save: boolean; const Title: string; out Filename: string): boolean;
+{ The file dialogs for a portfolio start at the file used last. }
+function TPcwMainForm.AskPortfolioFile(Save: boolean; const Title: string; out Filename: string): boolean;
 var
   Last: string;
 begin
-  Last := Geometry.ReadString('ProjectFile', '');
+  Last := Geometry.ReadString('PortfolioFile', '');
   if Save then
   begin
-    ProjectSave.Title := Title;
+    PortfolioSave.Title := Title;
     if Last <> '' then
     begin
-      ProjectSave.InitialDir := ExtractFileDir(Last);
-      ProjectSave.FileName := ExtractFileName(Last);
+      PortfolioSave.InitialDir := ExtractFileDir(Last);
+      PortfolioSave.FileName := ExtractFileName(Last);
     end
     else
-      ProjectSave.FileName := StateName + '.json';
-    Result := ProjectSave.Execute;
-    Filename := ProjectSave.FileName;
+      PortfolioSave.FileName := PortfolioFileName;
+    Result := PortfolioSave.Execute;
+    Filename := PortfolioSave.FileName;
   end
   else
   begin
-    ProjectOpen.Title := Title;
+    PortfolioOpen.Title := Title;
     if Last <> '' then
     begin
-      ProjectOpen.InitialDir := ExtractFileDir(Last);
-      ProjectOpen.FileName := ExtractFileName(Last);
+      PortfolioOpen.InitialDir := ExtractFileDir(Last);
+      PortfolioOpen.FileName := ExtractFileName(Last);
     end;
-    Result := ProjectOpen.Execute;
-    Filename := ProjectOpen.FileName;
+    Result := PortfolioOpen.Execute;
+    Filename := PortfolioOpen.FileName;
   end;
   if Result then
   try
-    Geometry.WriteString('ProjectFile', Filename);
+    Geometry.WriteString('PortfolioFile', Filename);
   except
     on E: Exception do AddLog('Error: ' + E.Message);
   end;
 end;
 
-procedure TPcwMainForm.ProjectItemClick(Sender: TObject);
+{ The selected package, with its exact version, goes into a portfolio file. }
+procedure TPcwMainForm.AddPortfolioClick(Sender: TObject);
 var
   Job: TPcwJob;
-  Filename, Line: string;
+  Filename: string;
 begin
-  if Busy then Exit;
-  if Sender = ProjectAddItem then
-  begin
-    if (FSelected = nil) or not AskProjectFile(True, 'Add ' + FSelected.Name + ' to this project file', Filename) then Exit;
-    Job := NewJob(jkProjectAdd);
-    Job.Entry := FSelected.Identity;
-    Job.Title := FSelected.Name;
-    Job.Ref := Filename;
-    AddLog('Add ' + FSelected.Name + ' to the project file ' + ExtractFileName(Filename) + '.');
-  end
-  else if Sender = ProjectExportItem then
-  begin
-    if (SelectedBuild = nil) or not AskProjectFile(True, 'Write the installed packages to this file', Filename) then Exit;
-    Job := NewJob(jkExport);
-    Job.Ref := Filename;
-    AddLog('Write what ' + TargetText(SelectedBuild) + ' has to ' + ExtractFileName(Filename) + '.');
-  end
-  else
-  begin
-    if SelectedBuild = nil then
-    begin
-      Tell('Choose where to install first: a project file is compared with one installation.', mtInformation, 'help');
-      Exit;
-    end;
-    if Sender = ProjectCheckItem then Line := 'Check this project file'
-    else if Sender = ProjectImportItem then Line := 'Import the packages this file lists'
-    else
-      Line := 'Restore this project file';
-    if not AskProjectFile(False, Line, Filename) then Exit;
-    // Restore and import look first: the plan is shown before anything is fetched.
-    Job := NewJob(jkProjectCheck);
-    Job.Ref := Filename;
-    if Sender = ProjectCheckItem then Job.Name := 'check'
-    else if Sender = ProjectImportItem then Job.Name := 'import'
-    else
-      Job.Name := 'restore';
-    AddLog('Compare ' + ExtractFileName(Filename) + ' with ' + TargetText(SelectedBuild) + '.');
-  end;
+  if Busy or (FSelected = nil) then Exit;
+  if not AskPortfolioFile(True, 'Add ' + FSelected.Name + ' to this portfolio file', Filename) then Exit;
+  Job := NewJob(jkPortfolioAdd);
+  Job.Entry := FSelected.Identity;
+  Job.Title := FSelected.Name;
+  Job.Ref := Filename;
+  AddLog('Add ' + FSelected.Name + ' to the portfolio ' + ExtractFileName(Filename) + '.');
   Start(Job);
 end;
 
-{ The answer of a project check: shown, and for a restore or import run when the user says so. }
-procedure TPcwMainForm.ProjectChecked(Job: TPcwJob);
+{ Reads what the chosen installation holds.  PortfolioRead shows it before a file is written. }
+procedure TPcwMainForm.SavePortfolioClick(Sender: TObject);
+begin
+  if Busy or (SelectedBuild = nil) then Exit;
+  AddLog('Read what ' + TargetText(SelectedBuild) + ' holds, for a portfolio.');
+  Start(NewJob(jkPortfolioSave));
+end;
+
+procedure TPcwMainForm.PortfolioRead(Job: TPcwJob);
 var
-  Lines: TStringList;
   Rows: TJSONArray;
-  I, Chosen, Missing, Withdrawn: integer;
-  O: TJSONObject;
-  Words, Note, Doing: string;
+  Data: TJSONData;
+  List: TJSONArray;
+  I: integer;
+  Note, Filename: string;
+begin
+  Rows := TJSONArray.Create;
+  Data := nil;
+  try
+    try
+      Data := GetJSON(Job.Text);
+      List := TJSONObject(Data).Arrays['packages'];
+      for I := 0 to List.Count - 1 do
+        Rows.Add(TJSONObject.Create(['name', List.Objects[I].Get('name', ''), 'tag', List.Objects[I].Get('tag', ''), 'commit', List.Objects[I].Get('commit', '')]));
+    except
+      on E: Exception do
+      begin
+        ReportError('The portfolio could not be read back: ' + E.Message);
+        Exit;
+      end;
+    end;
+    for I := 0 to Job.Notes.Count - 1 do Rows.Add(TJSONObject.Create(['name', Job.Notes[I], 'tag', '', 'commit', '', 'left', True]));
+    Note := '';
+    if Job.Notes.Count > 0 then
+      Note := 'A package from a file, folder or address has no catalog that could hand out the same version again, so a portfolio cannot hold it.';
+    if not ShowPortfolioSave(Self, Job.Target, Note, Rows) then Exit;
+    if not AskPortfolioFile(True, 'Save the portfolio of ' + Job.Target, Filename) then Exit;
+    try
+      WriteText(Filename, Job.Text);
+      AddLog('Portfolio of ' + Job.Target + ' written to ' + Filename);
+      NoticeToast.Show('Portfolio saved to ' + ExtractFileName(Filename));
+    except
+      on E: Exception do ReportError(E.Message);
+    end;
+  finally
+    Data.Free;
+    Rows.Free;
+  end;
+end;
+
+{ A portfolio file is chosen and compared with the chosen installation.  PortfolioChecked shows the result. }
+procedure TPcwMainForm.InstallPortfolioClick(Sender: TObject);
+var
+  Filename: string;
+begin
+  if Busy then Exit;
+  if SelectedBuild = nil then
+  begin
+    Tell('Choose a Lazarus build or compiler first. A portfolio is installed into one of them.', mtInformation, 'help');
+    Exit;
+  end;
+  if not AskPortfolioFile(False, 'Choose the portfolio file to install from', Filename) then Exit;
+  CheckPortfolio(Filename);
+end;
+
+procedure TPcwMainForm.CheckPortfolio(const Filename: string);
+var
+  Job: TPcwJob;
+begin
+  Job := NewJob(jkPortfolioCheck);
+  Job.Ref := Filename;
+  AddLog('See how ' + ExtractFileName(Filename) + ' stands with ' + TargetText(SelectedBuild) + '.');
+  Start(Job);
+end;
+
+{ How the portfolio stands with the installation, before anything is
+  fetched.  The installation can be changed in the dialog: it then comes
+  back for the other one. }
+procedure TPcwMainForm.PortfolioChecked(Job: TPcwJob);
+var
+  Rows: TJSONArray;
+  Targets: TStringList;
+  I, Fetch, Withdrawn, Chosen: integer;
+  Words, Note: string;
   Follow: TPcwJob;
+  Answer: TModalResult;
 begin
   Rows := TJSONArray(Job.Data);
-  Missing := 0;
+  Fetch := 0;
   Withdrawn := 0;
-  Lines := TStringList.Create;
+  for I := 0 to Rows.Count - 1 do
+  begin
+    Words := Rows.Objects[I].Get('state', '');
+    if Words = 'withdrawn' then Inc(Withdrawn)
+    else if Words <> 'ok' then Inc(Fetch);
+  end;
+  if Withdrawn > 0 then
+    // One withdrawn release stops the whole install, so it is not offered.
+    Note := Plural(Withdrawn, 'version in the file was', 'versions in the file were') +
+      ' withdrawn by the site. Nothing is installed while the file names a withdrawn version: put another version of that package in the file first.'
+  else if Fetch = 0 then Note := 'Everything the portfolio lists is installed there already.'
+  else
+    Note := Plural(Fetch, 'package', 'packages') +
+      ' will be installed, with the same questions as any install. "Not tested" means nobody has reported a build with these versions yet.';
+  Targets := TStringList.Create;
   try
-    for I := 0 to Rows.Count - 1 do
-    begin
-      O := Rows.Objects[I];
-      Words := O.Get('state', '');
-      if Words = 'ok' then Words := CheckMark + ' already there'
-      else if Words = 'missing' then
-      begin
-        Inc(Missing);
-        if Job.Name = 'check' then Words := CrossMark + ' missing'
-        else
-          Words := FetchMark + ' will be fetched';
-      end
-      else if Words = 'different' then
-      begin
-        Inc(Missing);
-        if Job.Name = 'check' then Words := CrossMark + ' another release'
-        else
-          Words := FetchMark + ' will be fetched, another release is there';
-      end
-      else if Words = 'withdrawn' then
-      begin
-        Inc(Withdrawn);
-        Words := WarnMark + ' withdrawn by its site';
-      end;
-      Note := O.Get('tag', '');
-      if Note = '' then Note := Copy(O.Get('commit', ''), 1, 12);
-      Lines.Add(O.Get('name', '') + #9 + Note + #9 + Words + #9 + Printable(O.Get('text', '')));
-    end;
-    Note := '';
-    Doing := '';
-    if Job.Name = 'check' then Words := ExtractFileName(Job.Ref) + ' compared with ' + Job.Target + '.'
-    else
-    begin
-      Words := 'What ' + ExtractFileName(Job.Ref) + ' asks of ' + Job.Target + ', before anything is fetched.';
-      if Missing > 0 then
-      begin
-        if Job.Name = 'import' then Doing := 'Import'
-        else
-          Doing := 'Restore';
-        Note := Plural(Missing, 'release', 'releases') + ' will be fetched and linked, with the usual questions.';
-      end
+    for I := 0 to FBuilds.Count - 1 do
+      if TBuild(FBuilds[I]).Directory = '' then Targets.Add(TargetText(TBuild(FBuilds[I])) + ', compiler only')
       else
-        Note := 'Everything the file lists is there already.';
-      // One withdrawn release stops the whole restore, so it is not offered.
-      if Withdrawn > 0 then
-      begin
-        Doing := '';
-        Note := Plural(Withdrawn, 'release in the file was', 'releases in the file were') +
-          ' withdrawn by the site. Nothing is restored while the file names a withdrawn release: put another release in the file first.';
-      end;
-    end;
-    if not ShowReport(Self, 'Project file', Words, ['Package', 'Release', 'State', 'Note'], Lines, Note, Doing, False, Chosen) then Exit;
+        Targets.Add(TargetText(TBuild(FBuilds[I])));
+    Answer := ShowPortfolioPlan(Self, Job.Ref, Job.Target, PortfolioSummary(Rows, Job.Target), Note, Rows, (Withdrawn = 0) and (Fetch > 0), Targets, FCurrent, Chosen);
   finally
-    Lines.Free;
+    Targets.Free;
   end;
   if Busy then Exit;
-  Follow := NewJob(jkProjectRestore);
+  if (Answer = mrRetry) and (Chosen >= 0) and (Chosen < FBuilds.Count) and (Chosen <> FCurrent) then
+  begin
+    // The other installation is read first.  The check follows when that is done.
+    FPortfolioNext := Job.Ref;
+    FCurrent := Chosen;
+    FAskChosen := True;
+    BuildChosen;
+    Exit;
+  end;
+  if Answer <> mrOk then Exit;
+  Follow := NewJob(jkPortfolioInstall);
   Follow.Ref := Job.Ref;
   Follow.Title := ExtractFileName(Job.Ref);
   AddLog('Install what ' + Follow.Title + ' lists into ' + Follow.Target + '.');
@@ -3114,8 +3158,12 @@ begin
     if Problems = 0 then Note := 'Everything looked at is in order.'
     else
       Note := Plural(Problems, 'line needs', 'lines need') + ' a look.';
-    ShowReport(Self, 'Check setup', 'What this program found when it looked at its own folders, its sites and your installations.',
-      ['State', 'Area', 'What', 'Finding'], Lines, Note, '', False, Chosen);
+    // The courier with a thumb up when all is well, with the wrench when something needs a look.
+    if Problems = 0 then Mark := 'PCWCOURIERINSTALLED'
+    else
+      Mark := 'PCWCOURIERBUILDING';
+    ShowReport(Self, 'Check setup', 'What this program found when it looked at its own folders, its catalog sites and your Lazarus and FPC installations.',
+      ['State', 'Area', 'What', 'Finding'], Lines, Note, '', False, Chosen, nil, Mark);
   finally
     Lines.Free;
   end;
@@ -3238,7 +3286,7 @@ end;
 
 procedure TPcwMainForm.UnitsChange(Sender: TObject);
 begin
-  if UnitsCheck.Checked then SearchEdit.TextHint := 'A unit name'
+  if UnitsCheck.Checked then SearchEdit.TextHint := 'A unit name, such as BGRABitmap'
   else
     SearchEdit.TextHint := 'Search packages';
   if not FUpdating then ApplyFilter;
@@ -3272,7 +3320,9 @@ begin
   begin
     PrimaryButton.Caption := Words;
     if B = nil then PrimaryButton.Hint := 'Choose the Lazarus build or compiler that packages install into.'
-    else if Lazarus then PrimaryButton.Hint := 'Download the package and add its link with that build''s own lazbuild. Nothing is compiled.' + LineEnding + BuildHint(B)
+    else if Lazarus then PrimaryButton.Hint :=
+        'Install: download the package and tell this Lazarus where it is, with its own lazbuild. Nothing is compiled yet. Lazarus compiles it when one of your projects uses it.' +
+        LineEnding + BuildHint(B)
     else
       PrimaryButton.Hint := 'Download the package and write its unit paths to this program''s own fpc-units.cfg. Your fpc.cfg is not changed.' + LineEnding + BuildHint(B);
     CompileButton.Visible := (B = nil) or Lazarus;
@@ -3283,13 +3333,27 @@ begin
   TargetButton.Enabled := Idle;
   CompileButton.Enabled := CanInstall and Lazarus;
   IDEButton.Enabled := CanInstall and Lazarus and Design;
-  if B = nil then Words := 'Choose an installation...'
+  if (E <> nil) and Lazarus and not Design then IDEButton.Hint :=
+      'This package has nothing for the form designer, so there is nothing to put into the IDE. "Install" is all it needs.'
   else
-    Words := TargetText(B) + '  ' + Arrow;
+    IDEButton.Hint := 'Install into the IDE: for packages with components for the form designer. Adds them to this Lazarus and rebuilds its IDE, which takes minutes. You are asked first.';
+  // The heading names the installation the tab shows.  The button beside it switches.
+  if B = nil then
+  begin
+    InstalledLabel.Caption := 'Installed packages';
+    Words := 'Choose an installation...';
+    InstalledTarget.Width := Scale96ToFont(210);
+  end
+  else
+  begin
+    InstalledLabel.Caption := 'Installed in ' + TargetText(B);
+    Words := 'Change  ' + Arrow;
+    InstalledTarget.Width := Scale96ToFont(110);
+  end;
   InstalledTarget.Caption := Words;
-  if B <> nil then InstalledTarget.Hint := BuildHint(B)
+  if B <> nil then InstalledTarget.Hint := 'Each Lazarus and each FPC on this computer keeps its own packages. This switches to another one.' + LineEnding + BuildHint(B)
   else
-    InstalledTarget.Hint := '';
+    InstalledTarget.Hint := 'Choose the Lazarus build or compiler whose packages to show.';
   InstalledTarget.Enabled := Idle;
   UpdateButton.Enabled := Idle and (OutdatedRow(SelectedRow) <> nil);
   UpdateAllButton.Enabled := Idle and (FOutdated <> nil) and (FOutdated.Count > 0);
@@ -3303,7 +3367,9 @@ begin
   else
     RollbackButton.Hint := 'Link the release an update replaced again. Enabled when that release is still on disk.';
   CleanButton.Enabled := Idle;
-  ProjectButton.Enabled := Idle;
+  SavePortfolioButton.Enabled := Idle and (SelectedBuild <> nil);
+  InstallPortfolioButton.Enabled := Idle and (SelectedBuild <> nil);
+  AddPortfolioButton.Enabled := Idle;
   ReportButton.Enabled := Idle and (FUnsent > 0);
   if FUnsent > 0 then ReportButton.Caption := 'Send build reports (' + IntToStr(FUnsent) + ')'
   else
@@ -3312,6 +3378,20 @@ begin
   if Busy then Progress.Style := pbstMarquee
   else
     Progress.Style := pbstNormal;
+  // While something is installed the broker is on the move.  Other work shows him on the phone.
+  if Busy then
+  begin
+    if FMoving then Words := 'PCWMOVE'
+    else
+      Words := 'PCWBUILDING';
+    if Words <> FBusyShown then
+    begin
+      FBusyShown := Words;
+      FHasBusyPicture := LoadPicture(BusyImage, Words);
+    end;
+  end
+  else
+    FMoving := False;
   BusyImage.Visible := Busy and FHasBusyPicture;
   if FManage <> nil then FManage.ShowList(FBuilds, Busy);
 end;

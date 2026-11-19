@@ -23,7 +23,7 @@ rm -rf "$app" dist/icon.iconset
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" dist/icon.iconset
 cp "bin/$name" "$app/Contents/MacOS/"
 for size in 16 32 128 256 512; do
-  sips -z $size $size icons/companion.png --out dist/icon.iconset/icon_${size}x${size}.png >/dev/null
+  sips -z $size $size icons/ppb.png --out dist/icon.iconset/icon_${size}x${size}.png >/dev/null
 done
 iconutil -c icns dist/icon.iconset -o "$app/Contents/Resources/$name.icns"
 rm -rf dist/icon.iconset
