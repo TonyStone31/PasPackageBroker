@@ -1352,6 +1352,16 @@ var
   WasHidden: boolean;
   Counts: TStringList;
   Category: string;
+
+  function OfferedCount: integer;
+  var
+    J: integer;
+  begin
+    Result := 0;
+    for J := 0 to FCatalog.Entries.Count - 1 do
+      if TCatalogEntry(FCatalog.Entries[J]).Offered then Inc(Result);
+  end;
+
 begin
   Started := GetTickCount64;
   WasHidden := not BodyPanel.Visible;
@@ -1471,6 +1481,9 @@ begin
   end
   else if UnitsCheck.Checked and (Trim(SearchEdit.Text) <> '') then ListEmptyLabel.Caption :=
       'No listed package has a unit of that name. Unit names are matched as the site knows them.'
+  else if not UnreviewedCheck.Checked and (OfferedCount = 0) then
+    ListEmptyLabel.Caption := 'This site has not reviewed any package yet, so the list is empty. ' +
+      'Check "Show packages not reviewed yet" below to list every package it has read and tested.'
   else if FCategory <> '' then ListEmptyLabel.Caption := 'No package of the category ' + FCategory + ' is left by the choices above. Choose "All categories" to see the others.'
   else if (Trim(SearchEdit.Text) <> '') and (TestedCombo.ItemIndex <> FilterAll) then
     ListEmptyLabel.Caption := 'No package in this view matches the search. Choose "All" above to search every package.'
