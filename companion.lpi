@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CONFIG>
+  <ProjectOptions>
+    <Version Value="13"/>
+    <General>
+      <Title Value="Package Companion"/>
+      <SessionStorage Value="InProjectDir"/>
+      <UseAppBundle Value="False"/>
+    </General>
+    <BuildModes><Item Name="Default" Default="True"/></BuildModes>
+    <RequiredPackages>
+      <Item><PackageName Value="LazInk"/></Item>
+      <Item><PackageName Value="InfoBarToast"/></Item>
+      <Item><PackageName Value="LCL"/></Item>
+    </RequiredPackages>
+    <Units>
+      <Unit><Filename Value="companion.lpr"/><IsPartOfProject Value="True"/></Unit>
+      <Unit><Filename Value="src/pcwMain.pas"/><IsPartOfProject Value="True"/><ComponentName Value="PcwMainForm"/><HasResources Value="True"/><ResourceBaseClass Value="Form"/></Unit>
+      <Unit><Filename Value="src/pcwSites.pas"/><IsPartOfProject Value="True"/><ComponentName Value="PcwSitesForm"/><HasResources Value="True"/><ResourceBaseClass Value="Form"/></Unit>
+      <Unit><Filename Value="src/pcwBuilds.pas"/><IsPartOfProject Value="True"/><ComponentName Value="PcwBuildsForm"/><HasResources Value="True"/><ResourceBaseClass Value="Form"/></Unit>
+      <Unit><Filename Value="src/pcwAddBuild.pas"/><IsPartOfProject Value="True"/><ComponentName Value="PcwAddBuildForm"/><HasResources Value="True"/><ResourceBaseClass Value="Form"/></Unit>
+      <Unit><Filename Value="src/pcwWorker.pas"/><IsPartOfProject Value="True"/></Unit>
+      <Unit><Filename Value="src/pcCommon.pas"/><IsPartOfProject Value="True"/></Unit>
+      <Unit><Filename Value="src/pcIndex.pas"/><IsPartOfProject Value="True"/></Unit>
+      <Unit><Filename Value="src/pcBuilds.pas"/><IsPartOfProject Value="True"/></Unit>
+      <Unit><Filename Value="src/pcResolve.pas"/><IsPartOfProject Value="True"/></Unit>
+      <Unit><Filename Value="src/pcStore.pas"/><IsPartOfProject Value="True"/></Unit>
+      <Unit><Filename Value="src/pcReport.pas"/><IsPartOfProject Value="True"/></Unit>
+      <Unit><Filename Value="src/pcEngine.pas"/><IsPartOfProject Value="True"/></Unit>
+    </Units>
+  </ProjectOptions>
+  <CompilerOptions>
+    <Version Value="11"/>
+    <Target><Filename Value="bin/paspkg-gui"/></Target>
+    <SearchPaths><OtherUnitFiles Value="src"/><UnitOutputDirectory Value="lib/$(TargetCPU)-$(TargetOS)-$(LCLWidgetType)"/></SearchPaths>
+    <Parsing><SyntaxOptions><SyntaxMode Value="ObjFPC"/></SyntaxOptions></Parsing>
+    <CodeGeneration><SmartLinkUnit Value="True"/><Optimizations><OptimizationLevel Value="2"/></Optimizations></CodeGeneration>
+    <Linking><Options><Win32><GraphicApplication Value="True"/></Win32></Options><Debugging><DebugInfoType Value="dsDwarf3"/></Debugging></Linking>
+    <Other><CustomOptions Value="-FF"/></Other>
+  </CompilerOptions>
+</CONFIG>

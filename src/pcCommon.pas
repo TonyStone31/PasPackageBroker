@@ -7,6 +7,11 @@ uses Classes, SysUtils, fpjson, DOM;
 const
   ProductName = 'Package Companion';
   CommandName = 'paspkg';
+  // The window program is the command's name with this added.
+  WindowSuffix = '-gui';
+  WindowName = CommandName + WindowSuffix;
+  // The catalog site offered on first start. None is built in yet.
+  DefaultSite = '';
   StateName = CommandName;
   ManifestName = '.' + StateName + '.json';
   IndexLimit = 32 * 1024 * 1024;

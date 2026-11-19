@@ -12,6 +12,14 @@ type
     destructor Destroy; override;
   end;
 
+  // How one requirement of a package is met for an installation.
+  TRequirementState = (rsPresent, rsCatalog, rsMissing, rsAmbiguous);
+
+{ Whether the installation already has Name at Minimum or newer. }
+function Present(Known: TObjectList; const Name, Minimum: string; CompilerOnly: boolean): boolean;
+{ Where a requirement would come from: the installation, the catalog,
+  nowhere, or more than one catalog entry. }
+function RequirementState(Catalog: TCatalog; Known: TObjectList; const Requirement: TRequirement; CompilerOnly: boolean = False): TRequirementState;
 { What to fetch and link for Wanted, in dependency order.  Only names one
   package of the entry; without it every package is tried and those whose
   needs cannot be met are left out and named in Skipped.  CompilerOnly:
@@ -36,6 +44,33 @@ begin
   inherited Destroy;
 end;
 
+function Present(Known: TObjectList; const Name, Minimum: string; CompilerOnly: boolean): boolean;
+var
+  J: integer;
+  K: TKnownPackage;
+begin
+  // the compiler's own libraries need no package
+  if CompilerOnly and (SameText(Name, 'FCL') or SameText(Name, 'RTL')) then Exit(True);
+  for J := 0 to Known.Count - 1 do
+  begin
+    K := TKnownPackage(Known[J]);
+    if SameText(K.Name, Name) and ((K.Shipped or K.Linked) and FileExists(K.Filename)) and (CompareVersions(K.Version, Minimum) >= 0) then Exit(True);
+  end;
+  Result := False;
+end;
+
+function RequirementState(Catalog: TCatalog; Known: TObjectList; const Requirement: TRequirement; CompilerOnly: boolean = False): TRequirementState;
+begin
+  if Present(Known, Requirement.Name, Requirement.Minimum, CompilerOnly) then Exit(rsPresent);
+  try
+    if Catalog.FindPackage(Requirement.Name, Requirement.Minimum) <> nil then Result := rsCatalog
+    else
+      Result := rsMissing;
+  except
+    on EPkgError do Result := rsAmbiguous;
+  end;
+end;
+
 function Resolve(Catalog: TCatalog; Wanted: TCatalogEntry; Known: TObjectList; const Only: string = ''; Skipped: TStrings = nil; CompilerOnly: boolean = False): TInstallPlan;
 var
   Visiting, Done: TFPList;
@@ -43,21 +78,6 @@ var
   I, Found: integer;
   First: string;
   Plan: TInstallPlan;
-
-  function Satisfied(const Name, Minimum: string): boolean;
-  var
-    J: integer;
-    K: TKnownPackage;
-  begin
-    // the compiler's own libraries need no package
-    if CompilerOnly and (SameText(Name, 'FCL') or SameText(Name, 'RTL')) then Exit(True);
-    for J := 0 to Known.Count - 1 do
-    begin
-      K := TKnownPackage(Known[J]);
-      if SameText(K.Name, Name) and ((K.Shipped or K.Linked) and FileExists(K.Filename)) and (CompareVersions(K.Version, Minimum) >= 0) then Exit(True);
-    end;
-    Result := False;
-  end;
 
   procedure Visit(P: TCatalogPackage);
   var
@@ -79,7 +99,7 @@ var
     Visiting.Add(P);
     for R in P.Requires do
     begin
-      if Satisfied(R.Name, R.Minimum) then Continue;
+      if Present(Known, R.Name, R.Minimum, CompilerOnly) then Continue;
       Dep := Catalog.FindPackage(R.Name, R.Minimum);
       if Dep = nil then raise EPkgError.Create('Missing dependency: ' + R.Name + ' (minimum ' + R.Minimum + ')');
       Visit(Dep);

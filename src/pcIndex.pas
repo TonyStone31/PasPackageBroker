@@ -29,6 +29,10 @@ type
     Offered: boolean;
     // Build results the site has collected for the latest release, or nil.
     Results: TJSONArray;
+    // Stars on the code host, members who rated, their average as text
+    // ('' when none) and members who marked it interesting.
+    Stars, Ratings, Interest: int64;
+    Rating: string;
     Packages: TObjectList;
     constructor Create;
     destructor Destroy; override;
@@ -36,6 +40,13 @@ type
     function Mark: string;
     procedure ResultLines(Lines: TStrings);
     function ToJSON: TJSONObject;
+  end;
+
+  // The README of one entry as its site holds it.  URL is where the site
+  // read it from: relative links in Markdown resolve against it.
+  TReadme = class
+  public
+    Markdown, URL, Fetched: string;
   end;
 
   TFetcher = class
@@ -54,6 +65,8 @@ type
   TCatalog = class
   public
     Entries: TObjectList;
+    // Names of entries left out because they cannot be used as a folder name.
+    Skipped: TStringList;
     constructor Create;
     destructor Destroy; override;
     procedure Parse(const Text, Site: string);
@@ -63,6 +76,20 @@ type
     function FindEntry(const Name: string): TCatalogEntry;
     function FindPackage(const Name, Minimum: string): TCatalogPackage;
   end;
+
+  // README texts read from catalog sites, kept while the program runs.
+  TReadmes = class
+  private
+    FItems: TStringList;
+  public
+    constructor Create;
+    destructor Destroy; override;
+    // Asks the entry's site once.  The answer belongs to this object.
+    function Get(E: TCatalogEntry; Fetcher: TFetcher): TReadme;
+  end;
+
+const
+  ReadmeLimit = 4 * 1024 * 1024;
 
 function NormalizeSite(const URL: string): string;
 function LoadSites: TStringList;
@@ -372,7 +399,7 @@ var
   I: integer;
 begin
   Result := TJSONObject.Create(['site', Site, 'id', ID, 'key', Key, 'name', Name, 'title', Title, 'summary', Summary, 'url', URL, 'forge',
-    Forge, 'license', License, 'categories', Categories, 'page', Page, 'offered', Offered]);
+    Forge, 'license', License, 'categories', Categories, 'page', Page, 'offered', Offered, 'stars', Stars, 'ratings', Ratings, 'rating', Rating, 'interest', Interest]);
   L := TJSONObject.Create(['tag', Tag, 'commit', Commit, 'released', Released, 'zip', ZipURL, 'size', Size, 'sha256', SHA256, 'moved', Moved]);
   Result.Add('latest', L);
   if Results <> nil then L.Add('results', Results.Clone);
@@ -390,31 +417,159 @@ begin
   end;
 end;
 
+constructor TReadmes.Create;
+begin
+  inherited Create;
+  FItems := TStringList.Create;
+  FItems.OwnsObjects := True;
+end;
+
+destructor TReadmes.Destroy;
+begin
+  FItems.Free;
+  inherited Destroy;
+end;
+
+function TReadmes.Get(E: TCatalogEntry; Fetcher: TFetcher): TReadme;
+var
+  N, Status: integer;
+  Body: TStringStream;
+  Data: TJSONData;
+  ETag: string;
+begin
+  N := FItems.IndexOf(E.Identity);
+  if N >= 0 then Exit(TReadme(FItems.Objects[N]));
+  Data := nil;
+  Body := TStringStream.Create('');
+  try
+    Status := Fetcher.Fetch(E.Site + '/api/catalog/' + IntToStr(E.ID) + '/readme', '', Body, ReadmeLimit, ETag);
+    if Status <> 200 then raise EPkgError.CreateFmt('README request failed: HTTP %d', [Status]);
+    try
+      Data := GetJSON(Body.DataString);
+    except
+      on EJSON do raise EPkgError.Create('The site sent a README answer that is not JSON');
+      on EParserError do raise EPkgError.Create('The site sent a README answer that is not JSON');
+    end;
+    if not (Data is TJSONObject) then raise EPkgError.Create('The site sent a README answer that is not a JSON object');
+    Result := TReadme.Create;
+    FItems.AddObject(E.Identity, Result);
+    Result.Markdown := TJSONObject(Data).Get('markdown', '');
+    Result.URL := TJSONObject(Data).Get('url', '');
+    Result.Fetched := TJSONObject(Data).Get('fetched', '');
+  finally
+    Data.Free;
+    Body.Free;
+  end;
+end;
+
 constructor TCatalog.Create;
 begin
   inherited Create;
   Entries := TObjectList.Create(True);
+  Skipped := TStringList.Create;
 end;
 
 destructor TCatalog.Destroy;
 begin
   Entries.Free;
+  Skipped.Free;
   inherited Destroy;
 end;
 
 procedure TCatalog.Parse(const Text, Site: string);
 var
   Root: TJSONData;
-  Items, Packages, Requires: TJSONArray;
-  O, L, PO, RO: TJSONObject;
+  Items: TJSONArray;
+  O: TJSONObject;
   E: TCatalogEntry;
-  P: TCatalogPackage;
-  I, J, K: integer;
+  I: integer;
   Temp: TObjectList;
+  Left: TStringList;
+  Name: string;
+
+{ One entry of the index.  Raises when it cannot be used. }
+  procedure ReadEntry(O: TJSONObject);
+  var
+    Packages, Requires: TJSONArray;
+    L, PO, RO: TJSONObject;
+    P: TCatalogPackage;
+    J, K: integer;
+  begin
+    E.Site := NormalizeSite(Site);
+    E.ID := O.Get('id', int64(0));
+    E.Key := O.Get('key', '');
+    E.Name := O.Get('name', '');
+    E.Title := O.Get('title', '');
+    E.Summary := O.Get('summary', '');
+    E.URL := O.Get('url', '');
+    E.Forge := O.Get('forge', '');
+    E.License := O.Get('license', '');
+    E.Categories := O.Get('categories', '');
+    E.Page := O.Get('page', '');
+    E.Offered := O.Get('offered', True);
+    E.Stars := O.Get('stars', int64(0));
+    E.Ratings := O.Get('ratings', int64(0));
+    E.Interest := O.Get('interest', int64(0));
+    E.Rating := O.Get('rating', '');
+    if (E.Key = '') or (E.Name = '') then raise EPkgError.Create('Entry needs key and name');
+    SafeComponent(E.Name);
+    for J := 0 to Temp.Count - 2 do
+      if TCatalogEntry(Temp[J]).Identity = E.Identity then raise EPkgError.Create('Duplicate catalog entry: ' + E.Identity);
+    L := O.Get('latest', TJSONObject(nil));
+    if L = nil then Exit;
+    E.Tag := L.Get('tag', '');
+    E.Commit := L.Get('commit', '');
+    E.Released := L.Get('released', '');
+    E.ZipURL := L.Get('zip', '');
+    E.Size := L.Get('size', int64(0));
+    E.SHA256 := L.Get('sha256', '');
+    E.Moved := L.Get('moved', False);
+    if L.Get('results', TJSONArray(nil)) <> nil then E.Results := TJSONArray(L.Arrays['results'].Clone);
+    Packages := L.Get('packages', TJSONArray(nil));
+    if Packages = nil then Exit;
+    for J := 0 to Packages.Count - 1 do
+    begin
+      if not (Packages[J] is TJSONObject) then raise EPkgError.Create('Invalid package');
+      PO := TJSONObject(Packages[J]);
+      P := TCatalogPackage.Create;
+      E.Packages.Add(P);
+      P.Entry := E;
+      P.Filename := PO.Get('file', '');
+      P.Path := PO.Get('path', '');
+      P.Name := PO.Get('name', '');
+      P.Version := PO.Get('version', '');
+      P.Kind := PO.Get('kind', 2);
+      P.Description := PO.Get('description', '');
+      P.Author := PO.Get('author', '');
+      P.License := PO.Get('license', '');
+      if (P.Name = '') or (P.Filename = '') then raise EPkgError.Create('Package needs name and file');
+      SafeRelative(P.Path, True);
+      SafeComponent(P.Filename);
+      if ExtractFileExt(LowerCase(P.Filename)) <> '.lpk' then raise EPkgError.Create('Package file must end in .lpk');
+      if (P.Kind < 0) or (P.Kind > 3) then raise EPkgError.Create('Invalid package kind');
+      CompareVersions(P.Version, '');
+      Requires := PO.Get('requires', TJSONArray(nil));
+      if Requires <> nil then
+      begin
+        SetLength(P.Requires, Requires.Count);
+        for K := 0 to Requires.Count - 1 do
+        begin
+          if not (Requires[K] is TJSONObject) then raise EPkgError.Create('Invalid dependency');
+          RO := TJSONObject(Requires[K]);
+          P.Requires[K].Name := RO.Get('name', '');
+          if P.Requires[K].Name = '' then raise EPkgError.Create('Dependency needs a name');
+          P.Requires[K].Minimum := RO.Get('min', '');
+          CompareVersions(P.Requires[K].Minimum, '');
+        end;
+      end;
+    end;
+  end;
+
 begin
   if Length(Text) > IndexLimit then raise EPkgError.Create('Index exceeds size cap');
   Root := GetJSON(Text);
   Temp := TObjectList.Create(True);
+  Left := TStringList.Create;
   try
     if not (Root is TJSONObject) then raise EPkgError.Create('Index must be a JSON object');
     O := TJSONObject(Root);
@@ -425,78 +580,29 @@ begin
     for I := 0 to Items.Count - 1 do
     begin
       if not (Items[I] is TJSONObject) then raise EPkgError.Create('Invalid catalog entry');
-      O := TJSONObject(Items[I]);
       E := TCatalogEntry.Create;
       Temp.Add(E);
-      E.Site := NormalizeSite(Site);
-      E.ID := O.Get('id', int64(0));
-      E.Key := O.Get('key', '');
-      E.Name := O.Get('name', '');
-      E.Title := O.Get('title', '');
-      E.Summary := O.Get('summary', '');
-      E.URL := O.Get('url', '');
-      E.Forge := O.Get('forge', '');
-      E.License := O.Get('license', '');
-      E.Categories := O.Get('categories', '');
-      E.Page := O.Get('page', '');
-      E.Offered := O.Get('offered', True);
-      if (E.Key = '') or (E.Name = '') then raise EPkgError.Create('Entry needs key and name');
-      SafeComponent(E.Name);
-      for J := 0 to Temp.Count - 2 do
-        if TCatalogEntry(Temp[J]).Identity = E.Identity then raise EPkgError.Create('Duplicate catalog entry: ' + E.Identity);
-      L := O.Get('latest', TJSONObject(nil));
-      if L = nil then Continue;
-      E.Tag := L.Get('tag', '');
-      E.Commit := L.Get('commit', '');
-      E.Released := L.Get('released', '');
-      E.ZipURL := L.Get('zip', '');
-      E.Size := L.Get('size', int64(0));
-      E.SHA256 := L.Get('sha256', '');
-      E.Moved := L.Get('moved', False);
-      if L.Get('results', TJSONArray(nil)) <> nil then E.Results := TJSONArray(L.Arrays['results'].Clone);
-      Packages := L.Get('packages', TJSONArray(nil));
-      if Packages = nil then Continue;
-      for J := 0 to Packages.Count - 1 do
-      begin
-        if not (Packages[J] is TJSONObject) then raise EPkgError.Create('Invalid package');
-        PO := TJSONObject(Packages[J]);
-        P := TCatalogPackage.Create;
-        E.Packages.Add(P);
-        P.Entry := E;
-        P.Filename := PO.Get('file', '');
-        P.Path := PO.Get('path', '');
-        P.Name := PO.Get('name', '');
-        P.Version := PO.Get('version', '');
-        P.Kind := PO.Get('kind', 2);
-        P.Description := PO.Get('description', '');
-        P.Author := PO.Get('author', '');
-        P.License := PO.Get('license', '');
-        if (P.Name = '') or (P.Filename = '') then raise EPkgError.Create('Package needs name and file');
-        SafeRelative(P.Path, True);
-        SafeComponent(P.Filename);
-        if ExtractFileExt(LowerCase(P.Filename)) <> '.lpk' then raise EPkgError.Create('Package file must end in .lpk');
-        if (P.Kind < 0) or (P.Kind > 3) then raise EPkgError.Create('Invalid package kind');
-        CompareVersions(P.Version, '');
-        Requires := PO.Get('requires', TJSONArray(nil));
-        if Requires <> nil then
+      // An entry that cannot be used is left out. It does not cost the whole index.
+      try
+        ReadEntry(TJSONObject(Items[I]));
+      except
+        on X: EPkgError do
         begin
-          SetLength(P.Requires, Requires.Count);
-          for K := 0 to Requires.Count - 1 do
-          begin
-            if not (Requires[K] is TJSONObject) then raise EPkgError.Create('Invalid dependency');
-            RO := TJSONObject(Requires[K]);
-            P.Requires[K].Name := RO.Get('name', '');
-            if P.Requires[K].Name = '' then raise EPkgError.Create('Dependency needs a name');
-            P.Requires[K].Minimum := RO.Get('min', '');
-            CompareVersions(P.Requires[K].Minimum, '');
-          end;
+          Name := TJSONObject(Items[I]).Get('name', '');
+          if Name = '' then Name := TJSONObject(Items[I]).Get('key', '?');
+          Left.Add(NormalizeSite(Site) + #9 + Name + ': ' + X.Message);
+          Temp.Remove(E);
         end;
       end;
     end;
     for I := Entries.Count - 1 downto 0 do
       if TCatalogEntry(Entries[I]).Site = NormalizeSite(Site) then Entries.Delete(I);
     while Temp.Count > 0 do Entries.Add(Temp.Extract(Temp[0]));
+    for I := Skipped.Count - 1 downto 0 do
+      if Pos(NormalizeSite(Site) + #9, Skipped[I]) = 1 then Skipped.Delete(I);
+    Skipped.AddStrings(Left);
   finally
+    Left.Free;
     Temp.Free;
     Root.Free;
   end;

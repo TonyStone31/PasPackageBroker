@@ -1,0 +1,4 @@
+PCWVERSION RCDATA "VERSION"
+PCWMASCOT144 RCDATA "images/mascot-144.png"
+PCWMASCOT288 RCDATA "images/mascot-288.png"
+PCWICON RCDATA "icons/companion.png"

@@ -10,6 +10,28 @@ const
   // Results kept in the file, sent ones included.
   ResultKeepLimit = 200;
 
+type
+  // What the site's build reports say for one installation.
+  TTestedState = (tsUntested, tsWorks, tsFails);
+
+  TTestedInfo = record
+    State: TTestedState;
+    // Reports on matching environments.
+    Built, Failed: integer;
+    // No report has exactly these versions, so reports with the same
+    // major and minor versions were counted.
+    Loose: boolean;
+  end;
+
+{ Whether a report's environment is the build's: the same Lazarus and FPC
+  versions, and the same system, processor and widgetset where both sides
+  name them.  A compiler alone is compared by its own version.  Loose
+  compares major and minor versions only, so 4.0RC1 matches 4.0. }
+function EnvironmentMatches(Environment: TJSONData; Build: TBuild; const Widgetset: string; Loose: boolean): boolean;
+{ Whether the entry's latest release was reported to build with Build.
+  Works needs one matching report that built.  Widgetset is the build's own. }
+function TestedWith(E: TCatalogEntry; Build: TBuild; const Widgetset: string): TTestedInfo;
+
 { Keeps what one compile or IDE install did, to be sent later if the user
   asks.  Outcome is built, failed, installed or install-failed. }
 procedure KeepResult(E: TCatalogEntry; const Package, Outcome, Output: string; Build: TBuild; const Widgetset: string);
@@ -22,6 +44,93 @@ function SendResults(Fetcher: TFetcher; Newest: integer; DryRun: boolean; Log: T
 implementation
 
 uses DateUtils, jsonparser;
+
+{ The leading "major.minor" of a version text, '' when it has none. }
+function MajorMinor(const Version: string): string;
+var
+  I, Dots: integer;
+begin
+  Result := '';
+  Dots := 0;
+  for I := 1 to Length(Version) do
+    if Version[I] in ['0'..'9'] then Result := Result + Version[I]
+    else if (Version[I] = '.') and (Dots = 0) and (Result <> '') then
+    begin
+      Inc(Dots);
+      Result := Result + '.';
+    end
+    else
+      Break;
+  if (Result <> '') and (Result[Length(Result)] = '.') then Delete(Result, Length(Result), 1);
+  if (Result <> '') and (Dots = 0) then Result := Result + '.0';
+end;
+
+function SameVersion(const A, B: string; Loose: boolean): boolean;
+begin
+  if (A = '') or (B = '') then Exit(False);
+  if Loose then Exit((MajorMinor(A) <> '') and (MajorMinor(B) <> '') and (CompareVersions(MajorMinor(A), MajorMinor(B)) = 0));
+  if SameText(A, B) then Exit(True);
+  try
+    Result := CompareVersions(A, B) = 0;
+  except
+    // a version with letters in it only matches itself
+    on EPkgError do Result := False;
+  end;
+end;
+
+function EnvironmentMatches(Environment: TJSONData; Build: TBuild; const Widgetset: string; Loose: boolean): boolean;
+var
+  O: TJSONObject;
+
+  function Differs(const Theirs, Ours: string): boolean;
+  begin
+    Result := (Theirs <> '') and (Ours <> '') and not SameText(Theirs, Ours);
+  end;
+
+begin
+  Result := False;
+  if (Build = nil) or not (Environment is TJSONObject) then Exit;
+  O := TJSONObject(Environment);
+  if (Build.Directory <> '') and not SameVersion(O.Get('lazarus', ''), Build.Version, Loose) then Exit;
+  if not SameVersion(O.Get('fpc', ''), Build.CompilerVersion, Loose) then Exit;
+  if Differs(O.Get('os', ''), Build.CompilerOS) or Differs(O.Get('cpu', ''), Build.CompilerCPU) then Exit;
+  if (Build.Directory <> '') and Differs(O.Get('widgetset', ''), Widgetset) then Exit;
+  Result := True;
+end;
+
+function TestedWith(E: TCatalogEntry; Build: TBuild; const Widgetset: string): TTestedInfo;
+var
+  Loose: boolean;
+  I, Matched: integer;
+  O: TJSONObject;
+begin
+  Result.State := tsUntested;
+  Result.Built := 0;
+  Result.Failed := 0;
+  Result.Loose := False;
+  if (E.Results = nil) or (Build = nil) then Exit;
+  for Loose in [False, True] do
+  begin
+    Matched := 0;
+    for I := 0 to E.Results.Count - 1 do
+    begin
+      if not (E.Results[I] is TJSONObject) then Continue;
+      O := TJSONObject(E.Results[I]);
+      if not EnvironmentMatches(O.Find('environment'), Build, Widgetset, Loose) then Continue;
+      Inc(Matched);
+      Inc(Result.Built, O.Get('built', 0));
+      Inc(Result.Failed, O.Get('failed', 0));
+    end;
+    if Matched > 0 then
+    begin
+      Result.Loose := Loose;
+      Break;
+    end;
+  end;
+  if Result.Built > 0 then Result.State := tsWorks
+  else if Result.Failed > 0 then Result.State := tsFails;
+end;
+
 
 function LoadResults: TJSONArray;
 var

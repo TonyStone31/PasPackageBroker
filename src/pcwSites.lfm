@@ -1,0 +1,124 @@
+object PcwSitesForm: TPcwSitesForm
+  Left = 10
+  Top = 10
+  Width = 580
+  Height = 440
+  BorderStyle = bsDialog
+  Caption = 'Catalog sites'
+  Position = poMainFormCenter
+  ShowHint = True
+  OnShow = FormShow
+  object SitesLabel: TLabel
+    Left = 16
+    Top = 14
+    Caption = 'Sites'
+    FocusControl = SiteList
+  end
+  object SiteList: TListBox
+    Left = 16
+    Top = 38
+    Width = 548
+    Height = 112
+    ItemHeight = 0
+    OnClick = SiteClick
+    TabOrder = 0
+  end
+  object AddressEdit: TEdit
+    Left = 16
+    Top = 162
+    Width = 340
+    Height = 32
+    Hint = 'The address of a catalog site, starting with https:// or http://'
+    TextHint = 'https://'
+    OnChange = AddressChange
+    OnKeyDown = AddressKeyDown
+    TabOrder = 1
+  end
+  object AddButton: TButton
+    Left = 364
+    Top = 162
+    Width = 96
+    Height = 32
+    Caption = '&Add'
+    OnClick = AddClick
+    TabOrder = 2
+  end
+  object RemoveButton: TButton
+    Left = 468
+    Top = 162
+    Width = 96
+    Height = 32
+    Caption = '&Remove'
+    Hint = 'Remove the selected site and its token. Installed packages are kept.'
+    OnClick = RemoveClick
+    TabOrder = 3
+  end
+  object AllCheck: TCheckBox
+    Left = 16
+    Top = 214
+    Caption = 'Also &list packages not reviewed yet'
+    Hint = 'Ask this site for its whole index, including entries it has not reviewed.'
+    OnChange = AllChange
+    TabOrder = 4
+  end
+  object TokenLabel: TLabel
+    Left = 16
+    Top = 254
+    Caption = 'API &token for sending build reports'
+    FocusControl = TokenEdit
+  end
+  object TokenEdit: TEdit
+    Left = 16
+    Top = 278
+    Width = 548
+    Height = 32
+    EchoMode = emPassword
+    PasswordChar = '*'
+    Hint = 'Your own token from the selected site. Leave it empty to send nothing.'
+    OnChange = TokenChange
+    TabOrder = 5
+  end
+  object TokenNote: TLabel
+    Left = 16
+    Top = 318
+    Width = 548
+    Height = 54
+    AutoSize = False
+    WordWrap = True
+    Caption = 'Reports are sent only when you press "Send build reports". The token is kept in your settings file, which only you can read.'
+    Font.Color = clGrayText
+    Font.Height = -12
+    ParentFont = False
+  end
+  object ErrorLabel: TLabel
+    Left = 16
+    Top = 392
+    Width = 336
+    Height = 36
+    AutoSize = False
+    WordWrap = True
+    Font.Color = clRed
+    Font.Height = -12
+    ParentFont = False
+  end
+  object OKButton: TButton
+    Left = 364
+    Top = 392
+    Width = 96
+    Height = 32
+    Caption = 'OK'
+    Default = True
+    OnClick = OKClick
+    TabOrder = 6
+  end
+  object CancelButton: TButton
+    Left = 468
+    Top = 392
+    Width = 96
+    Height = 32
+    Cancel = True
+    Caption = 'Cancel'
+    ModalResult = 2
+    TabOrder = 7
+  end
+end

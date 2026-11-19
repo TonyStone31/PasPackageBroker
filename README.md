@@ -1,7 +1,9 @@
 # Package Companion
 
-Package Companion manages catalog packages for Free Pascal and Lazarus from
-the command line. Its plain FPC engine has no GUI dependencies.
+Package Companion finds packages for the Lazarus and Free Pascal you already
+have and installs them through each build's own lazbuild. It has a window
+for exploring a catalog and a command line that does the same work. The
+engine under both is plain FPC with no GUI dependencies.
 
 Build with Free Pascal 3.3.1 and its RTL and FCL packages, including
 `fpsha256`. HTTPS uses the system OpenSSL libraries and certificate store.
@@ -15,6 +17,65 @@ FPC=/path/to/fpc ./build.sh
 
 The product and command names are defined in `src/pcCommon.pas`.
 
+## The window
+
+The window is a package explorer. The list shows each package with its
+version, summary and rating, and badges that say whether it was reported to
+build with your installation ("works with yours", "fails with yours", "not
+tested with yours"), on how many setups it builds or fails, and whether the
+site has reviewed it. Search filters as you type. The filter beside it shows
+what works with your installation, everything, what is not tested with it,
+or what fails with it. The list can be sorted by name, rating, stars, or
+newest release.
+
+Select a package to see it: "About" has the license, the release, the
+ratings and each package file with what it requires, marked as present in
+your installation, found in the catalog, or missing. "Readme" shows the
+package's README. Links open in your browser. Pictures are loaded only when
+you check "Show pictures", and only from https addresses. "Tested with"
+lists the build reports, one row per environment, with the rows that match
+your installation in bold.
+
+Where a package installs is chosen on the install button. The arrow beside
+it lists every Lazarus build and compiler that was found, and lets you add
+a build by its folder or from an `fpcupdeluxe.ini`, look again, or manage
+the list. "Install" downloads the package and adds its link. "Install and
+compile" also compiles it. "Install into the IDE..." adds design-time
+packages and rebuilds that IDE after you confirm. For a compiler alone the
+button reads "Add to compiler paths".
+
+The "Installed" tab lists what the chosen installation has from the
+catalog, with "Update", "Update all", "Remove" and "Send build reports".
+"Sites..." holds the catalog sites and your API token for each. Every step
+and every lazbuild command is written to the log at the bottom.
+
+Keys: Ctrl+F puts the cursor in the search box, F5 reads the catalog again,
+Enter on a package asks to install it.
+
+### Building the window
+
+The window needs Lazarus with two packages of the same author installed as
+package links (open each `.lpk` once in Lazarus, or run
+`lazbuild --add-package-link <file.lpk>`):
+
+- LazInk, which shows the README: https://github.com/TonyStone31/LazInk
+- InfoBarToast, which shows the notices: https://github.com/TonyStone31/InfoBarToast
+
+```sh
+./build-window.sh
+# Choose a lazbuild and pass it options when needed
+LAZBUILD=/path/to/lazbuild ./build-window.sh --pcp=/path/to/config
+```
+
+This builds `bin/paspkg-gui`. `lazbuild companion.lpi` builds it as well.
+`build-window.sh` also writes `companion.rc`, the list of pictures and the
+version compiled into the program. Run it after changing `VERSION` or a
+picture in `images/` or `icons/`. The pictures `images/empty-96.png`,
+`images/building-96.png` and `images/installed-96.png` are optional. The
+window's name is the command's name plus `WindowSuffix` in
+`src/pcCommon.pas`. The script stops when `companion.lpi` names another
+target.
+
 ## Commands
 
 ```sh
@@ -25,9 +86,12 @@ paspkg site remove https://example.org
 paspkg site token https://example.org <token>
 paspkg refresh
 paspkg search graphics units
+paspkg search --works --build my-build
+paspkg search json --untested
 paspkg show repo
 paspkg builds
 paspkg builds add --lazarus /path/to/lazarus --config /path/to/config --name "My build"
+paspkg builds add --fpcupdeluxe /path/to/fpcupdeluxe.ini
 paspkg builds remove "My build"
 paspkg list --build my-build
 paspkg install repo --build my-build --dry-run
@@ -65,6 +129,16 @@ entries the site has not reviewed. `search` and `show` mark those entries
 with "(not reviewed)". `show` also prints the build results the site has
 collected, one line per environment.
 
+`search --works`, `--untested` and `--fails` list entries by what the site's
+build reports say for the chosen build: a report counts when it was made
+with the same Lazarus and FPC versions, and with the same system, processor
+and widgetset where both sides name them. When no report has exactly those
+versions, reports with the same major and minor versions are used and a
+line says so. With one of these the search words may be left out.
+
+An entry of the index that cannot be used, for example one whose name is
+not a safe folder name, is left out. The rest of the index is kept.
+
 ## Finding Lazarus builds and compilers
 
 `builds` lists every Lazarus build and compiler it can find, with a line
@@ -77,6 +151,9 @@ is listed once, even when it is reached through a link. These places are
 searched:
 
 - Builds added by hand with `builds add`. Remove one with `builds remove`.
+  `builds add --fpcupdeluxe <ini file>` adds the Lazarus build in the
+  install folder that file names, with the `config_lazarus` folder beside
+  it and the compiler in its `fpc` folder.
 - Profiles and scan folders saved by LazAssPicker.
 - fpcupdeluxe folders in the home folder, and the install folder named by
   an `fpcupdeluxe.ini` in the home folder or one level below it.
@@ -172,7 +249,8 @@ are untested. On Windows the search also reads `C:\lazarus`, the uninstall
 entries of the Lazarus installer, Start menu shortcuts, and fpcupdeluxe
 folders on the system drive. On macOS it reads `/Applications/Lazarus` and
 `/Applications/Lazarus.app`. That code has not been run on those systems.
-Live HTTP and HTTPS interoperability, sending a report to a live site, and
-a full IDE rebuild have not been tested.
+Sending a report to a live site and a full IDE rebuild have not been tested.
+The window was checked on Linux with GTK3 at normal and 150% text size, in
+a light and a dark theme, against a catalog site on a local network.
 
 License: 0BSD.

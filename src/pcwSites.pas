@@ -1,0 +1,249 @@
+unit pcwSites;
+
+{$mode objfpc}{$H+}
+
+{ The catalog sites dialog.  It edits a copy and stores it on OK. }
+
+interface
+
+uses
+  Classes, SysUtils, Forms, Controls, Graphics, StdCtrls, Dialogs, LCLType, pcCommon, pcIndex;
+
+type
+  TPcwSite = record
+    Address, Token: string;
+    All: boolean;
+  end;
+
+  TPcwSitesForm = class(TForm)
+    AddButton, CancelButton, OKButton, RemoveButton: TButton;
+    AddressEdit, TokenEdit: TEdit;
+    AllCheck: TCheckBox;
+    SiteList: TListBox;
+    ErrorLabel, SitesLabel, TokenLabel, TokenNote: TLabel;
+    procedure FormShow(Sender: TObject);
+    procedure AddClick(Sender: TObject);
+    procedure AddressChange(Sender: TObject);
+    procedure AddressKeyDown(Sender: TObject; var Key: word; Shift: TShiftState);
+    procedure RemoveClick(Sender: TObject);
+    procedure SiteClick(Sender: TObject);
+    procedure AllChange(Sender: TObject);
+    procedure TokenChange(Sender: TObject);
+    procedure OKClick(Sender: TObject);
+  private
+    FSites: array of TPcwSite;
+    FRemoved: TStringList;
+    FUpdating: boolean;
+    procedure LoadAll;
+    procedure ShowSelected;
+  public
+    destructor Destroy; override;
+  end;
+
+{ Shows the dialog.  True when the user pressed OK. }
+function EditSites(Owner: TComponent): boolean;
+
+implementation
+
+{$R *.lfm}
+
+function EditSites(Owner: TComponent): boolean;
+var
+  Form: TPcwSitesForm;
+begin
+  Form := TPcwSitesForm.Create(Owner);
+  try
+    Result := Form.ShowModal = mrOk;
+  finally
+    Form.Free;
+  end;
+end;
+
+destructor TPcwSitesForm.Destroy;
+begin
+  FRemoved.Free;
+  inherited Destroy;
+end;
+
+procedure TPcwSitesForm.LoadAll;
+var
+  Sites: TStringList;
+  I: integer;
+begin
+  Sites := LoadSites;
+  try
+    SetLength(FSites, Sites.Count);
+    for I := 0 to Sites.Count - 1 do
+    begin
+      FSites[I].Address := Sites[I];
+      FSites[I].All := SiteWantsAll(Sites[I]);
+      FSites[I].Token := SiteToken(Sites[I]);
+      SiteList.Items.Add(Sites[I]);
+    end;
+  finally
+    Sites.Free;
+  end;
+end;
+
+procedure TPcwSitesForm.FormShow(Sender: TObject);
+begin
+  FRemoved := TStringList.Create;
+  LoadAll;
+  if SiteList.Count > 0 then SiteList.ItemIndex := 0;
+  AddressEdit.Text := '';
+  if SiteList.Count = 0 then AddressEdit.Text := DefaultSite;
+  AddressChange(nil);
+  ShowSelected;
+  AddressEdit.SetFocus;
+end;
+
+procedure TPcwSitesForm.ShowSelected;
+var
+  N: integer;
+begin
+  FUpdating := True;
+  try
+    N := SiteList.ItemIndex;
+    RemoveButton.Enabled := N >= 0;
+    AllCheck.Enabled := N >= 0;
+    TokenLabel.Enabled := N >= 0;
+    TokenEdit.Enabled := N >= 0;
+    AllCheck.Checked := (N >= 0) and FSites[N].All;
+    if N >= 0 then TokenEdit.Text := FSites[N].Token
+    else
+      TokenEdit.Text := '';
+  finally
+    FUpdating := False;
+  end;
+end;
+
+procedure TPcwSitesForm.AddressChange(Sender: TObject);
+begin
+  ErrorLabel.Caption := '';
+  AddButton.Enabled := Trim(AddressEdit.Text) <> '';
+end;
+
+{ Enter in the address box adds the site and keeps the dialog open. }
+procedure TPcwSitesForm.AddressKeyDown(Sender: TObject; var Key: word; Shift: TShiftState);
+begin
+  if (Key = VK_RETURN) and AddButton.Enabled then
+  begin
+    Key := 0;
+    AddClick(nil);
+  end;
+end;
+
+procedure TPcwSitesForm.AddClick(Sender: TObject);
+var
+  Address: string;
+  N: integer;
+begin
+  try
+    Address := NormalizeSite(AddressEdit.Text);
+  except
+    on E: Exception do
+    begin
+      ErrorLabel.Caption := E.Message;
+      Exit;
+    end;
+  end;
+  ErrorLabel.Caption := '';
+  N := SiteList.Items.IndexOf(Address);
+  if N < 0 then
+  begin
+    N := Length(FSites);
+    SetLength(FSites, N + 1);
+    FSites[N].Address := Address;
+    FSites[N].All := False;
+    FSites[N].Token := '';
+    SiteList.Items.Add(Address);
+  end;
+  SiteList.ItemIndex := N;
+  AddressEdit.Text := '';
+  AddressChange(nil);
+  ShowSelected;
+end;
+
+procedure TPcwSitesForm.RemoveClick(Sender: TObject);
+var
+  N, I: integer;
+begin
+  N := SiteList.ItemIndex;
+  if N < 0 then Exit;
+  FRemoved.Add(FSites[N].Address);
+  for I := N to High(FSites) - 1 do FSites[I] := FSites[I + 1];
+  SetLength(FSites, Length(FSites) - 1);
+  SiteList.Items.Delete(N);
+  if N >= SiteList.Count then N := SiteList.Count - 1;
+  SiteList.ItemIndex := N;
+  ShowSelected;
+end;
+
+procedure TPcwSitesForm.SiteClick(Sender: TObject);
+begin
+  ShowSelected;
+end;
+
+procedure TPcwSitesForm.AllChange(Sender: TObject);
+begin
+  if FUpdating or (SiteList.ItemIndex < 0) then Exit;
+  FSites[SiteList.ItemIndex].All := AllCheck.Checked;
+end;
+
+procedure TPcwSitesForm.TokenChange(Sender: TObject);
+begin
+  if FUpdating or (SiteList.ItemIndex < 0) then Exit;
+  FSites[SiteList.ItemIndex].Token := Trim(TokenEdit.Text);
+end;
+
+procedure TPcwSitesForm.OKClick(Sender: TObject);
+var
+  Sites: TStringList;
+  I: integer;
+  C: char;
+begin
+  // An address typed but not added yet is added with OK.
+  if Trim(AddressEdit.Text) <> '' then
+  begin
+    AddClick(nil);
+    if Trim(AddressEdit.Text) <> '' then Exit;
+  end;
+  for I := 0 to High(FSites) do
+    for C in FSites[I].Token do
+      if Ord(C) <= 32 then
+      begin
+        SiteList.ItemIndex := I;
+        ShowSelected;
+        ErrorLabel.Caption := 'The token holds a space or control character';
+        Exit;
+      end;
+  Sites := TStringList.Create;
+  try
+    try
+      for I := 0 to High(FSites) do Sites.Add(FSites[I].Address);
+      SaveSites(Sites);
+      for I := 0 to FRemoved.Count - 1 do
+        if Sites.IndexOf(FRemoved[I]) < 0 then
+        begin
+          SetSiteWantsAll(FRemoved[I], False);
+          if SiteToken(FRemoved[I]) <> '' then SetSiteToken(FRemoved[I], '');
+        end;
+      for I := 0 to High(FSites) do
+      begin
+        if SiteWantsAll(FSites[I].Address) <> FSites[I].All then SetSiteWantsAll(FSites[I].Address, FSites[I].All);
+        if SiteToken(FSites[I].Address) <> FSites[I].Token then SetSiteToken(FSites[I].Address, FSites[I].Token);
+      end;
+    except
+      on E: Exception do
+      begin
+        ErrorLabel.Caption := E.Message;
+        Exit;
+      end;
+    end;
+  finally
+    Sites.Free;
+  end;
+  ModalResult := mrOk;
+end;
+
+end.

@@ -18,8 +18,9 @@ type
     Engine: TCompanion;
     Fetcher: THTTPFetcher;
     Build: TBuild;
-    JSONOutput, FPCOnly, Yes, AllEntries, SendReport: boolean;
-    BuildName, LazarusDir, ConfigDir, PackagesRoot, GivenName: string;
+    JSONOutput, FPCOnly, Yes, AllEntries, SendReport, Tested: boolean;
+    Wanted: TTestedState;
+    BuildName, LazarusDir, ConfigDir, PackagesRoot, GivenName, FpcupdeluxeFile: string;
     Options: TInstallOptions;
     procedure Parse;
     procedure PrintHelp;
@@ -49,7 +50,9 @@ type
     WriteLn('  site add <url> [--all] | site list | site remove <url>');
     WriteLn('  site token <url> <token>   (a token of - is read from standard input)');
     WriteLn('  refresh | search <words> | show <name>');
+    WriteLn('  search [<words>] --works | --untested | --fails [--build <name> | --fpc]');
     WriteLn('  builds | builds add --lazarus <dir> [--config <dir>] [--name <text>]');
+    WriteLn('  builds add --fpcupdeluxe <ini file> [--name <text>]');
     WriteLn('  builds remove <name>');
     WriteLn('  list [--build <name> | --fpc]');
     WriteLn('  install <name> [--build <name> | --fpc] [--compile] [--install-ide]');
@@ -99,11 +102,21 @@ type
       else if Key = '--config' then ConfigDir := TakeValue
       else if Key = '--packages-root' then PackagesRoot := TakeValue
       else if Key = '--name' then GivenName := TakeValue
+      else if Key = '--fpcupdeluxe' then FpcupdeluxeFile := TakeValue
       else if Key = '--widgetset' then Options.Widgetset := TakeValue
       else if Token = '--json' then JSONOutput := True
       else if Token = '--fpc' then FPCOnly := True
       else if Token = '--yes' then Yes := True
       else if Token = '--all' then AllEntries := True
+      else if (Token = '--works') or (Token = '--untested') or (Token = '--fails') then
+      begin
+        if Tested then raise EUsage.Create('Use one of --works, --untested and --fails');
+        Tested := True;
+        if Token = '--works' then Wanted := tsWorks
+        else if Token = '--fails' then Wanted := tsFails
+        else
+          Wanted := tsUntested;
+      end
       else if Token = '--report' then SendReport := True
       else if Token = '--allow-commands' then Options.AllowCommands := True
       else if Token = '--dry-run' then Options.DryRun := True
@@ -132,9 +145,11 @@ type
       raise EUsage.Create('--compile and --install-ide apply to install and update');
     if (Options.AllowCommands or SendReport or (Options.Widgetset <> '')) and not ((Command = 'install') or (Command = 'update')) then
       raise EUsage.Create('--allow-commands, --widgetset and --report apply to install and update');
+    if Tested and (Command <> 'search') then raise EUsage.Create('--works, --untested and --fails apply to search');
     if AllEntries and not ((Command = 'site') and (Args.Count > 1) and (Args[1] = 'add')) then raise EUsage.Create('--all applies to site add');
-    if (GivenName <> '') and not ((Command = 'builds') and (Args.Count > 1) and (Args[1] = 'add')) then
-      raise EUsage.Create('--name applies to builds add');
+    if ((GivenName <> '') or (FpcupdeluxeFile <> '')) and not ((Command = 'builds') and (Args.Count > 1) and (Args[1] = 'add')) then
+      raise EUsage.Create('--name and --fpcupdeluxe apply to builds add');
+    if (FpcupdeluxeFile <> '') and (LazarusDir <> '') then raise EUsage.Create('Use --lazarus or --fpcupdeluxe');
     if JSONOutput and not ((Command = 'search') or (Command = 'show') or ((Command = 'builds') and (Args.Count = 1)) or (Command = 'list') or
       (Command = 'outdated') or ((Command = 'install') and Options.DryRun) or ((Command = 'site') and (Args.Count > 1) and (Args[1] = 'list'))) then
       raise EUsage.Create('--json applies to reading commands and to install with --dry-run');
@@ -323,7 +338,14 @@ type
       if Args[1] = 'add' then
       begin
         Count(2, 2);
-        if LazarusDir = '' then raise EUsage.Create('builds add needs --lazarus <dir>');
+        if FpcupdeluxeFile <> '' then
+        begin
+          if Options.DryRun then WriteLn('Save the build named by ', FpcupdeluxeFile, ' in ', SettingsFile)
+          else
+            WriteLn('Added ', AddFromFpcupdeluxe(FpcupdeluxeFile, GivenName));
+          Exit;
+        end;
+        if LazarusDir = '' then raise EUsage.Create('builds add needs --lazarus <dir> or --fpcupdeluxe <ini file>');
         if Options.DryRun then WriteLn('Save build ', LazarusDir, ' in ', SettingsFile)
         else
           AddBuildByHand(LazarusDir, ConfigDir, GivenName);
@@ -410,6 +432,9 @@ type
     E: TCatalogEntry;
     Data: TJSONArray;
     ObjectData: TJSONObject;
+    Info: TTestedInfo;
+    Loose: boolean;
+    Widgetset: string;
   begin
     Args := TStringList.Create;
     try
@@ -461,15 +486,32 @@ type
         Engine.LoadCatalog;
         if Command = 'search' then
         begin
-          Count(2, MaxInt);
-          S := Args[1];
-          for I := 2 to Args.Count - 1 do S := S + ' ' + Args[I];
+          // With a tested filter the words may be left out.
+          if Tested then Count(1, MaxInt)
+          else
+            Count(2, MaxInt);
+          S := '';
+          for I := 1 to Args.Count - 1 do S := S + ' ' + Args[I];
+          Loose := False;
+          Widgetset := '';
+          if Tested then
+          begin
+            ChooseBuild;
+            if Build = nil then Build := CompilerBuild(ExeSearch('fpc' + ExeSuffix, GetEnvironmentVariable('PATH')));
+            if Build.Directory <> '' then Widgetset := Build.DefaultWidgetset;
+          end;
           List := Engine.Catalog.Search(S);
           Data := TJSONArray.Create;
           try
             for I := 0 to List.Count - 1 do
             begin
               E := TCatalogEntry(List[I]);
+              if Tested then
+              begin
+                Info := TestedWith(E, Build, Widgetset);
+                if Info.State <> Wanted then Continue;
+                if Info.Loose then Loose := True;
+              end;
               if JSONOutput then Data.Add(E.ToJSON)
               else
                 WriteLn(E.Name, E.Mark, '  ', E.Tag, '  ', E.Summary, '  [', E.Identity, ']');
@@ -479,6 +521,7 @@ type
               PrintJSON(Data);
               Data := nil;
             end;
+            if Loose then WriteLn(StdErr, 'Some entries have no report for exactly these versions. Reports with the same major and minor versions were used for them.');
           finally
             Data.Free;
             List.Free;

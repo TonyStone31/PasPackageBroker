@@ -1,0 +1,973 @@
+object PcwMainForm: TPcwMainForm
+  Left = 10
+  Top = 10
+  Width = 1100
+  Height = 750
+  Caption = 'Package Companion'
+  Constraints.MinHeight = 600
+  Constraints.MinWidth = 900
+  KeyPreview = True
+  Position = poScreenCenter
+  SessionProperties = 'Left;Top;Width;Height'
+  ShowHint = True
+  OnCloseQuery = FormCloseQuery
+  OnCreate = FormCreate
+  OnDestroy = FormDestroy
+  OnKeyDown = FormKeyDown
+  OnShow = FormShow
+  object HeaderPanel: TPanel
+    Left = 0
+    Top = 0
+    Width = 1100
+    Height = 108
+    Align = alTop
+    BevelOuter = bvNone
+    TabOrder = 0
+    object Badge: TImage
+      Left = 16
+      Top = 8
+      Width = 88
+      Height = 88
+      Center = True
+      Proportional = True
+      Stretch = True
+    end
+    object TitleLabel: TLabel
+      Left = 114
+      Top = 12
+      Caption = 'Package Companion'
+      Font.Height = -26
+      Font.Style = [fsBold]
+      ParentFont = False
+    end
+    object IntroLabel: TLabel
+      Left = 114
+      Top = 50
+      Caption = 'Packages for the Lazarus and Free Pascal you already have.'
+    end
+    object SecondLabel: TLabel
+      Left = 114
+      Top = 78
+      Caption = 'Installs through each build''s own lazbuild. Changes nothing else.'
+      Font.Height = -12
+      ParentFont = False
+    end
+    object VersionLabel: TLabel
+      Left = 940
+      Top = 14
+      Width = 144
+      Height = 18
+      Alignment = taRightJustify
+      Anchors = [akTop, akRight]
+      AutoSize = False
+      Caption = 'Version'
+      Font.Height = -12
+      ParentFont = False
+    end
+  end
+  object BottomPanel: TPanel
+    Left = 0
+    Top = 632
+    Width = 1100
+    Height = 118
+    Align = alBottom
+    BevelOuter = bvNone
+    TabOrder = 2
+    object ProgressPanel: TPanel
+      Left = 0
+      Top = 0
+      Width = 1100
+      Height = 12
+      Align = alTop
+      BevelOuter = bvNone
+      TabOrder = 0
+      object Progress: TProgressBar
+        Left = 16
+        Top = 3
+        Width = 1068
+        Height = 6
+        Anchors = [akTop, akLeft, akRight]
+        TabOrder = 0
+        Visible = False
+      end
+    end
+    object BusyImage: TImage
+      Left = 16
+      Top = 12
+      Width = 96
+      Height = 94
+      Align = alLeft
+      BorderSpacing.Left = 16
+      BorderSpacing.Bottom = 12
+      Center = True
+      Proportional = True
+      Stretch = True
+      Visible = False
+    end
+    object Log: TMemo
+      Left = 128
+      Top = 12
+      Width = 956
+      Height = 94
+      Align = alClient
+      BorderSpacing.Left = 16
+      BorderSpacing.Right = 16
+      BorderSpacing.Bottom = 12
+      ReadOnly = True
+      ScrollBars = ssAutoVertical
+      TabOrder = 1
+    end
+  end
+  object LogSplitter: TSplitter
+    Cursor = crVSplit
+    Left = 0
+    Top = 626
+    Width = 1100
+    Height = 6
+    Align = alBottom
+    ResizeAnchor = akBottom
+  end
+  object ContentPanel: TPanel
+    Left = 16
+    Top = 108
+    Width = 1068
+    Height = 518
+    Align = alClient
+    BorderSpacing.Left = 16
+    BorderSpacing.Right = 16
+    BevelOuter = bvNone
+    TabOrder = 1
+    OnResize = ContentResize
+    object NoticeSpace: TBevel
+      Left = 0
+      Top = 0
+      Width = 1068
+      Height = 0
+      Align = alTop
+      Shape = bsSpacer
+    end
+    object Pages: TPageControl
+      Left = 0
+      Top = 0
+      Width = 1068
+      Height = 518
+      ActivePage = CatalogTab
+      Align = alClient
+      TabIndex = 0
+      TabOrder = 1
+      object CatalogTab: TTabSheet
+        Caption = 'Catalog'
+        ClientHeight = 482
+        ClientWidth = 1060
+        object FilterPanel: TPanel
+          Left = 0
+          Top = 0
+          Width = 1060
+          Height = 52
+          Align = alTop
+          BevelOuter = bvNone
+          TabOrder = 0
+          object SearchEdit: TEdit
+            Left = 12
+            Top = 10
+            Width = 404
+            Height = 32
+            Anchors = [akTop, akLeft, akRight]
+            AutoSize = False
+            Hint = 'Type words from a name or summary. Ctrl+F puts the cursor here.'
+            TabOrder = 0
+            TextHint = 'Search packages'
+            OnChange = SearchChange
+          end
+          object TestedCombo: TComboBox
+            Left = 428
+            Top = 10
+            Width = 196
+            Height = 32
+            Anchors = [akTop, akRight]
+            Hint = 'Show packages by what the build reports say for your chosen installation.'
+            ItemHeight = 0
+            Items.Strings = (
+              'Works with mine'
+              'All'
+              'Not tested with mine'
+              'Fails with mine'
+            )
+            Style = csDropDownList
+            TabOrder = 1
+            OnChange = FilterChange
+          end
+          object TestedHelp: TSpeedButton
+            Left = 626
+            Top = 12
+            Width = 28
+            Height = 28
+            Anchors = [akTop, akRight]
+            Caption = '?'
+            Flat = True
+            Hint = 'Tested is about build reports: a package works with yours when someone reported that it built with the same Lazarus and FPC versions as the installation you chose.'
+            OnClick = HelpClick
+          end
+          object SortCombo: TComboBox
+            Left = 664
+            Top = 10
+            Width = 176
+            Height = 32
+            Anchors = [akTop, akRight]
+            Hint = 'The order of the list.'
+            ItemHeight = 0
+            Items.Strings = (
+              'Sort by name'
+              'Sort by rating'
+              'Sort by stars'
+              'Sort by newest release'
+            )
+            Style = csDropDownList
+            TabOrder = 2
+            OnChange = FilterChange
+          end
+          object RefreshButton: TButton
+            Left = 852
+            Top = 10
+            Width = 94
+            Height = 32
+            Anchors = [akTop, akRight]
+            Caption = 'Re&fresh'
+            Hint = 'Read the catalog again from its sites (F5).'
+            TabOrder = 3
+            OnClick = RefreshClick
+          end
+          object SitesButton: TButton
+            Left = 954
+            Top = 10
+            Width = 94
+            Height = 32
+            Anchors = [akTop, akRight]
+            Caption = '&Sites...'
+            Hint = 'The catalog sites to read, and your token for sending build reports.'
+            TabOrder = 4
+            OnClick = SitesClick
+          end
+        end
+        object EmptyPanel: TPanel
+          Left = 0
+          Top = 52
+          Width = 1060
+          Height = 430
+          Align = alClient
+          BevelOuter = bvNone
+          TabOrder = 2
+          object EmptyBox: TPanel
+            AnchorSideLeft.Control = EmptyPanel
+            AnchorSideLeft.Side = asrCenter
+            AnchorSideTop.Control = EmptyPanel
+            AnchorSideTop.Side = asrCenter
+            Left = 250
+            Top = 115
+            Width = 560
+            Height = 200
+            BevelOuter = bvNone
+            TabOrder = 0
+            object EmptyImage: TImage
+              Left = 232
+              Top = 0
+              Width = 96
+              Height = 96
+              Center = True
+              Proportional = True
+              Stretch = True
+            end
+            object EmptyLabel: TLabel
+              Left = 0
+              Top = 108
+              Width = 560
+              Height = 22
+              Alignment = taCenter
+              AutoSize = False
+              Caption = 'Add a catalog site to see the packages it lists.'
+            end
+            object AddSiteButton: TButton
+              Left = 170
+              Top = 146
+              Width = 220
+              Height = 36
+              Caption = 'Add a catalog site...'
+              Font.Style = [fsBold]
+              ParentFont = False
+              TabOrder = 0
+              OnClick = SitesClick
+            end
+          end
+        end
+        object BodyPanel: TPanel
+          Left = 0
+          Top = 52
+          Width = 1060
+          Height = 430
+          Align = alClient
+          BevelOuter = bvNone
+          TabOrder = 1
+          Visible = False
+          object ListPanel: TPanel
+            Left = 12
+            Top = 0
+            Width = 370
+            Height = 418
+            Align = alLeft
+            BorderSpacing.Left = 12
+            BorderSpacing.Bottom = 12
+            BevelOuter = bvNone
+            TabOrder = 0
+            object ListFooter: TPanel
+              Left = 0
+              Top = 382
+              Width = 370
+              Height = 36
+              Align = alBottom
+              BevelOuter = bvNone
+              TabOrder = 1
+              object UnreviewedCheck: TCheckBox
+                Left = 0
+                Top = 8
+                Caption = 'Show packages &not reviewed yet'
+                TabOrder = 0
+                OnChange = FilterChange
+              end
+              object UnreviewedHelp: TSpeedButton
+                AnchorSideLeft.Control = UnreviewedCheck
+                AnchorSideLeft.Side = asrBottom
+                Left = 240
+                Top = 4
+                Width = 28
+                Height = 28
+                BorderSpacing.Left = 2
+                Caption = '?'
+                Flat = True
+                Hint = 'Reviewed is the site''s own approval: its staff looked at the package before offering it. Entries not reviewed yet are listed only when you ask, and a site sends them when that is checked for it under Sites.'
+                OnClick = HelpClick
+              end
+              object CountLabel: TLabel
+                Left = 250
+                Top = 10
+                Width = 120
+                Height = 18
+                Alignment = taRightJustify
+                Anchors = [akTop, akRight]
+                AutoSize = False
+                Font.Color = clGrayText
+                Font.Height = -12
+                ParentFont = False
+              end
+            end
+            object CatalogList: TListBox
+              Left = 0
+              Top = 0
+              Width = 370
+              Height = 382
+              Align = alClient
+              ItemHeight = 76
+              Style = lbOwnerDrawFixed
+              TabOrder = 0
+              OnDblClick = CatalogListDblClick
+              OnDrawItem = CatalogListDrawItem
+              OnKeyDown = CatalogListKeyDown
+              OnMouseUp = CatalogListMouseUp
+              OnSelectionChange = CatalogListSelect
+            end
+            object ListEmptyLabel: TLabel
+              Left = 0
+              Top = 60
+              Width = 370
+              Height = 60
+              Alignment = taCenter
+              Anchors = [akTop, akLeft, akRight]
+              AutoSize = False
+              Font.Color = clGrayText
+              ParentFont = False
+              Visible = False
+              WordWrap = True
+            end
+          end
+          object CatalogSplitter: TSplitter
+            Left = 382
+            Top = 0
+            Width = 12
+            Height = 430
+            Align = alLeft
+          end
+          object DetailPanel: TPanel
+            Left = 394
+            Top = 0
+            Width = 654
+            Height = 418
+            Align = alClient
+            BorderSpacing.Right = 12
+            BorderSpacing.Bottom = 12
+            BevelOuter = bvNone
+            TabOrder = 1
+            OnResize = DetailResize
+            object DetailEmpty: TPanel
+              Left = 0
+              Top = 0
+              Width = 654
+              Height = 418
+              Align = alClient
+              BevelOuter = bvNone
+              TabOrder = 2
+              object DetailEmptyBox: TPanel
+                AnchorSideLeft.Control = DetailEmpty
+                AnchorSideLeft.Side = asrCenter
+                AnchorSideTop.Control = DetailEmpty
+                AnchorSideTop.Side = asrCenter
+                Left = 87
+                Top = 129
+                Width = 480
+                Height = 160
+                BevelOuter = bvNone
+                TabOrder = 0
+                object DetailEmptyImage: TImage
+                  Left = 192
+                  Top = 0
+                  Width = 96
+                  Height = 96
+                  Center = True
+                  Proportional = True
+                  Stretch = True
+                end
+                object DetailEmptyLabel: TLabel
+                  Left = 0
+                  Top = 108
+                  Width = 480
+                  Height = 44
+                  Alignment = taCenter
+                  AutoSize = False
+                  Caption = 'Select a package to see its release, requirements, README and build reports.'
+                  Font.Color = clGrayText
+                  ParentFont = False
+                  WordWrap = True
+                end
+              end
+            end
+            object DetailHeader: TPanel
+              Left = 0
+              Top = 0
+              Width = 654
+              Height = 130
+              Align = alTop
+              BevelOuter = bvNone
+              TabOrder = 0
+              Visible = False
+              object DetailTitle: TLabel
+                Left = 0
+                Top = 0
+                Width = 654
+                Height = 30
+                AutoSize = False
+                Font.Height = -22
+                Font.Style = [fsBold]
+                ParentFont = False
+              end
+              object SummaryLabel: TLabel
+                Left = 0
+                Top = 34
+                Width = 654
+                Height = 38
+                AutoSize = False
+                WordWrap = True
+              end
+              object PrimaryButton: TButton
+                Left = 0
+                Top = 84
+                Width = 300
+                Height = 34
+                Caption = 'Choose where to install...'
+                Default = True
+                Font.Style = [fsBold]
+                ParentFont = False
+                TabOrder = 0
+                OnClick = PrimaryClick
+              end
+              object TargetButton: TButton
+                Left = 301
+                Top = 84
+                Width = 32
+                Height = 34
+                Caption = '▾'
+                Hint = 'Choose the Lazarus build or compiler to install into.'
+                TabOrder = 1
+                OnClick = TargetClick
+              end
+              object CompileButton: TButton
+                Left = 342
+                Top = 84
+                Width = 160
+                Height = 34
+                Caption = 'Install and &compile'
+                Hint = 'Add the link, then compile the package with the chosen build''s lazbuild.'
+                TabOrder = 2
+                OnClick = InstallClick
+              end
+              object IDEButton: TButton
+                Left = 510
+                Top = 84
+                Width = 180
+                Height = 34
+                Caption = 'Install into the I&DE...'
+                Hint = 'Add the design-time packages to the chosen build''s IDE and rebuild it. You are asked first.'
+                TabOrder = 3
+                OnClick = InstallClick
+              end
+            end
+            object DetailPages: TPageControl
+              Left = 0
+              Top = 130
+              Width = 654
+              Height = 288
+              ActivePage = AboutTab
+              Align = alClient
+              TabIndex = 0
+              TabOrder = 1
+              Visible = False
+              OnChange = DetailPagesChange
+              object AboutTab: TTabSheet
+                Caption = 'About'
+                ClientHeight = 252
+                ClientWidth = 646
+                object MetaLabel: TLabel
+                  Left = 12
+                  Top = 12
+                  Width = 504
+                  Height = 18
+                  Anchors = [akTop, akLeft, akRight]
+                  AutoSize = False
+                  Font.Color = clGrayText
+                  ParentFont = False
+                end
+                object PageLink: TLabel
+                  Left = 520
+                  Top = 12
+                  Width = 114
+                  Height = 20
+                  Alignment = taRightJustify
+                  Anchors = [akTop, akRight]
+                  AutoSize = False
+                  Caption = 'Open its page'
+                  Cursor = crHandPoint
+                  Font.Style = [fsUnderline]
+                  Hint = 'Opens this package''s page on the catalog site in your browser.'
+                  ParentFont = False
+                  OnClick = PageLinkClick
+                end
+                object RatingLabel: TLabel
+                  Left = 12
+                  Top = 36
+                  Width = 480
+                  Height = 20
+                  Anchors = [akTop, akLeft, akRight]
+                  AutoSize = False
+                  Caption = 'Not rated yet'
+                end
+                object RateLink: TLabel
+                  Left = 494
+                  Top = 36
+                  Width = 140
+                  Height = 20
+                  Alignment = taRightJustify
+                  Anchors = [akTop, akRight]
+                  AutoSize = False
+                  Caption = 'Rate it on the site'
+                  Cursor = crHandPoint
+                  Font.Style = [fsUnderline]
+                  Hint = 'Rating happens on the catalog site. This opens the package''s page there.'
+                  ParentFont = False
+                  OnClick = PageLinkClick
+                end
+                object DetailBox: TScrollBox
+                  Left = 12
+                  Top = 66
+                  Width = 622
+                  Height = 174
+                  HorzScrollBar.Visible = False
+                  Anchors = [akTop, akLeft, akRight, akBottom]
+                  BorderStyle = bsSingle
+                  Color = clWindow
+                  ParentColor = False
+                  TabOrder = 0
+                  OnResize = DetailBoxResize
+                  object DetailPaint: TPaintBox
+                    Left = 0
+                    Top = 0
+                    Width = 618
+                    Height = 170
+                    OnPaint = DetailPaintPaint
+                  end
+                end
+              end
+              object ReadmeTab: TTabSheet
+                Caption = 'Readme'
+                ClientHeight = 252
+                ClientWidth = 646
+                object ReadmeTop: TPanel
+                  Left = 0
+                  Top = 0
+                  Width = 646
+                  Height = 38
+                  Align = alTop
+                  BevelOuter = bvNone
+                  TabOrder = 0
+                  object ReadmeSource: TLabel
+                    Left = 12
+                    Top = 11
+                    Width = 470
+                    Height = 18
+                    Anchors = [akTop, akLeft, akRight]
+                    AutoSize = False
+                    Font.Color = clGrayText
+                    Font.Height = -12
+                    ParentFont = False
+                  end
+                  object PicturesCheck: TCheckBox
+                    Left = 500
+                    Top = 8
+                    Width = 134
+                    Height = 24
+                    Anchors = [akTop, akRight]
+                    Caption = 'Show &pictures'
+                    Hint = 'Load the README''s pictures from the internet. Only https addresses are loaded.'
+                    TabOrder = 0
+                    OnChange = PicturesChange
+                  end
+                end
+                object ReadmeNote: TLabel
+                  Left = 12
+                  Top = 60
+                  Width = 622
+                  Height = 44
+                  Alignment = taCenter
+                  Anchors = [akTop, akLeft, akRight]
+                  AutoSize = False
+                  Font.Color = clGrayText
+                  ParentFont = False
+                  WordWrap = True
+                end
+                object ReadmePage: TInkPage
+                  Left = 12
+                  Top = 38
+                  Width = 622
+                  Height = 202
+                  Align = alClient
+                  BorderSpacing.Left = 12
+                  BorderSpacing.Right = 12
+                  BorderSpacing.Bottom = 12
+                  KeepHistory = False
+                  MarkdownInlineHTML = True
+                  TabOrder = 1
+                  Visible = False
+                  OnLinkActivate = ReadmeLink
+                  OnResource = ReadmeResource
+                end
+              end
+              object TestedTab: TTabSheet
+                Caption = 'Tested with'
+                ClientHeight = 252
+                ClientWidth = 646
+                object TestedNote: TLabel
+                  Left = 12
+                  Top = 12
+                  Caption = 'Reports from members and from the site''s own test runs.'
+                end
+                object TestedLegend: TLabel
+                  Left = 12
+                  Top = 34
+                  Width = 622
+                  Height = 18
+                  Anchors = [akTop, akLeft, akRight]
+                  AutoSize = False
+                  Font.Color = clGrayText
+                  Font.Height = -12
+                  ParentFont = False
+                end
+                object TestedEmpty: TLabel
+                  Left = 12
+                  Top = 90
+                  Width = 622
+                  Height = 22
+                  Alignment = taCenter
+                  Anchors = [akTop, akLeft, akRight]
+                  AutoSize = False
+                  Caption = 'No build reports yet.'
+                  Font.Color = clGrayText
+                  ParentFont = False
+                end
+                object TestedGrid: TStringGrid
+                  Left = 12
+                  Top = 60
+                  Width = 622
+                  Height = 180
+                  Anchors = [akTop, akLeft, akRight, akBottom]
+                  AutoFillColumns = True
+                  ColCount = 7
+                  Columns = <
+                    item
+                      Title.Caption = 'Lazarus'
+                    end
+                    item
+                      Title.Caption = 'FPC'
+                    end
+                    item
+                      Title.Caption = 'System'
+                    end
+                    item
+                      Title.Caption = 'Processor'
+                    end
+                    item
+                      Title.Caption = 'Widgetset'
+                    end
+                    item
+                      Alignment = taRightJustify
+                      Title.Alignment = taRightJustify
+                      Title.Caption = 'Built'
+                    end
+                    item
+                      Alignment = taRightJustify
+                      Title.Alignment = taRightJustify
+                      Title.Caption = 'Failed'
+                    end>
+                  DefaultRowHeight = 26
+                  FixedCols = 0
+                  FocusRectVisible = False
+                  Options = [goFixedVertLine, goFixedHorzLine, goHorzLine, goRowSelect, goSmoothScroll]
+                  RowCount = 1
+                  ScrollBars = ssAutoVertical
+                  TabOrder = 0
+                  Visible = False
+                  OnPrepareCanvas = TestedPrepare
+                end
+              end
+            end
+          end
+        end
+      end
+      object InstalledTab: TTabSheet
+        Caption = 'Installed'
+        ClientHeight = 482
+        ClientWidth = 1060
+        object InstalledTop: TPanel
+          Left = 0
+          Top = 0
+          Width = 1060
+          Height = 52
+          Align = alTop
+          BevelOuter = bvNone
+          TabOrder = 0
+          object InstalledLabel: TLabel
+            Left = 12
+            Top = 17
+            Caption = 'Installed in'
+          end
+          object InstalledTarget: TButton
+            AnchorSideLeft.Control = InstalledLabel
+            AnchorSideLeft.Side = asrBottom
+            Left = 96
+            Top = 9
+            Width = 280
+            Height = 34
+            BorderSpacing.Left = 12
+            Caption = 'Choose an installation...'
+            Font.Style = [fsBold]
+            ParentFont = False
+            TabOrder = 0
+            OnClick = TargetClick
+          end
+        end
+        object InstalledButtons: TPanel
+          Left = 0
+          Top = 430
+          Width = 1060
+          Height = 52
+          Align = alBottom
+          BevelOuter = bvNone
+          TabOrder = 2
+          object UpdateButton: TButton
+            Left = 12
+            Top = 6
+            Width = 96
+            Height = 34
+            Caption = '&Update'
+            Hint = 'Install the newer release of the selected package.'
+            TabOrder = 0
+            OnClick = UpdateClick
+          end
+          object UpdateAllButton: TButton
+            Left = 116
+            Top = 6
+            Width = 110
+            Height = 34
+            Caption = 'Update a&ll'
+            Hint = 'Install every newer release, in each build that uses the package.'
+            TabOrder = 1
+            OnClick = UpdateAllClick
+          end
+          object RemoveButton: TButton
+            Left = 234
+            Top = 6
+            Width = 96
+            Height = 34
+            Caption = 'Re&move'
+            Hint = 'Remove the selected package''s files. A link that Lazarus still holds is removed in Lazarus first.'
+            TabOrder = 2
+            OnClick = RemoveClick
+          end
+          object ReportButton: TButton
+            Left = 818
+            Top = 6
+            Width = 230
+            Height = 34
+            Anchors = [akTop, akRight]
+            Caption = 'Send build reports'
+            Hint = 'Send the kept compile results to their catalog sites. Nothing is sent until you press this.'
+            TabOrder = 3
+            OnClick = ReportClick
+          end
+        end
+        object OutdatedLabel: TLabel
+          Left = 12
+          Top = 406
+          Width = 1036
+          Height = 18
+          Align = alBottom
+          BorderSpacing.Left = 12
+          BorderSpacing.Right = 12
+          BorderSpacing.Top = 6
+          BorderSpacing.Bottom = 6
+          Visible = False
+          WordWrap = True
+        end
+        object InstalledHost: TPanel
+          Left = 12
+          Top = 52
+          Width = 1036
+          Height = 348
+          Align = alClient
+          BorderSpacing.Left = 12
+          BorderSpacing.Right = 12
+          BevelOuter = bvNone
+          TabOrder = 1
+          object InstalledList: TListView
+            Left = 0
+            Top = 0
+            Width = 1036
+            Height = 348
+            Align = alClient
+            Columns = <
+              item
+                Caption = 'Name'
+                Width = 240
+              end
+              item
+                Caption = 'Version'
+                Width = 110
+              end
+              item
+                Caption = 'Commit'
+                Width = 130
+              end
+              item
+                Caption = 'Files'
+                Width = 380
+              end
+              item
+                Caption = 'Newer release'
+                Width = 140
+              end>
+            HideSelection = False
+            ReadOnly = True
+            RowSelect = True
+            TabOrder = 0
+            ViewStyle = vsReport
+            Visible = False
+            OnResize = ListResize
+            OnSelectItem = InstalledListSelect
+          end
+          object InstalledEmpty: TPanel
+            Left = 0
+            Top = 0
+            Width = 1036
+            Height = 348
+            Align = alClient
+            BevelOuter = bvNone
+            TabOrder = 1
+            object InstalledEmptyBox: TPanel
+              AnchorSideLeft.Control = InstalledEmpty
+              AnchorSideLeft.Side = asrCenter
+              AnchorSideTop.Control = InstalledEmpty
+              AnchorSideTop.Side = asrCenter
+              Left = 238
+              Top = 99
+              Width = 560
+              Height = 150
+              BevelOuter = bvNone
+              TabOrder = 0
+              object InstalledImage: TImage
+                Left = 232
+                Top = 0
+                Width = 96
+                Height = 96
+                Center = True
+                Proportional = True
+                Stretch = True
+              end
+              object InstalledEmptyLabel: TLabel
+                Left = 0
+                Top = 108
+                Width = 560
+                Height = 22
+                Alignment = taCenter
+                AutoSize = False
+                Caption = 'Choose an installation above to see what it holds.'
+                Font.Color = clGrayText
+                ParentFont = False
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+  object SearchTimer: TTimer
+    Enabled = False
+    Interval = 250
+    OnTimer = SearchTimerTimer
+    Left = 48
+    Top = 64
+  end
+  object Geometry: TIniPropStorage
+    IniSection = 'Window'
+    OnRestoreProperties = GeometryRestore
+    Left = 128
+    Top = 64
+  end
+  object TargetMenu: TPopupMenu
+    Left = 208
+    Top = 64
+  end
+  object IniDialog: TOpenDialog
+    Title = 'Choose an fpcupdeluxe.ini'
+    Filter = 'fpcupdeluxe.ini|fpcupdeluxe.ini|Settings files|*.ini|All files|*'
+    Options = [ofFileMustExist, ofEnableSizing]
+    Left = 288
+    Top = 64
+  end
+  object NoticeBar: TInfoBar
+    Control = NoticeSpace
+    MaxVisible = 2
+    OnAnswer = NoticeAnswer
+    Left = 368
+    Top = 64
+  end
+  object NoticeToast: TToast
+    Control = Pages
+    Left = 448
+    Top = 64
+  end
+end

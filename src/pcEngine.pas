@@ -43,6 +43,7 @@ type
   public
     Catalog: TCatalog;
     Store: TPackageStore;
+    Readmes: TReadmes;
     OnLog: TLogEvent;
     OnConfirmCommands: TConfirmCommands;
     // Results kept by this object since it was created.
@@ -51,11 +52,15 @@ type
     destructor Destroy; override;
     procedure Log(const S: string);
     procedure LoadCatalog;
+    // The entry's README from its site, asked for once and then remembered.
+    function Readme(E: TCatalogEntry): TReadme;
     procedure Refresh(DryRun: boolean);
     procedure Install(E: TCatalogEntry; Build: TBuild; const Options: TInstallOptions);
     function InstallPlan(E: TCatalogEntry; Build: TBuild; const Options: TInstallOptions): TJSONObject;
     function Report(Newest: integer; DryRun: boolean): integer;
     function InstalledJSON(Build: TBuild): TJSONArray;
+    // The packages recorded for Build, or for compiler-only use when nil.
+    function Managed(Build: TBuild): TJSONArray;
     function Outdated: TJSONArray;
     procedure Update(const Name: string; const Options: TInstallOptions);
     procedure Remove(const Name: string; Build: TBuild; FPCOnly, DryRun: boolean);
@@ -91,10 +96,12 @@ begin
   Catalog := TCatalog.Create;
   Store := TPackageStore.Create(PackagesRoot, Fetcher);
   Store.OnLog := @Log;
+  Readmes := TReadmes.Create;
 end;
 
 destructor TCompanion.Destroy;
 begin
+  Readmes.Free;
   Store.Free;
   Catalog.Free;
   inherited Destroy;
@@ -103,6 +110,11 @@ end;
 procedure TCompanion.Log(const S: string);
 begin
   if Assigned(OnLog) then OnLog(S);
+end;
+
+function TCompanion.Readme(E: TCatalogEntry): TReadme;
+begin
+  Result := Readmes.Get(E, Store.Fetcher);
 end;
 
 procedure TCompanion.LoadCatalog;
@@ -574,6 +586,56 @@ begin
   except
     Result.Free;
     raise;
+  end;
+end;
+
+function TCompanion.Managed(Build: TBuild): TJSONArray;
+var
+  Files: TStringList;
+  S, ID, Version, Filename: string;
+  D: TJSONData;
+  O, U: TJSONObject;
+  Users, Packages: TJSONArray;
+  I, J: integer;
+begin
+  if Build = nil then ID := 'fpc'
+  else
+    ID := Build.Identity;
+  Result := TJSONArray.Create;
+  Files := Store.Manifests;
+  try
+    try
+      for S in Files do
+      begin
+        D := ReadJSON(S);
+        try
+          O := TJSONObject(D);
+          Users := O.Arrays['users'];
+          Packages := O.Objects['latest'].Arrays['packages'];
+          for I := 0 to Users.Count - 1 do
+          begin
+            U := Users.Objects[I];
+            if U.Get('id', '') <> ID then Continue;
+            Version := '';
+            for J := 0 to Packages.Count - 1 do
+              if SameText(Packages.Objects[J].Get('name', ''), U.Get('package', '')) then Version := Packages.Objects[J].Get('version', '');
+            // A package at the top of its archive is recorded as "/name.lpk".
+            Filename := U.Get('file', '');
+            while (Filename <> '') and (Filename[1] = '/') do Delete(Filename, 1, 1);
+            Result.Add(TJSONObject.Create(['name', U.Get('package', ''), 'version', Version, 'entry', O.Get('name', ''), 'site',
+              O.Get('site', ''), 'key', O.Get('key', ''), 'tag', O.Get('tag', ''), 'commit', O.Get('commit', ''), 'folder', ExtractFileDir(S),
+              'file', ExtractFileDir(S) + '/' + Filename, 'manifest', S]));
+          end;
+        finally
+          D.Free;
+        end;
+      end;
+    except
+      Result.Free;
+      raise;
+    end;
+  finally
+    Files.Free;
   end;
 end;
 

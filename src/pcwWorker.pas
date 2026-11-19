@@ -1,0 +1,392 @@
+unit pcwWorker;
+
+{$mode objfpc}{$H+}
+
+{ The one thread that runs engine calls for the window.  Each job gets an
+  engine of its own, so no engine object is shared with the main thread. }
+
+interface
+
+uses
+  Classes, SysUtils, Contnrs, SyncObjs, fpjson, pcCommon, pcIndex, pcBuilds, pcReport, pcEngine;
+
+type
+  TPcwJobKind = (jkRescan, jkAddBuild, jkAddIni, jkState, jkRefresh, jkInstall, jkUpdate, jkRemove, jkReport, jkReadme, jkPictures);
+
+  TPcwJob = class
+  public
+    Kind: TPcwJobKind;
+    // A catalog entry as site|key ('' for every outdated one), a build's name and folders.
+    Entry, Name, Directory, Config: string;
+    // For the window's own messages: what the step is about and where it goes.
+    Title, Target: string;
+    // A README is asked for by the entry's site, key and number.
+    Site, Key: string;
+    ID: int64;
+    // Addresses of pictures to fetch.  Only https ones are fetched.
+    Addresses: TStringList;
+    Options: TInstallOptions;
+    // The selected installation, owned.  A compiler has no Directory.
+    Build: TBuild;
+    // Filled in by the worker.  The main thread may take the lists.
+    Error: string;
+    Declined: boolean;
+    Notes: TStringList;
+    Builds, Known: TObjectList;
+    Installed, Outdated: TJSONArray;
+    Unsent: integer;
+    // Reports a send left unsent.
+    Left: integer;
+    Markdown, Address: string;
+    // One stream per fetched picture, named by its address.  Owned.
+    Pictures: TStringList;
+    // Steps that only read: the window stays free for other work.
+    function Light: boolean;
+    constructor Create(AKind: TPcwJobKind);
+    destructor Destroy; override;
+  end;
+
+  TPcwJobEvent = procedure(Job: TPcwJob) of object;
+
+  TPcwWorker = class(TThread)
+  private
+    FLock: TCriticalSection;
+    FJobs: TObjectList;
+    FLines: TStringList;
+    FWake: PRTLEvent;
+    FCurrent: TPcwJob;
+    FCommands: TJSONArray;
+    FAllowed: boolean;
+    FReadmes: TReadmes;
+    procedure ReadReadme(Job: TPcwJob; Fetcher: TFetcher);
+    procedure ReadPictures(Job: TPcwJob; Fetcher: TFetcher);
+    procedure Log(const S: string);
+    procedure Flush;
+    procedure Deliver;
+    procedure AskMain;
+    function Confirm(Commands: TJSONArray): boolean;
+    function Take: TPcwJob;
+    procedure Run(Job: TPcwJob);
+  protected
+    procedure Execute; override;
+  public
+    // All three are called on the main thread.
+    OnLog: TLogEvent;
+    OnDone: TPcwJobEvent;
+    OnConfirmCommands: TConfirmCommands;
+    constructor Create;
+    destructor Destroy; override;
+    procedure Add(Job: TPcwJob);
+    procedure Stop;
+  end;
+
+function CopyBuild(B: TBuild): TBuild;
+
+implementation
+
+function CopyBuild(B: TBuild): TBuild;
+begin
+  if B = nil then Exit(nil);
+  Result := TBuild.Create;
+  Result.ID := B.ID;
+  Result.Name := B.Name;
+  Result.Directory := B.Directory;
+  Result.Config := B.Config;
+  Result.Lazbuild := B.Lazbuild;
+  Result.Version := B.Version;
+  Result.Compiler := B.Compiler;
+  Result.CompilerVersion := B.CompilerVersion;
+  Result.Source := B.Source;
+  Result.CompilerCPU := B.CompilerCPU;
+  Result.CompilerOS := B.CompilerOS;
+  Result.CompilerConfig := B.CompilerConfig;
+end;
+
+constructor TPcwJob.Create(AKind: TPcwJobKind);
+begin
+  inherited Create;
+  Kind := AKind;
+  Notes := TStringList.Create;
+  Addresses := TStringList.Create;
+  Pictures := TStringList.Create;
+  Pictures.OwnsObjects := True;
+end;
+
+destructor TPcwJob.Destroy;
+begin
+  Build.Free;
+  Addresses.Free;
+  Pictures.Free;
+  Notes.Free;
+  Builds.Free;
+  Known.Free;
+  Installed.Free;
+  Outdated.Free;
+  inherited Destroy;
+end;
+
+function TPcwJob.Light: boolean;
+begin
+  Result := Kind in [jkState, jkReadme, jkPictures];
+end;
+
+constructor TPcwWorker.Create;
+begin
+  FLock := TCriticalSection.Create;
+  FJobs := TObjectList.Create(False);
+  FLines := TStringList.Create;
+  FReadmes := TReadmes.Create;
+  FWake := RTLEventCreate;
+  inherited Create(False);
+end;
+
+destructor TPcwWorker.Destroy;
+var
+  I: integer;
+begin
+  inherited Destroy;
+  for I := 0 to FJobs.Count - 1 do FJobs[I].Free;
+  FJobs.Free;
+  FReadmes.Free;
+  FLines.Free;
+  FLock.Free;
+  RTLEventDestroy(FWake);
+end;
+
+procedure TPcwWorker.Add(Job: TPcwJob);
+begin
+  FLock.Acquire;
+  try
+    FJobs.Add(Job);
+  finally
+    FLock.Release;
+  end;
+  RTLEventSetEvent(FWake);
+end;
+
+procedure TPcwWorker.Stop;
+begin
+  Terminate;
+  RTLEventSetEvent(FWake);
+  WaitFor;
+end;
+
+function TPcwWorker.Take: TPcwJob;
+begin
+  Result := nil;
+  FLock.Acquire;
+  try
+    if FJobs.Count > 0 then
+    begin
+      Result := TPcwJob(FJobs[0]);
+      FJobs.Delete(0);
+    end;
+  finally
+    FLock.Release;
+  end;
+end;
+
+{ Lines are collected here and shown by the main thread in one go. }
+procedure TPcwWorker.Log(const S: string);
+begin
+  FLock.Acquire;
+  try
+    FLines.Add(S);
+  finally
+    FLock.Release;
+  end;
+  if (FCurrent <> nil) and (FCurrent.Kind = jkRemove) and (Pos('Link retained', S) = 1) then FCurrent.Notes.Add(S);
+  Queue(@Flush);
+end;
+
+procedure TPcwWorker.Flush;
+var
+  Lines: TStringList;
+  S: string;
+begin
+  Lines := TStringList.Create;
+  try
+    FLock.Acquire;
+    try
+      Lines.Assign(FLines);
+      FLines.Clear;
+    finally
+      FLock.Release;
+    end;
+    if Assigned(OnLog) then
+      for S in Lines do OnLog(S);
+  finally
+    Lines.Free;
+  end;
+end;
+
+procedure TPcwWorker.Deliver;
+begin
+  Flush;
+  if Assigned(OnDone) then OnDone(FCurrent);
+end;
+
+procedure TPcwWorker.AskMain;
+begin
+  Flush;
+  FAllowed := Assigned(OnConfirmCommands) and OnConfirmCommands(FCommands);
+end;
+
+function TPcwWorker.Confirm(Commands: TJSONArray): boolean;
+begin
+  FCommands := Commands;
+  Synchronize(@AskMain);
+  Result := FAllowed;
+  if not Result then FCurrent.Declined := True;
+end;
+
+const
+  PictureLimit = 8 * 1024 * 1024;
+
+procedure TPcwWorker.ReadReadme(Job: TPcwJob; Fetcher: TFetcher);
+var
+  E: TCatalogEntry;
+  R: TReadme;
+begin
+  E := TCatalogEntry.Create;
+  try
+    E.Site := Job.Site;
+    E.Key := Job.Key;
+    E.ID := Job.ID;
+    R := FReadmes.Get(E, Fetcher);
+    Job.Markdown := R.Markdown;
+    Job.Address := R.URL;
+  finally
+    E.Free;
+  end;
+end;
+
+{ A picture that cannot be read is left out.  The page shows its text. }
+procedure TPcwWorker.ReadPictures(Job: TPcwJob; Fetcher: TFetcher);
+var
+  S, ETag: string;
+  Data: TMemoryStream;
+begin
+  for S in Job.Addresses do
+  begin
+    if Terminated then Exit;
+    if LowerCase(Copy(S, 1, 8)) <> 'https://' then Continue;
+    Data := TMemoryStream.Create;
+    try
+      if Fetcher.Fetch(S, '', Data, PictureLimit, ETag) = 200 then
+      begin
+        Job.Pictures.AddObject(S, Data);
+        Data := nil;
+      end;
+    except
+      on Exception do ;
+    end;
+    Data.Free;
+  end;
+end;
+
+procedure TPcwWorker.Run(Job: TPcwJob);
+var
+  Fetcher: THTTPFetcher;
+  Engine: TCompanion;
+  Target: TBuild;
+  Left: integer;
+begin
+  Target := Job.Build;
+  if (Target <> nil) and (Target.Directory = '') then Target := nil;
+  Fetcher := THTTPFetcher.Create;
+  try
+    if Job.Kind in [jkReadme, jkPictures] then
+    begin
+      try
+        if Job.Kind = jkReadme then ReadReadme(Job, Fetcher)
+        else
+          ReadPictures(Job, Fetcher);
+      except
+        on E: Exception do Job.Error := E.Message;
+      end;
+      Exit;
+    end;
+    Engine := TCompanion.Create(DataRoot, Fetcher);
+    try
+      Engine.OnLog := @Log;
+      Engine.OnConfirmCommands := @Confirm;
+      try
+        case Job.Kind of
+          jkAddBuild: AddBuildByHand(Job.Directory, Job.Config, Job.Name);
+          jkAddIni: Job.Name := AddFromFpcupdeluxe(Job.Directory, '');
+          jkRefresh: Engine.Refresh(False);
+          jkInstall:
+          begin
+            Engine.LoadCatalog;
+            Engine.Install(Engine.Catalog.FindEntry(Job.Entry), Target, Job.Options);
+          end;
+          jkUpdate:
+          begin
+            Engine.LoadCatalog;
+            Engine.Update(Job.Entry, Job.Options);
+          end;
+          jkRemove: Engine.Remove(Job.Entry, Target, Target = nil, False);
+          jkReport:
+          begin
+            Left := Engine.Report(0, False);
+            Job.Left := Left;
+          end;
+          else
+            ;
+        end;
+      except
+        on E: Exception do Job.Error := E.Message;
+      end;
+    finally
+      Engine.Free;
+    end;
+    // What the window shows afterwards is read with a fresh engine, also
+    // after a failure.
+    Engine := TCompanion.Create(DataRoot, Fetcher);
+    try
+      try
+        if Job.Kind in [jkRescan, jkAddBuild, jkAddIni] then Job.Builds := DiscoverBuilds;
+        if Job.Build <> nil then
+        begin
+          Job.Known := Job.Build.Inventory(Engine.Store.Root);
+          Job.Installed := Engine.Managed(Target);
+          Engine.LoadCatalog;
+          Job.Outdated := Engine.Outdated;
+        end;
+        Job.Unsent := UnsentResults;
+      except
+        on E: Exception do if Job.Error = '' then Job.Error := E.Message;
+      end;
+    finally
+      Engine.Free;
+    end;
+  finally
+    Fetcher.Free;
+  end;
+end;
+
+procedure TPcwWorker.Execute;
+var
+  Job: TPcwJob;
+begin
+  while not Terminated do
+  begin
+    RTLEventWaitFor(FWake);
+    while not Terminated do
+    begin
+      Job := Take;
+      if Job = nil then Break;
+      FCurrent := Job;
+      try
+        Run(Job);
+        Synchronize(@Deliver);
+      finally
+        FCurrent := nil;
+        Job.Free;
+      end;
+    end;
+  end;
+end;
+
+end.

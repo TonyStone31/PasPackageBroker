@@ -47,6 +47,9 @@ function DefaultLazarusConfig: string;
 function CompilerConfigFile(const Compiler: string): string;
 function ReadShortcut(const Filename: string; out Target, Arguments, WorkDir: string): boolean;
 procedure AddBuildByHand(const Directory, Config, Name: string);
+{ Adds the Lazarus build in the install folder an fpcupdeluxe.ini names,
+  with the config_lazarus folder beside it.  Returns the name it was given. }
+function AddFromFpcupdeluxe(const IniFile, Name: string): string;
 function RemoveBuildByHand(const Name: string): boolean;
 function LPKVersion(Node: TDOMNode): string;
 
@@ -403,7 +406,8 @@ begin
     end;
     if B.Compiler = '' then
     begin
-      Folder := ExtractFileDir(B.Directory) + '/fpc/bin/' + {$I %FPCTARGETCPU%} + '-' + {$I %FPCTARGETOS%} + '/';
+      // fpcupdeluxe names the folder in lower case: x86_64-linux.
+      Folder := ExtractFileDir(B.Directory) + '/fpc/bin/' + LowerCase({$I %FPCTARGETCPU%} + '-' + {$I %FPCTARGETOS%}) + '/';
       if FileExists(Folder + 'fpc' + ExeSuffix) then B.Compiler := Folder + 'fpc' + ExeSuffix;
     end;
   end;
@@ -485,6 +489,27 @@ begin
     Settings.Free;
     B.Free;
   end;
+end;
+
+function AddFromFpcupdeluxe(const IniFile, Name: string): string;
+var
+  Settings: TIniFile;
+  Root: string;
+begin
+  if not FileExists(IniFile) then raise EPkgError.Create('No such file: ' + IniFile);
+  Settings := TIniFile.Create(IniFile);
+  try
+    Root := Trim(Settings.ReadString('General', 'InstallDirectory', ''));
+  finally
+    Settings.Free;
+  end;
+  if Root = '' then raise EPkgError.Create('No InstallDirectory in ' + IniFile);
+  Root := IncludeTrailingPathDelimiter(AbsoluteFrom(Root, ExtractFileDir(ExpandFileName(IniFile))));
+  if not DirectoryExists(Root + 'lazarus') then raise EPkgError.Create('No lazarus folder in ' + ExcludeTrailingPathDelimiter(Root));
+  Result := Name;
+  if Result = '' then Result := 'Lazarus ' + ExtractFileName(ExcludeTrailingPathDelimiter(Root));
+  // The compiler is the one that config folder names, else the fpc folder beside it.
+  AddBuildByHand(Root + 'lazarus', Root + 'config_lazarus', Result);
 end;
 
 function RemoveBuildByHand(const Name: string): boolean;
