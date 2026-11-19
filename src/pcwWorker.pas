@@ -11,7 +11,7 @@ uses
   Classes, SysUtils, Contnrs, SyncObjs, fpjson, pcCommon, pcIndex, pcBuilds, pcReport, pcEngine;
 
 type
-  TPcwJobKind = (jkRescan, jkAddBuild, jkAddIni, jkState, jkRefresh, jkInstall, jkUpdate, jkRemove, jkReport, jkReadme, jkPictures);
+  TPcwJobKind = (jkRescan, jkAddBuild, jkAddIni, jkState, jkRefresh, jkInstall, jkUpdate, jkRemove, jkReport, jkReadme, jkPictures, jkPlan);
 
   TPcwJob = class
   public
@@ -23,7 +23,7 @@ type
     // A README is asked for by the entry's site, key and number.
     Site, Key: string;
     ID: int64;
-    // Addresses of pictures to fetch.  Only https ones are fetched.
+    // Addresses of pictures to fetch: https ones, and those of Site when it is a private test address.
     Addresses: TStringList;
     Options: TInstallOptions;
     // The user picked this installation: its programs may be asked for their versions.
@@ -41,6 +41,8 @@ type
     Unsent: integer;
     // Reports a send left unsent.
     Left: integer;
+    // What an install would do, from the engine's dry run.  Owned.
+    Plan: TJSONObject;
     Markdown, Address: string;
     // One stream per fetched picture, named by its address.  Owned.
     Pictures: TStringList;
@@ -122,6 +124,7 @@ end;
 destructor TPcwJob.Destroy;
 begin
   Build.Free;
+  Plan.Free;
   Addresses.Free;
   Pictures.Free;
   Notes.Free;
@@ -134,7 +137,7 @@ end;
 
 function TPcwJob.Light: boolean;
 begin
-  Result := Kind in [jkState, jkReadme, jkPictures];
+  Result := Kind in [jkState, jkReadme, jkPictures, jkPlan];
 end;
 
 constructor TPcwWorker.Create;
@@ -297,7 +300,9 @@ begin
   for S in Job.Addresses do
   begin
     if Terminated then Exit;
-    if LowerCase(Copy(S, 1, 8)) <> 'https://' then Continue;
+    // https, or the entry's own site when that is a private test address
+    if (LowerCase(Copy(S, 1, 8)) <> 'https://') and not ((Job.Site <> '') and SiteIsPrivate(Job.Site) and (Copy(S, 1, Length(Job.Site) + 1) = Job.Site + '/')) then
+      Continue;
     Data := TMemoryStream.Create;
     try
       if Fetcher.Fetch(S, '', Data, PictureLimit, ETag) = 200 then
@@ -354,6 +359,11 @@ begin
             Engine.LoadCatalog;
             Engine.Update(Job.Entry, Job.Options);
           end;
+          jkPlan:
+          begin
+            Engine.LoadCatalog;
+            Job.Plan := Engine.InstallPlan(Engine.Catalog.FindEntry(Job.Entry), Target, Job.Options);
+          end;
           jkRemove: Engine.Remove(Job.Entry, Target, Target = nil, False);
           jkReport:
           begin
@@ -375,7 +385,7 @@ begin
     try
       try
         if Job.Kind in [jkRescan, jkAddBuild, jkAddIni] then Job.Builds := DiscoverBuilds;
-        if Job.Build <> nil then
+        if (Job.Build <> nil) and (Job.Kind <> jkPlan) then
         begin
           if Job.Ask then AskBuild(Job.Build);
           Job.Known := Job.Build.Inventory(Engine.Store.Root);

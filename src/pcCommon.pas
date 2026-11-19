@@ -52,6 +52,9 @@ procedure UnlockState;
   ends as they are, for output that has several lines. }
 function Printable(const S: string; KeepLines: boolean = False): string;
 function HasControls(const S: string): boolean;
+{ S without mail addresses, for text that is shown: "<name@host>" and a
+  bare name@host are taken out, with brackets left empty by that. }
+function WithoutAddresses(const S: string): string;
 { Whether Path is Folder or lies inside it.  Both are compared as this
   system compares file names. }
 function PathInside(const Folder, Path: string): boolean;
@@ -105,6 +108,43 @@ end;
 function HasControls(const S: string): boolean;
 begin
   Result := Printable(S) <> S;
+end;
+
+function WithoutAddresses(const S: string): string;
+const
+  Ends = [' ', #9, '<', '>', '(', ')', '[', ']', ',', ';', '"'];
+var
+  I, First, Last: integer;
+begin
+  Result := S;
+  I := Pos('@', Result);
+  while I > 0 do
+  begin
+    First := I;
+    while (First > 1) and not (Result[First - 1] in Ends) do Dec(First);
+    Last := I;
+    while (Last < Length(Result)) and not (Result[Last + 1] in Ends) do Inc(Last);
+    // An address has something on both sides of the sign.
+    if (First < I) and (Last > I) then
+    begin
+      // Its own pair of brackets goes with it.
+      if (First > 1) and (Last < Length(Result)) and (((Result[First - 1] = '<') and (Result[Last + 1] = '>')) or
+        ((Result[First - 1] = '(') and (Result[Last + 1] = ')'))) then
+      begin
+        Dec(First);
+        Inc(Last);
+      end;
+      Delete(Result, First, Last - First + 1);
+      I := First - 1;
+    end;
+    repeat
+      Inc(I);
+    until (I > Length(Result)) or (Result[I] = '@');
+    if I > Length(Result) then I := 0;
+  end;
+  while Pos('  ', Result) > 0 do Result := StringReplace(Result, '  ', ' ', [rfReplaceAll]);
+  Result := StringReplace(Result, ' ,', ',', [rfReplaceAll]);
+  Result := Trim(Result);
 end;
 
 function Printable(const S: string; KeepLines: boolean): string;

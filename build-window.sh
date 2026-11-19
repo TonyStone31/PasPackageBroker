@@ -18,10 +18,22 @@ list=$(
   echo 'PCWVERSION RCDATA "VERSION"'
   echo 'PCWMASCOT144 RCDATA "images/mascot-144.png"'
   echo 'PCWMASCOT288 RCDATA "images/mascot-288.png"'
-  echo 'PCWICON RCDATA "icons/companion.png"'
+  # The window icon: companion.png, else the largest companion-<size>.png.
+  icon=icons/companion.png
+  if [[ ! -f $icon ]]; then
+    icon=$(ls icons/companion-*.png 2>/dev/null | sort -t- -k2 -n | tail -n 1)
+  fi
+  echo "PCWICON RCDATA \"$icon\""
+  # The icon Windows shows for the program file.
+  if [[ -f icons/companion.ico ]]; then
+    echo 'MAINICON ICON "icons/companion.ico"'
+  fi
   for picture in empty building installed; do
     if [[ -f images/$picture-96.png ]]; then
       echo "PCW${picture^^} RCDATA \"images/$picture-96.png\""
+    fi
+    if [[ -f images/$picture-192.png ]]; then
+      echo "PCW${picture^^}192 RCDATA \"images/$picture-192.png\""
     fi
   done
 )
@@ -32,7 +44,7 @@ fi
 # lazbuild does not look at the pictures. Compile the program again when
 # one of them is newer than the last build.
 if [[ -e bin/$name && -d lib ]]; then
-  for file in companion.rc VERSION images/*.png icons/companion.png; do
+  for file in companion.rc VERSION images/*.png icons/*.png icons/*.ico; do
     if [[ "$file" -nt "bin/$name" ]]; then
       find lib -name 'companion.compiled' -delete
       break

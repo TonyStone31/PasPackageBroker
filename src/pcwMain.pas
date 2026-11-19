@@ -14,16 +14,6 @@ uses
   pcwWorker, pcwBuilds;
 
 type
-  TPcwMark = (pmNone, pmGood, pmBad);
-
-  // One line of the requirements view.
-  TPcwLine = record
-    Indent: integer;
-    Mark: TPcwMark;
-    Bold: boolean;
-    Body, Dim: string;
-  end;
-
   // A README as the site sent it.
   TPcwReadme = class
   public
@@ -38,16 +28,16 @@ type
 
   TPcwMainForm = class(TForm)
     AboutTab, CatalogTab, InstalledTab, ReadmeTab, TestedTab: TTabSheet;
-    AddSiteButton, CompileButton, IDEButton, InstalledTarget, PrimaryButton, RefreshButton, RemoveButton, ReportButton, SitesButton,
-    TargetButton, UpdateAllButton, UpdateButton: TButton;
+    AddSiteButton, CompileButton, IDEButton, InstalledTarget, PageButton, PrimaryButton, RateButton, RefreshButton, RemoveButton, ReportButton,
+    SitesButton, TargetButton, UpdateAllButton, UpdateButton: TButton;
     Badge, BusyImage, DetailEmptyImage, EmptyImage, InstalledImage: TImage;
     BodyPanel, BottomPanel, ContentPanel, DetailEmpty, DetailEmptyBox, DetailHeader, DetailPanel, EmptyBox, EmptyPanel, FilterPanel,
-    HeaderPanel, InstalledButtons, InstalledEmpty, InstalledEmptyBox, InstalledHost, InstalledTop, ListFooter, ListPanel, ProgressPanel, ReadmeTop: TPanel;
+    HeaderPanel, InstalledButtons, InstalledEmpty, InstalledEmptyBox, InstalledHost, InstalledTop, ListFooter, ListPanel, NoticePanel, ProgressPanel, ReadmeTop: TPanel;
     NoticeSpace: TBevel;
     CatalogList: TListBox;
     CatalogSplitter, LogSplitter: TSplitter;
-    CountLabel, DetailEmptyLabel, DetailTitle, EmptyLabel, InstalledEmptyLabel, InstalledLabel, IntroLabel, ListEmptyLabel, MetaLabel,
-    OutdatedLabel, PageLink, RateLink, RatingLabel, ReadmeNote, ReadmeSource, SecondLabel, SummaryLabel, TestedEmpty, TestedLegend, TestedNote, TitleLabel, VersionLabel: TLabel;
+    CountLabel, DetailEmptyLabel, DetailTitle, EmptyLabel, InstalledEmptyLabel, InstalledLabel, IntroLabel, ListEmptyLabel, OutdatedLabel,
+    ReadmeNote, ReadmeSource, SecondLabel, SummaryLabel, TestedEmpty, TestedLegend, TestedNote, TitleLabel, VersionLabel: TLabel;
     DetailBox: TScrollBox;
     DetailPages, Pages: TPageControl;
     DetailPaint: TPaintBox;
@@ -61,11 +51,11 @@ type
     Progress: TProgressBar;
     ReadmePage: TInkPage;
     SearchEdit: TEdit;
-    SearchTimer: TTimer;
+    DetailTimer, NoticeTimer, SearchTimer: TTimer;
     SortCombo, TestedCombo: TComboBox;
     TargetMenu: TPopupMenu;
     TestedGrid: TStringGrid;
-    TestedHelp, UnreviewedHelp: TSpeedButton;
+    TestedHelp, UnreviewedHelp: TButton;
     procedure FormCreate(Sender: TObject);
     procedure FormShow(Sender: TObject);
     procedure FormDestroy(Sender: TObject);
@@ -88,6 +78,9 @@ type
     procedure DetailResize(Sender: TObject);
     procedure DetailPagesChange(Sender: TObject);
     procedure DetailPaintPaint(Sender: TObject);
+    procedure DetailTimerTimer(Sender: TObject);
+    procedure NoticeTimerTimer(Sender: TObject);
+    procedure SearchKeyDown(Sender: TObject; var Key: word; Shift: TShiftState);
     procedure DetailBoxResize(Sender: TObject);
     procedure PageLinkClick(Sender: TObject);
     procedure PrimaryClick(Sender: TObject);
@@ -98,6 +91,7 @@ type
     procedure ReadmeResource(Sender: TObject; const URL: string; Destination: TStream; var Handled: boolean);
     procedure TestedPrepare(Sender: TObject; aCol, aRow: integer; aState: TGridDrawState);
     procedure InstalledListSelect(Sender: TObject; Item: TListItem; Selected: boolean);
+    procedure InstalledListKeyDown(Sender: TObject; var Key: word; Shift: TShiftState);
     procedure ListResize(Sender: TObject);
     procedure UpdateClick(Sender: TObject);
     procedure UpdateAllClick(Sender: TObject);
@@ -112,13 +106,22 @@ type
     FCurrent: integer;
     FWidgetset: string;
     FInstalled, FOutdated: TJSONArray;
-    FLines: array of TPcwLine;
+    // What an install of the selected entry would do, as the engine plans it, and for which entry and installation.
+    FPlan: TJSONObject;
+    FPlanFor, FAboutFor: string;
+    // Where the two link buttons go on the About page.
+    FLinkRow: integer;
+    FLinksBelow, FWheelKept, FIncludeTold: boolean;
     FMatches: array of boolean;
     FPending, FUnsent, FSiteCount, FToldUpdates: integer;
     FWantedBuild: string;
     // Set when the user picks an installation from the menu.
     FAskChosen: boolean;
     FClosing, FUpdating, FHasBusyPicture, FFilterChosen, FPicturesQueued, FNoticeQueued: boolean;
+    // PASPKG_TIMING in the environment writes how long the list work takes to the log.
+    FTiming: boolean;
+    FDrawCount: integer;
+    FDrawFirst, FDrawLast: QWord;
     FManage: TPcwBuildsForm;
     FInstallAsk, FRemoveAsk: TPcwAsk;
     FReadmes, FReadmeAsked, FPictures, FPicturesWanted: TStringList;
@@ -138,6 +141,7 @@ type
     procedure Tell(const Message: string; Kind: TMsgDlgType; const Key: string);
     procedure NoticeChanged(Data: PtrInt);
     procedure QueueNoticeChanged;
+    procedure SitesLater(Data: PtrInt);
     procedure ReportError(const Message: string);
     procedure LoadCatalog;
     procedure ApplyFilter;
@@ -157,8 +161,10 @@ type
     procedure FetchPictures(Data: PtrInt);
     procedure ShowInstalled;
     procedure UpdateControls;
-    procedure AddLine(Indent: integer; Mark: TPcwMark; Bold: boolean; const Body, Note: string);
-    function LineHeight: integer;
+    function DrawAbout(C: TCanvas; W: integer; Draw: boolean): integer;
+    procedure LayoutAbout;
+    function PlanKey: string;
+    function PictureAllowed(const URL: string): boolean;
     function TextHeightOf(FontHeight: integer; Style: TFontStyles): integer;
     function RowHeight: integer;
     procedure StartInstall(Compile, IDE, Confirm: boolean);
@@ -172,7 +178,7 @@ var
 implementation
 
 uses
-  LCLIntf, Math, pcwSites, pcwAddBuild;
+  {$IFDEF LCLGTK3}LazGObject2, LazGLib2, LazGdk3, LazGtk3, gtk3widgets,{$ENDIF} LCLIntf, Clipbrd, Math, StrUtils, pcwSites, pcwAddBuild;
 
   {$R *.lfm}
 
@@ -181,6 +187,8 @@ const
   RedBase = TColor($003336DA);
   AmberBase = TColor($00148CD2);
   CheckMark = '✓';
+  FetchMark = '↓';
+  WarnMark = '⚠';
   CrossMark = '✗';
   Star = '★';
   Arrow = '▾';
@@ -294,14 +302,32 @@ begin
   if Result = 0 then Result := ByName(A, B);
 end;
 
+{ The first line of a message.  When that line only announces what follows
+  ("lazbuild failed with exit code 8:"), the next line that says something is added. }
 function FirstLine(const S: string): string;
 var
-  P: integer;
+  Lines: TStringList;
+  I: integer;
 begin
-  Result := S;
-  P := Pos(#10, Result);
-  if P > 0 then Result := Copy(Result, 1, P - 1);
-  Result := Trim(Result);
+  Result := '';
+  Lines := TStringList.Create;
+  try
+    Lines.Text := S;
+    for I := 0 to Lines.Count - 1 do
+    begin
+      if Trim(Lines[I]) = '' then Continue;
+      if Result = '' then Result := Trim(Lines[I])
+      else
+      begin
+        if Result[Length(Result)] = ':' then Result := Result + ' ' + Trim(Lines[I]);
+        Break;
+      end;
+      if Result[Length(Result)] <> ':' then Break;
+    end;
+  finally
+    Lines.Free;
+  end;
+  if Length(Result) > 300 then Result := Copy(Result, 1, 297) + '...';
 end;
 
 { S cut to fit Width, with three dots when something was left out. }
@@ -325,12 +351,72 @@ begin
   Result := TrimRight(Copy(S, 1, Low)) + '...';
 end;
 
+{$IFDEF LCLGTK3}
+function StopWheel(Widget: PGtkWidget; Event: PGdkEventScroll; Data: gpointer): gboolean; cdecl;
+begin
+  Result := True;
+end;
+
+{$ENDIF}
+
+{ The GTK3 tab control switches to the next tab on any wheel turn that
+  nothing inside it used, for example at the end of a list.  This stops
+  the turn at the tab control instead. }
+procedure KeepTabOnWheel(Tabs: TWinControl);
+begin
+  {$IFDEF LCLGTK3}
+  g_signal_connect_data(TGtk3Widget(Tabs.Handle).GetContainerWidget, 'scroll-event', TGCallback(@StopWheel), nil, nil, G_CONNECT_DEFAULT);
+  {$ENDIF}
+end;
+
+{ "example.org" from "https://example.org". }
+function SiteHost(const Site: string): string;
+begin
+  Result := Site;
+  if Pos('://', Result) > 0 then Delete(Result, 1, Pos('://', Result) + 2);
+end;
+
+function SizeText(Bytes: int64): string;
+begin
+  if Bytes >= 1024 * 1024 then Result := FormatFloat('0.0', Bytes / (1024 * 1024)) + ' MB'
+  else if Bytes >= 1024 then Result := IntToStr((Bytes + 512) div 1024) + ' KB'
+  else
+    Result := IntToStr(Bytes) + ' bytes';
+end;
+
+{ A README names some pictures and links from the root of the site that
+  serves it ("/catalog-images/x.png").  Those are given the site's address,
+  so they are not looked for on the code host the README came from. }
+function SiteRooted(const Markdown, Site: string): string;
+var
+  Marker: string;
+  P: integer;
+begin
+  Result := Markdown;
+  for Marker in ['](/', 'src="/', 'href="/'] do
+  begin
+    P := Pos(Marker, Result);
+    while P > 0 do
+    begin
+      // "//host/..." is another host, not a path of this site
+      if Copy(Result, P + Length(Marker), 1) <> '/' then
+      begin
+        Insert(Site, Result, P + Length(Marker) - 1);
+        Inc(P, Length(Site));
+      end;
+      P := PosEx(Marker, Result, P + Length(Marker));
+    end;
+  end;
+end;
+
 procedure TPcwMainForm.FormCreate(Sender: TObject);
 var
   Stream: TResourceStream;
   Picture: TPortableNetworkGraphic;
   Body: string;
+  Created: QWord;
 begin
+  Created := GetTickCount64;
   Caption := ProductName;
   TitleLabel.Caption := ProductName;
   VersionLabel.Caption := '';
@@ -387,6 +473,7 @@ begin
   end;
   Pages.ActivePage := CatalogTab;
   DetailPages.ActivePage := AboutTab;
+  FTiming := GetEnvironmentVariable('PASPKG_TIMING') <> '';
   FWorker := TPcwWorker.Create;
   FWorker.OnLog := @AddLog;
   FWorker.OnDone := @JobDone;
@@ -398,6 +485,7 @@ begin
   if FSiteCount = 0 then Ask('No catalog site yet. A site lists the packages you can install.', mtInformation, [mrYes, 'Add a catalog site...'], 'nosite');
   AddLog('Looking for Lazarus builds and compilers.');
   Start(NewJob(jkRescan));
+  if FTiming then AddLog('Timing: window ready ' + IntToStr(GetTickCount64 - Created) + ' ms after it was created');
 end;
 
 { What depends on the screen's density is set here, after the form was scaled. }
@@ -406,6 +494,20 @@ begin
   // The larger mascot is for screens where the badge covers more pixels.
   if (Badge.Width <= 144) or not LoadPicture(Badge, 'PCWMASCOT288') then LoadPicture(Badge, 'PCWMASCOT144');
   CatalogList.ItemHeight := RowHeight;
+  if not FWheelKept then
+  begin
+    FWheelKept := True;
+    KeepTabOnWheel(Pages);
+    KeepTabOnWheel(DetailPages);
+  end;
+  // The pictures of the empty and busy states have a larger file for dense screens.
+  if EmptyImage.Width > 96 then
+  begin
+    LoadPicture(EmptyImage, 'PCWEMPTY192');
+    LoadPicture(DetailEmptyImage, 'PCWEMPTY192');
+    LoadPicture(InstalledImage, 'PCWINSTALLED192');
+    LoadPicture(BusyImage, 'PCWBUILDING192');
+  end;
   LayoutDetail;
 end;
 
@@ -425,6 +527,7 @@ begin
   FKnown.Free;
   FInstalled.Free;
   FOutdated.Free;
+  FPlan.Free;
   FReadmes.Free;
   FReadmeAsked.Free;
   FPictures.Free;
@@ -523,6 +626,7 @@ begin
     else
       Result := B.Name;
   end
+  else if B.Version = '' then Result := B.Name
   else
   begin
     Result := 'Lazarus ' + B.Version;
@@ -548,6 +652,10 @@ procedure TPcwMainForm.AddLog(const S: string);
 begin
   // Control characters are shown as codes, as on the command line.
   Log.Lines.Add(Printable(S, True));
+  {$IFDEF UNIX}
+  // Timing lines also go to standard error, where a script can read them.
+  if FTiming and (Copy(S, 1, 7) = 'Timing:') then WriteLn(StdErr, S);
+  {$ENDIF}
   Log.SelStart := Length(Log.Text);
 end;
 
@@ -573,22 +681,46 @@ begin
   Application.QueueAsyncCall(@NoticeChanged, 0);
 end;
 
-{ The notices lie over NoticeSpace: it is given their height, so they push
-  the content down and cover nothing. }
+{ The strips of the notice bar come and go a moment after they are asked
+  for or answered, so their height is also looked at on a timer. }
+procedure TPcwMainForm.NoticeTimerTimer(Sender: TObject);
+begin
+  // With timing on: how many list rows were drawn in the last burst, and how long it took.
+  if FTiming and (FDrawCount > 0) and (GetTickCount64 - FDrawLast > 400) then
+  begin
+    AddLog('Timing: ' + IntToStr(FDrawCount) + ' rows drawn within ' + IntToStr(FDrawLast - FDrawFirst) + ' ms');
+    FDrawCount := 0;
+  end;
+  NoticeChanged(0);
+end;
+
+{ The notices are placed in NoticePanel, over NoticeSpace: the panel is
+  given their height, so they push the content down and cover nothing. }
 procedure TPcwMainForm.NoticeChanged(Data: PtrInt);
 var
-  I, Bottom: integer;
+  I, Total: integer;
   C: TControl;
 begin
   FNoticeQueued := False;
-  Bottom := 0;
-  for I := 0 to ContentPanel.ControlCount - 1 do
+  Total := 0;
+  if NoticeBar.Count > 0 then
+    for I := 0 to NoticePanel.ControlCount - 1 do
+    begin
+      C := NoticePanel.Controls[I];
+      if C.Visible and (C.ClassName = 'TInfoBarStrip') then Inc(Total, C.Height);
+    end;
+  if Total > 0 then Inc(Total, Scale96ToFont(8));
+  // never more than the notices can need
+  Total := Min(Total, ContentPanel.ClientHeight div 2);
+  // Without a notice the panel is hidden, not given no height: a panel
+  // of no height still takes a pixel on GTK3 and the tabs below lose
+  // their place when it grows again.
+  if Total = 0 then NoticePanel.Visible := False
+  else
   begin
-    C := ContentPanel.Controls[I];
-    if C.Visible and (C.ClassName = 'TInfoBarStrip') then Bottom := Max(Bottom, C.Top + C.Height);
+    if NoticePanel.Height <> Total then NoticePanel.Height := Total;
+    NoticePanel.Visible := True;
   end;
-  if Bottom > 0 then Inc(Bottom, Scale96ToFont(8));
-  if NoticeSpace.Height <> Bottom then NoticeSpace.Height := Bottom;
 end;
 
 procedure TPcwMainForm.ContentResize(Sender: TObject);
@@ -599,9 +731,14 @@ end;
 procedure TPcwMainForm.NoticeAnswer(Sender: TObject; const Key: string; Answer: TModalResult);
 begin
   QueueNoticeChanged;
-  if (Key = 'nosite') and (Answer = mrYes) then SitesClick(nil)
+  // The sites dialog is opened after this returns, so the notice can go first.
+  if ((Key = 'nosite') or (Key = 'reports')) and (Answer = mrYes) then Application.QueueAsyncCall(@SitesLater, 0)
   else if (Key = 'updates') and (Answer = mrYes) then UpdateAllClick(nil)
-  else if (Key = 'reports') and (Answer = mrYes) then SitesClick(nil)
+  else if (Key = 'include') and (Answer = mrYes) then
+  begin
+    Clipboard.AsText := '#INCLUDE ' + DataRoot + '/fpc-units.cfg';
+    NoticeToast.Show('The line is on the clipboard.');
+  end
   else if ((Key = 'failed') and (Answer = mrYes)) or ((Key = 'reports') and (Answer = mrNo)) then
   begin
     Log.SetFocus;
@@ -614,6 +751,11 @@ begin
     FClosing := False;
     UpdateControls;
   end;
+end;
+
+procedure TPcwMainForm.SitesLater(Data: PtrInt);
+begin
+  SitesClick(nil);
 end;
 
 procedure TPcwMainForm.ReportError(const Message: string);
@@ -673,6 +815,20 @@ begin
       end;
     Exit;
   end;
+  if Job.Kind = jkPlan then
+  begin
+    // A plan that cannot be made (a missing requirement) is not an error here: the page says so itself.
+    if (Job.Error = '') and (Job.Target = PlanKey) and (FPlanFor <> PlanKey) then
+    begin
+      FreeAndNil(FPlan);
+      FPlan := Job.Plan;
+      Job.Plan := nil;
+      FPlanFor := PlanKey;
+      LayoutAbout;
+      DetailPaint.Invalidate;
+    end;
+    Exit;
+  end;
   if Job.Kind = jkPictures then
   begin
     FPicturesQueued := False;
@@ -693,6 +849,8 @@ begin
     Exit;
   end;
   FUnsent := Job.Unsent;
+  // What an install would do may have changed: the archive is unpacked now, or gone.
+  if Job.Kind in [jkInstall, jkUpdate, jkRemove, jkRefresh] then FPlanFor := '';
   if Job.Kind = jkRefresh then LoadCatalog;
   if Job.Builds <> nil then
   begin
@@ -763,7 +921,16 @@ begin
       jkInstall:
       begin
         AddLog('Done.');
-        if (Job.Build <> nil) and (Job.Build.Directory = '') then NoticeToast.Show(Job.Title + ' added to the compiler paths of ' + Job.Target)
+        if (Job.Build <> nil) and (Job.Build.Directory = '') then
+        begin
+          NoticeToast.Show(Job.Title + ' added to the compiler paths of ' + Job.Target);
+          // The compiler reads the paths once this line is in its fpc.cfg.
+          if not FIncludeTold then
+          begin
+            FIncludeTold := True;
+            Ask('Your compiler reads these paths once its fpc.cfg has this line: #INCLUDE ' + DataRoot + '/fpc-units.cfg', mtInformation, [mrYes, 'Copy the line'], 'include');
+          end;
+        end
         else if Job.Options.InstallIDE then NoticeToast.Show(Job.Title + ' installed into the IDE of ' + Job.Target)
         else if Job.Options.Compile then NoticeToast.Show(Job.Title + ' installed into ' + Job.Target + ' and compiled')
         else
@@ -772,7 +939,7 @@ begin
       jkUpdate:
       begin
         AddLog('Done.');
-        NoticeToast.Show('Updated.');
+        NoticeToast.Show('Newer releases installed.');
       end;
       jkRemove:
       begin
@@ -862,12 +1029,14 @@ procedure TPcwMainForm.LoadCatalog;
 var
   Sites: TStringList;
   S: string;
+  Started: QWord;
 begin
   FSelected := nil;
   FShown.Clear;
   CatalogList.Items.Clear;
   FreeAndNil(FCatalog);
   FCatalog := TCatalog.Create;
+  Started := GetTickCount64;
   Sites := LoadSites;
   try
     FSiteCount := Sites.Count;
@@ -880,6 +1049,7 @@ begin
   finally
     Sites.Free;
   end;
+  if FTiming then AddLog('Timing: catalog of ' + IntToStr(FCatalog.Entries.Count) + ' entries read in ' + IntToStr(GetTickCount64 - Started) + ' ms');
   if FSiteCount > 0 then
   begin
     NoticeBar.Hide('nosite');
@@ -896,7 +1066,9 @@ var
   E: TCatalogEntry;
   B: TBuild;
   State: TTestedState;
+  Started, Chosen: QWord;
 begin
+  Started := GetTickCount64;
   Keep := '';
   if FSelected <> nil then Keep := FSelected.Identity;
   FSelected := nil;
@@ -942,6 +1114,7 @@ begin
       else
         FShown.Sort(@ByName);
     end;
+    Chosen := GetTickCount64;
     CatalogList.Items.BeginUpdate;
     try
       CatalogList.Items.Clear;
@@ -971,7 +1144,9 @@ begin
     EmptyLabel.Caption := 'The catalog has not been read yet. Press Refresh.';
   ListEmptyLabel.Visible := FShown.Count = 0;
   CatalogList.Visible := FShown.Count > 0;
-  if Trim(SearchEdit.Text) <> '' then ListEmptyLabel.Caption := 'No package matches the search.'
+  if (Trim(SearchEdit.Text) <> '') and (TestedCombo.ItemIndex <> FilterAll) then
+    ListEmptyLabel.Caption := 'No package in this view matches the search. Choose "All" above to search every package.'
+  else if Trim(SearchEdit.Text) <> '' then ListEmptyLabel.Caption := 'No package matches the search.'
   else if TestedCombo.ItemIndex <> FilterAll then ListEmptyLabel.Caption := 'No package in this view. Choose "All" above.'
   else
     ListEmptyLabel.Caption := 'Every package here is waiting for review. Check the box below to list them.';
@@ -983,6 +1158,9 @@ begin
     CountLabel.Caption := IntToStr(FShown.Count) + ' of ' + IntToStr(N);
   ShowDetail;
   UpdateControls;
+  if FTiming then
+    AddLog('Timing: ' + IntToStr(FShown.Count) + ' of ' + IntToStr(FCatalog.Entries.Count) + ' entries chosen in ' + IntToStr(Chosen - Started) +
+      ' ms, list shown in ' + IntToStr(GetTickCount64 - Chosen) + ' ms');
 end;
 
 procedure TPcwMainForm.ShowBuilds;
@@ -1182,6 +1360,26 @@ begin
   SearchTimer.Enabled := True;
 end;
 
+procedure TPcwMainForm.SearchKeyDown(Sender: TObject; var Key: word; Shift: TShiftState);
+begin
+  if (Key = VK_ESCAPE) and (SearchEdit.Text <> '') then
+  begin
+    Key := 0;
+    SearchEdit.Clear;
+  end
+  else if (Key = VK_DOWN) and CatalogList.Visible then
+  begin
+    // Down leaves the box for the list.
+    Key := 0;
+    CatalogList.SetFocus;
+    if (CatalogList.ItemIndex < 0) and (CatalogList.Count > 0) then
+    begin
+      CatalogList.ItemIndex := 0;
+      CatalogListSelect(CatalogList, True);
+    end;
+  end;
+end;
+
 procedure TPcwMainForm.SearchTimerTimer(Sender: TObject);
 begin
   SearchTimer.Enabled := False;
@@ -1260,6 +1458,12 @@ var
 
 begin
   if (Index < 0) or (Index >= FShown.Count) then Exit;
+  if FTiming then
+  begin
+    if FDrawCount = 0 then FDrawFirst := GetTickCount64;
+    Inc(FDrawCount);
+    FDrawLast := GetTickCount64;
+  end;
   E := TCatalogEntry(FShown[Index]);
   C := CatalogList.Canvas;
   Selected := odSelected in State;
@@ -1309,7 +1513,13 @@ begin
   C.Font.Style := [];
   C.Font.Color := Muted;
   Words := VersionText(E);
-  if (Words <> '') and (X + W + C.TextWidth(Words) <= Right) then C.TextOut(X + W, Y, Words);
+  // With several sites the row says which one the entry is from.
+  if FSiteCount > 1 then
+  begin
+    if Words <> '' then Words := Words + Dot;
+    Words := Words + SiteHost(E.Site);
+  end;
+  if Words <> '' then C.TextOut(X + W, Y, Fit(C, Words, Right - X - W));
   Inc(Y, H + Scale96ToFont(2));
   Right := ARect.Right - Pad;
   C.TextOut(X, Y, Fit(C, E.Summary, Right - X));
@@ -1390,95 +1600,484 @@ begin
   end;
 end;
 
-procedure TPcwMainForm.AddLine(Indent: integer; Mark: TPcwMark; Bold: boolean; const Body, Note: string);
-var
-  N: integer;
+{ Which plan the About page may show: the selected entry for the chosen installation. }
+function TPcwMainForm.PlanKey: string;
 begin
-  N := Length(FLines);
-  SetLength(FLines, N + 1);
-  FLines[N].Indent := Indent;
-  FLines[N].Mark := Mark;
-  FLines[N].Bold := Bold;
-  FLines[N].Body := Body;
-  FLines[N].Dim := Note;
-end;
-
-function TPcwMainForm.LineHeight: integer;
-begin
-  Result := TextHeightOf(0, []) + Scale96ToFont(6);
+  Result := '';
+  if (FSelected = nil) or (SelectedBuild = nil) then Exit;
+  Result := FSelected.Identity + '|' + SelectedBuild.Identity;
 end;
 
 procedure TPcwMainForm.ShowDetail;
 var
   E: TCatalogEntry;
-  B: TBuild;
-  P: TCatalogPackage;
-  R: TRequirement;
-  I: integer;
-  S, Needs: string;
-  CompilerOnly: boolean;
 begin
-  SetLength(FLines, 0);
   E := FSelected;
-  B := SelectedBuild;
   DetailEmpty.Visible := E = nil;
   DetailHeader.Visible := E <> nil;
   DetailPages.Visible := E <> nil;
+  DetailTimer.Enabled := False;
   if E = nil then
   begin
     LayoutDetail;
     Exit;
   end;
-  if E.Title <> '' then DetailTitle.Caption := E.Title
+  if E.Title <> '' then DetailTitle.Caption := WithoutAddresses(E.Title)
   else
     DetailTitle.Caption := E.Name;
-  SummaryLabel.Caption := E.Summary;
-  S := ReleaseText(E);
-  // Some entries carry a whole copyright line as their license.
-  if Length(E.License) > 28 then S := 'License: ' + TrimRight(Copy(E.License, 1, 25)) + '...' + Dot + S
-  else if E.License <> '' then S := 'License: ' + E.License + Dot + S;
-  MetaLabel.Caption := S;
-  RatingLabel.Caption := RatingText(E);
-  PageLink.Visible := (E.Page <> '') or (E.URL <> '');
-  RateLink.Visible := E.Page <> '';
-  CompilerOnly := (B <> nil) and (B.Directory = '');
-  if FInstalled <> nil then
-    for I := 0 to FInstalled.Count - 1 do
-      if (FInstalled.Objects[I].Get('site', '') = E.Site) and (FInstalled.Objects[I].Get('key', '') = E.Key) then
+  SummaryLabel.Caption := WithoutAddresses(E.Summary);
+  PageButton.Visible := (E.Page <> '') or (E.URL <> '');
+  RateButton.Visible := E.Page <> '';
+  LayoutDetail;
+  if E.Identity <> FAboutFor then
+  begin
+    FAboutFor := E.Identity;
+    DetailBox.VertScrollBar.Position := 0;
+  end;
+  LayoutAbout;
+  DetailPaint.Invalidate;
+  ShowTested;
+  // The README and the install plan are asked for once the selection rests.
+  DetailTimer.Enabled := True;
+end;
+
+procedure TPcwMainForm.DetailTimerTimer(Sender: TObject);
+var
+  Job: TPcwJob;
+begin
+  DetailTimer.Enabled := False;
+  if FSelected = nil then Exit;
+  ShowReadme;
+  if (PlanKey = '') or (PlanKey = FPlanFor) then Exit;
+  Job := NewJob(jkPlan);
+  Job.Entry := FSelected.Identity;
+  // Says which entry and installation the plan is for when it comes back.
+  Job.Target := PlanKey;
+  Start(Job);
+end;
+
+{ The About page: the state for the chosen installation, the facts of the
+  release, and one card per package file.  With Draw off it only measures.
+  Returns the height the page needs at width W. }
+function TPcwMainForm.DrawAbout(C: TCanvas; W: integer; Draw: boolean): integer;
+var
+  E: TCatalogEntry;
+  B: TBuild;
+  Info: TTestedInfo;
+  M, Y, LH, X, I, J, ValueX, Pad, CardTop, CardBottom, Gap, ButtonsWide: integer;
+  Fore, Muted, Edge: TColor;
+  Words, Yours: string;
+  P: TCatalogPackage;
+  Planned, CompilerOnly: boolean;
+  Items: TJSONArray;
+  O: TJSONObject;
+
+  procedure Put(AX, AY: integer; const Body: string; Color: TColor; Bold: boolean = False);
+  begin
+    if Bold then C.Font.Style := [fsBold]
+    else
+      C.Font.Style := [];
+    if not Draw then Exit;
+    C.Font.Color := Color;
+    C.TextOut(AX, AY, Body);
+  end;
+
+  function Wide(const Body: string; Bold: boolean = False): integer;
+  begin
+    if Bold then C.Font.Style := [fsBold]
+    else
+      C.Font.Style := [];
+    Result := C.TextWidth(Body);
+  end;
+
+  { Body wrapped at spaces into Room pixels, Limit lines at most.  Returns the height used. }
+  function Wrapped(AX, AY, Room, Limit: integer; const Body: string; Color: TColor): integer;
+  var
+    Rest: string;
+    K, Last, Lines: integer;
+  begin
+    Result := 0;
+    Rest := Trim(Body);
+    Lines := 0;
+    C.Font.Style := [];
+    while Rest <> '' do
+    begin
+      Inc(Lines);
+      if (Lines >= Limit) or (C.TextWidth(Rest) <= Room) then
       begin
-        if FInstalled.Objects[I].Get('commit', '') = E.Commit then S := 'this release'
-        else
-          S := 'commit ' + Copy(FInstalled.Objects[I].Get('commit', ''), 1, 12);
-        AddLine(0, pmGood, False, 'Installed in ' + TargetText(B), S);
+        Put(AX, AY + Result, Fit(C, Rest, Room), Color);
+        Inc(Result, LH);
         Break;
       end;
-  if not E.Offered then AddLine(0, pmNone, False, 'Not reviewed by the site yet', 'listed because you asked for those too');
-  AddLine(0, pmNone, True, 'Packages', '');
-  if E.Packages.Count = 0 then AddLine(1, pmNone, False, '', 'This entry has no package file.');
-  for I := 0 to E.Packages.Count - 1 do
+      Last := 0;
+      for K := 1 to Length(Rest) do
+        if Rest[K] = ' ' then
+          if C.TextWidth(Copy(Rest, 1, K - 1)) <= Room then Last := K
+          else
+            Break;
+      // one word wider than the room is cut
+      if Last = 0 then
+      begin
+        Last := Pos(' ', Rest);
+        if Last = 0 then Last := Length(Rest);
+        Put(AX, AY + Result, Fit(C, Copy(Rest, 1, Last), Room), Color);
+      end
+      else
+        Put(AX, AY + Result, Copy(Rest, 1, Last - 1), Color);
+      Inc(Result, LH);
+      Delete(Rest, 1, Last);
+      Rest := TrimLeft(Rest);
+    end;
+  end;
+
+  { A small rounded badge.  Returns its width. }
+  function Pill(AX, AY: integer; const Body: string; Base: TColor): integer;
+  var
+    Tall: integer;
   begin
-    P := TCatalogPackage(E.Packages[I]);
-    AddLine(1, pmNone, False, P.Name + ' ' + P.Version, KindName(P.Kind));
+    C.Font.Style := [];
+    C.Font.Height := -Scale96ToFont(11);
+    Tall := C.TextHeight('Ag') + Scale96ToFont(4);
+    Result := C.TextWidth(Body) + Scale96ToFont(16);
+    if Draw then
+    begin
+      C.Brush.Style := bsSolid;
+      C.Brush.Color := Mix(clWindow, Base, 0.16);
+      C.Pen.Color := C.Brush.Color;
+      C.RoundRect(AX, AY + (LH - Tall) div 2 - Scale96ToFont(3), AX + Result, AY + (LH - Tall) div 2 - Scale96ToFont(3) + Tall, Tall, Tall);
+      C.Brush.Style := bsClear;
+      C.Font.Color := Mix(clWindowText, Base, 0.7);
+      C.TextOut(AX + Scale96ToFont(8), AY + (LH - Tall) div 2 - Scale96ToFont(3) + (Tall - C.TextHeight(Body)) div 2, Body);
+    end;
+    C.Font.Height := Font.Height;
+  end;
+
+  procedure Fact(const Title, Body: string);
+  begin
+    if Body = '' then Exit;
+    Put(M, Y, Title, Muted);
+    Inc(Y, Wrapped(ValueX, Y, W - M - ValueX, 2, Body, Fore));
+  end;
+
+  { A mark and a line of a card. }
+  procedure Marked(AX, AY: integer; const Mark: string; Color: TColor; const Body, Note: string);
+  var
+    Room: integer;
+  begin
+    Put(AX, AY, Mark, Color);
+    Put(AX + Scale96ToFont(22), AY, Body, Fore);
+    Room := W - M - Pad - (AX + Scale96ToFont(34) + Wide(Body));
+    if (Note <> '') and (Room > Scale96ToFont(40)) then Put(AX + Scale96ToFont(34) + Wide(Body), AY, Fit(C, Note, Room), Muted);
+  end;
+
+  { One package file.  Returns where its card ends. }
+  function Card(ATop: integer): integer;
+  var
+    R: TRequirement;
+    Needs, Note, Kind: string;
+    Dep: TCatalogPackage;
+    K, Right: integer;
+    Asked: boolean;
+  begin
+    Result := ATop + Pad;
+    X := M + Pad;
+    Right := W - M - Pad;
+    Put(X, Result, Fit(C, P.Name, Right - X), Fore, True);
+    K := X + Wide(P.Name, True) + Scale96ToFont(10);
+    Kind := KindName(P.Kind);
+    if K + Wide(P.Version) + Scale96ToFont(16) + Wide(Kind) <= Right then
+    begin
+      Put(K, Result, P.Version, Muted);
+      Put(Right - Wide(Kind), Result, Kind, Muted);
+      Inc(Result, LH);
+    end
+    else
+    begin
+      Inc(Result, LH);
+      Put(X, Result, Fit(C, P.Version + Dot + Kind, Right - X), Muted);
+      Inc(Result, LH);
+    end;
+    Note := WithoutAddresses(P.Author);
+    if Note <> '' then Inc(Result, Wrapped(X, Result, Right - X, 1, 'By ' + Note, Muted));
+    Note := WithoutAddresses(P.Description);
+    if Note <> '' then Inc(Result, Wrapped(X, Result, Right - X, 3, Note, Fore));
+    Inc(Result, Scale96ToFont(4));
+    if Length(P.Requires) = 0 then
+    begin
+      Put(X, Result, 'Requires nothing else.', Muted);
+      Inc(Result, LH);
+    end
+    else
+    begin
+      Put(X, Result, 'Requires', Muted);
+      Inc(Result, LH);
+    end;
     for R in P.Requires do
     begin
       Needs := R.Name;
       if R.Minimum <> '' then Needs := Needs + ' ' + R.Minimum + ' or newer';
-      if FKnown = nil then AddLine(2, pmNone, False, 'needs ' + Needs, '')
+      if FKnown = nil then Marked(X, Result, '·', Muted, Needs, '')
       else
         case RequirementState(FCatalog, FKnown, R, CompilerOnly, E.Site) of
-          rsPresent: AddLine(2, pmGood, False, Needs, 'in ' + TargetText(B));
-          rsCatalog: AddLine(2, pmGood, False, Needs, 'in the catalog, installed with it');
-          rsAmbiguous: AddLine(2, pmBad, False, Needs, 'offered by more than one site');
+          rsPresent: Marked(X, Result, CheckMark, Mix(clWindowText, GreenBase, 0.75), Needs, 'in ' + TargetText(B));
+          rsCatalog:
+          begin
+            Note := 'will be fetched from the catalog';
+            Dep := nil;
+            try
+              Dep := FCatalog.FindPackage(R.Name, R.Minimum, E.Site);
+            except
+              on EPkgError do ;
+            end;
+            if Dep <> nil then
+            begin
+              Note := Note + ' with ' + Dep.Entry.Name;
+              if not Dep.Entry.Offered then Note := Note + ', which the site has not reviewed';
+              if Dep.Entry.Site <> E.Site then Note := Note + ', from another site';
+            end;
+            Marked(X, Result, FetchMark, Mix(clWindowText, clHighlight, 0.75), Needs, Note);
+          end;
+          rsAmbiguous: Marked(X, Result, CrossMark, Mix(clWindowText, RedBase, 0.75), Needs, 'missing: more than one catalog entry offers it');
           else
-            AddLine(2, pmBad, False, Needs, 'missing');
+            Marked(X, Result, CrossMark, Mix(clWindowText, RedBase, 0.75), Needs, 'missing: not in the catalog');
         end;
+      Inc(Result, LH);
     end;
+    // What the package file itself asks for, once its archive is unpacked.
+    if Planned and (Items <> nil) then
+    begin
+      Asked := False;
+      Note := '';
+      for K := 0 to Items.Count - 1 do
+      begin
+        O := Items.Objects[K];
+        if not SameText(O.Get('package', ''), P.Name) then Continue;
+        if O.Get('consent', False) then Asked := True
+        else
+        begin
+          if Note <> '' then Note := Note + ' ';
+          Note := Note + Printable(O.Get('text', ''));
+        end;
+      end;
+      if Asked or (Note <> '') then Inc(Result, Scale96ToFont(4));
+      if Asked then
+      begin
+        Put(X, Result, WarnMark, Mix(clWindowText, AmberBase, 0.8));
+        Inc(Result, Wrapped(X + Scale96ToFont(22), Result, Right - X - Scale96ToFont(22), 2,
+          'Its package file names something that runs at compile time. You are shown it and asked first.', Fore));
+      end;
+      if Note <> '' then
+      begin
+        Put(X, Result, WarnMark, Muted);
+        Inc(Result, Wrapped(X + Scale96ToFont(22), Result, Right - X - Scale96ToFont(22), 2, 'Its package file sets compiler options of its own: ' + Note, Muted));
+      end;
+    end;
+    Inc(Result, Pad - Scale96ToFont(4));
   end;
-  LayoutDetail;
-  DetailBoxResize(nil);
-  DetailPaint.Invalidate;
-  ShowTested;
-  ShowReadme;
+
+begin
+  Result := 0;
+  E := FSelected;
+  B := SelectedBuild;
+  if E = nil then Exit;
+  C.Font.Assign(Font);
+  C.Brush.Style := bsClear;
+  Fore := clWindowText;
+  Muted := Mix(clWindowText, clBtnFace, 0.45);
+  Edge := Mix(clBtnFace, clWindowText, 0.18);
+  M := Scale96ToFont(12);
+  Pad := Scale96ToFont(12);
+  Gap := Scale96ToFont(10);
+  LH := C.TextHeight('Ag') + Scale96ToFont(7);
+  Y := Scale96ToFont(14);
+  CompilerOnly := (B <> nil) and (B.Directory = '');
+  Planned := (FPlan <> nil) and (FPlanFor = PlanKey) and (PlanKey <> '');
+  Items := nil;
+  if Planned and FPlan.Get('build_commands_checked', False) then Items := FPlan.Get('build_commands', TJSONArray(nil));
+  // The state for the chosen installation, in plain words.
+  if B = nil then
+  begin
+    X := M + Pill(M, Y, 'no installation chosen', clGrayText) + Gap;
+    Inc(Y, Wrapped(X, Y, W - M - X, 2, 'Choose where to install to see whether it builds with yours.', Fore));
+  end
+  else
+  begin
+    if CompilerOnly and (B.CompilerVersion <> '') then Yours := 'your FPC ' + B.CompilerVersion
+    else if CompilerOnly then Yours := 'your compiler'
+    else if B.Version = '' then Yours := 'your ' + B.Name
+    else if B.CompilerVersion = '' then Yours := 'your Lazarus ' + B.Version
+    else
+      Yours := 'your Lazarus ' + B.Version + ' and FPC ' + B.CompilerVersion;
+    Info := TestedWith(E, B, FWidgetset);
+    case Info.State of
+      tsWorks:
+      begin
+        X := M + Pill(M, Y, 'works with yours', GreenBase) + Gap;
+        Words := 'Builds with ' + Yours + Dot + Plural(Info.Built, 'report', 'reports');
+        if Info.Failed > 0 then Words := Words + Dot + IntToStr(Info.Failed) + ' failed';
+        if Info.Loose then Words := Words + Dot + 'counted by major and minor version';
+      end;
+      tsFails:
+      begin
+        X := M + Pill(M, Y, 'fails with yours', RedBase) + Gap;
+        Words := 'Fails with ' + Yours + ': see Tested with';
+      end;
+      else
+      begin
+        X := M + Pill(M, Y, 'not tested with yours', clGrayText) + Gap;
+        Words := 'Not tested with ' + Yours + ' yet';
+      end;
+    end;
+    Inc(Y, Wrapped(X, Y, W - M - X, 2, Words, Fore));
+  end;
+  if not E.Offered then
+  begin
+    X := M + Pill(M, Y, 'not reviewed', clGrayText) + Gap;
+    Inc(Y, Wrapped(X, Y, W - M - X, 2, 'The site lists this package and has not looked at it yet.', Fore));
+  end;
+  if (FInstalled <> nil) and (B <> nil) then
+    for I := 0 to FInstalled.Count - 1 do
+      if (FInstalled.Objects[I].Get('site', '') = E.Site) and (FInstalled.Objects[I].Get('key', '') = E.Key) then
+      begin
+        if FInstalled.Objects[I].Get('commit', '') = E.Commit then Words := 'this release'
+        else
+          Words := 'an earlier release, commit ' + Copy(FInstalled.Objects[I].Get('commit', ''), 1, 12);
+        X := M + Pill(M, Y, 'installed', GreenBase) + Gap;
+        Inc(Y, Wrapped(X, Y, W - M - X, 2, 'Installed in ' + TargetText(B) + Dot + Words, Fore));
+        Break;
+      end;
+  // A dependency that is asked about before anything is fetched.
+  if Planned and (FPlan.Get('needs_confirmation', TJSONArray(nil)) <> nil) then
+    for I := 0 to FPlan.Arrays['needs_confirmation'].Count - 1 do
+    begin
+      O := FPlan.Arrays['needs_confirmation'].Objects[I];
+      if not O.Get('dependency', False) then Continue;
+      Put(M, Y, WarnMark, Mix(clWindowText, AmberBase, 0.8));
+      Inc(Y, Wrapped(M + Scale96ToFont(22), Y, W - 2 * M - Scale96ToFont(22), 2, 'Installing also fetches ' + Printable(O.Get('name', '')) +
+        ', which is ' + O.Get('reason', '') + '. You are asked first.', Fore));
+    end;
+  Inc(Y, Scale96ToFont(6));
+  if Draw then
+  begin
+    C.Pen.Color := Edge;
+    C.Line(M, Y, W - M, Y);
+  end;
+  Inc(Y, Scale96ToFont(10));
+  // The facts of the release.
+  ValueX := M + Max(Wide('Download'), Wide('Release')) + Scale96ToFont(18);
+  Words := E.Tag;
+  if Words = '' then Words := 'no tag';
+  if E.Released <> '' then Words := Words + Dot + Copy(E.Released, 1, 10);
+  if E.Commit <> '' then Words := Words + Dot + 'commit ' + Copy(E.Commit, 1, 12);
+  Fact('Release', Words);
+  if E.ZipURL <> '' then Fact('Download', SizeText(E.Size) + Dot + 'checksum verified on download');
+  Fact('License', WithoutAddresses(E.License));
+  if FSiteCount > 1 then Fact('Site', SiteHost(E.Site));
+  // The rating with the two links at its right, or under it when the page is narrow.
+  FLinkRow := Y;
+  ButtonsWide := 0;
+  if PageButton.Visible then Inc(ButtonsWide, PageButton.Width + Scale96ToFont(8));
+  if RateButton.Visible then Inc(ButtonsWide, RateButton.Width + Scale96ToFont(8));
+  Words := RatingText(E);
+  FLinksBelow := (ButtonsWide > 0) and (ValueX + Wide(Words) + Scale96ToFont(12) + ButtonsWide > W - M);
+  Put(M, Y + (PageButton.Height - LH) div 2 + Scale96ToFont(3), 'Rating', Muted);
+  if FLinksBelow then
+  begin
+    Inc(Y, Wrapped(ValueX, Y + (PageButton.Height - LH) div 2 + Scale96ToFont(3), W - M - ValueX, 2, Words, Fore));
+    Inc(Y, Scale96ToFont(6));
+    FLinkRow := Y;
+  end
+  else
+    Put(ValueX, Y + (PageButton.Height - LH) div 2 + Scale96ToFont(3), Words, Fore);
+  if ButtonsWide > 0 then Inc(Y, PageButton.Height)
+  else
+    Inc(Y, LH);
+  Inc(Y, Scale96ToFont(14));
+  // One card per package file.
+  if E.Packages.Count = 0 then
+  begin
+    Put(M, Y, 'Packages', Fore, True);
+    Inc(Y, LH);
+    Put(M, Y, 'This entry has no package file to install.', Muted);
+    Inc(Y, LH);
+  end
+  else
+  begin
+    if E.Packages.Count = 1 then Put(M, Y, 'Package', Fore, True)
+    else
+      Put(M, Y, IntToStr(E.Packages.Count) + ' packages', Fore, True);
+    Inc(Y, LH + Scale96ToFont(2));
+  end;
+  for J := 0 to E.Packages.Count - 1 do
+  begin
+    P := TCatalogPackage(E.Packages[J]);
+    CardTop := Y;
+    if Draw then
+    begin
+      // measured first, so the card can be drawn under its text
+      Draw := False;
+      CardBottom := Card(CardTop);
+      Draw := True;
+      C.Brush.Style := bsSolid;
+      C.Brush.Color := clWindow;
+      C.Pen.Color := Edge;
+      C.RoundRect(M, CardTop, W - M, CardBottom, Scale96ToFont(10), Scale96ToFont(10));
+      C.Brush.Style := bsClear;
+    end;
+    Y := Card(CardTop) + Scale96ToFont(10);
+  end;
+  if Planned and (E.Packages.Count > 0) and not FPlan.Get('build_commands_checked', False) and (B <> nil) and (B.Directory <> '') then
+    Inc(Y, Wrapped(M, Y, W - 2 * M, 2, 'Package files are read for build commands after the download, before anything is compiled.', Muted));
+  Result := Y + Scale96ToFont(6);
+end;
+
+{ Gives the page its height and puts the two link buttons on the rating row. }
+procedure TPcwMainForm.LayoutAbout;
+var
+  Bitmap: TBitmap;
+  W, H, X, Y: integer;
+begin
+  if FSelected = nil then Exit;
+  W := Max(DetailBox.ClientWidth, Scale96ToFont(260));
+  Bitmap := TBitmap.Create;
+  try
+    H := DrawAbout(Bitmap.Canvas, W, False);
+  finally
+    Bitmap.Free;
+  end;
+  DetailPaint.SetBounds(0, 0, W, H);
+  Y := FLinkRow - DetailBox.VertScrollBar.Position;
+  if FLinksBelow then
+  begin
+    X := Scale96ToFont(12);
+    if RateButton.Visible then
+    begin
+      RateButton.SetBounds(X, Y, RateButton.Width, RateButton.Height);
+      Inc(X, RateButton.Width + Scale96ToFont(8));
+    end;
+    if PageButton.Visible then PageButton.SetBounds(X, Y, PageButton.Width, PageButton.Height);
+  end
+  else
+  begin
+    X := W - Scale96ToFont(12);
+    if PageButton.Visible then
+    begin
+      Dec(X, PageButton.Width);
+      PageButton.SetBounds(X, Y, PageButton.Width, PageButton.Height);
+      Dec(X, Scale96ToFont(8));
+    end;
+    if RateButton.Visible then RateButton.SetBounds(X - RateButton.Width, Y, RateButton.Width, RateButton.Height);
+  end;
+end;
+
+procedure TPcwMainForm.DetailBoxResize(Sender: TObject);
+begin
+  LayoutAbout;
+end;
+
+procedure TPcwMainForm.DetailPaintPaint(Sender: TObject);
+begin
+  DrawAbout(DetailPaint.Canvas, DetailPaint.Width, True);
 end;
 
 { Places the title, the summary and the buttons.  The buttons take a
@@ -1519,13 +2118,13 @@ begin
     Y := SummaryLabel.Top + SummaryLabel.Height + Scale96ToFont(12);
     Bitmap.Canvas.Font.Style := [fsBold];
     // The primary button and its arrow are one unit.
-    PrimaryButton.SetBounds(X, Y, Min(Bitmap.Canvas.TextWidth(PrimaryButton.Caption) + Scale96ToFont(40), W - Scale96ToFont(34)), H);
+    PrimaryButton.SetBounds(X, Y, Min(Bitmap.Canvas.TextWidth(StringReplace(PrimaryButton.Caption, '&', '', [])) + Scale96ToFont(40), W - Scale96ToFont(34)), H);
     Inc(X, PrimaryButton.Width);
     TargetButton.SetBounds(X + Scale96ToFont(1), Y, Scale96ToFont(32), H);
     Inc(X, Scale96ToFont(33) + Gap);
     Bitmap.Canvas.Font.Style := [];
-    Place(CompileButton, Bitmap.Canvas.TextWidth(CompileButton.Caption) + Scale96ToFont(36), False);
-    Place(IDEButton, Bitmap.Canvas.TextWidth(IDEButton.Caption) + Scale96ToFont(36), False);
+    Place(CompileButton, Bitmap.Canvas.TextWidth(StringReplace(CompileButton.Caption, '&', '', [])) + Scale96ToFont(36), False);
+    Place(IDEButton, Bitmap.Canvas.TextWidth(StringReplace(IDEButton.Caption, '&', '', [])) + Scale96ToFont(36), False);
   finally
     Bitmap.Free;
   end;
@@ -1540,63 +2139,6 @@ end;
 procedure TPcwMainForm.DetailPagesChange(Sender: TObject);
 begin
   ShowReadme;
-end;
-
-procedure TPcwMainForm.DetailBoxResize(Sender: TObject);
-begin
-  DetailPaint.SetBounds(0, 0, Max(DetailBox.ClientWidth, Scale96ToFont(200)), Max(Length(FLines) * LineHeight + Scale96ToFont(12), DetailBox.ClientHeight));
-end;
-
-procedure TPcwMainForm.DetailPaintPaint(Sender: TObject);
-var
-  C: TCanvas;
-  I, X, Y, H, Step, MarkWidth: integer;
-begin
-  C := DetailPaint.Canvas;
-  C.Font.Assign(Font);
-  C.Brush.Color := clWindow;
-  C.FillRect(DetailPaint.ClientRect);
-  C.Brush.Style := bsClear;
-  H := LineHeight;
-  Step := Scale96ToFont(20);
-  MarkWidth := C.TextWidth(CheckMark + ' ');
-  Y := Scale96ToFont(8);
-  for I := 0 to High(FLines) do
-  begin
-    X := Scale96ToFont(12) + FLines[I].Indent * Step;
-    case FLines[I].Mark of
-      pmGood:
-      begin
-        C.Font.Color := Mix(clWindowText, GreenBase, 0.75);
-        C.TextOut(X, Y, CheckMark);
-        Inc(X, MarkWidth);
-      end;
-      pmBad:
-      begin
-        C.Font.Color := Mix(clWindowText, RedBase, 0.75);
-        C.TextOut(X, Y, CrossMark);
-        Inc(X, MarkWidth);
-      end;
-      else
-        ;
-    end;
-    C.Font.Color := clWindowText;
-    if FLines[I].Bold then C.Font.Style := [fsBold]
-    else
-      C.Font.Style := [];
-    if FLines[I].Body <> '' then
-    begin
-      C.TextOut(X, Y, FLines[I].Body);
-      Inc(X, C.TextWidth(FLines[I].Body) + Scale96ToFont(12));
-    end;
-    C.Font.Style := [];
-    if FLines[I].Dim <> '' then
-    begin
-      C.Font.Color := Mix(clWindowText, clWindow, 0.42);
-      C.TextOut(X, Y, FLines[I].Dim);
-    end;
-    Inc(Y, H);
-  end;
 end;
 
 { One row per reported environment, the chosen installation's in bold. }
@@ -1706,7 +2248,7 @@ begin
   ReadmePage.Visible := True;
   ReadmeSource.Caption := R.Address;
   ReadmeSource.Hint := 'Where the site read this README: ' + R.Address;
-  ReadmePage.LoadMarkdown(R.Markdown, R.Address);
+  ReadmePage.LoadMarkdown(SiteRooted(R.Markdown, E.Site), R.Address);
 end;
 
 procedure TPcwMainForm.PicturesChange(Sender: TObject);
@@ -1730,14 +2272,22 @@ begin
   if not OpenURL(Link.URL) then AddLog('Could not open a browser. The link is ' + Link.URL);
 end;
 
-{ The page asks here for each picture.  Only https ones are fetched, and
-  only with "Show pictures" checked.  Without one the page shows its text. }
+{ A picture is fetched over https, or from the entry's own catalog site
+  when that site is a test address on this computer or a private network. }
+function TPcwMainForm.PictureAllowed(const URL: string): boolean;
+begin
+  Result := LowerCase(Copy(URL, 1, 8)) = 'https://';
+  if not Result and (FSelected <> nil) and SiteIsPrivate(FSelected.Site) then Result := Copy(URL, 1, Length(FSelected.Site) + 1) = FSelected.Site + '/';
+end;
+
+{ The page asks here for each picture.  Pictures are fetched only with
+  "Show pictures" checked.  Without one the page shows its text. }
 procedure TPcwMainForm.ReadmeResource(Sender: TObject; const URL: string; Destination: TStream; var Handled: boolean);
 var
   N: integer;
   Data: TStream;
 begin
-  if LowerCase(Copy(URL, 1, 8)) <> 'https://' then
+  if not PictureAllowed(URL) then
   begin
     // Nothing is read from this computer or over plain http either.
     Handled := LowerCase(Copy(URL, 1, 5)) = 'file:';
@@ -1770,6 +2320,7 @@ begin
     Exit;
   end;
   Job := NewJob(jkPictures);
+  if FSelected <> nil then Job.Site := FSelected.Site;
   Job.Addresses.Assign(FPicturesWanted);
   FPicturesWanted.Clear;
   Start(Job);
@@ -1850,6 +2401,16 @@ end;
 procedure TPcwMainForm.InstalledListSelect(Sender: TObject; Item: TListItem; Selected: boolean);
 begin
   UpdateControls;
+end;
+
+{ Delete on an installed package asks to remove it. }
+procedure TPcwMainForm.InstalledListKeyDown(Sender: TObject; var Key: word; Shift: TShiftState);
+begin
+  if (Key = VK_DELETE) and (Shift = []) and RemoveButton.Enabled then
+  begin
+    Key := 0;
+    RemoveClick(nil);
+  end;
 end;
 
 { The files column takes the width the others leave. }

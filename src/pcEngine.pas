@@ -853,7 +853,12 @@ begin
         Builds.Free;
       end;
       Log('Delete unused package folder ' + Folder);
-      if not DryRun then DeleteTree(Folder);
+      if not DryRun then
+      begin
+        DeleteTree(Folder);
+        // The entry's own folder goes too once it holds no release.  RemoveDir leaves a folder that still has one.
+        if not SamePath(ExtractFileDir(Folder), Store.Root) then RemoveDir(ExtractFileDir(Folder));
+      end;
     end
     else
     begin

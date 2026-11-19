@@ -28,13 +28,18 @@ what works with your installation, everything, what is not tested with it,
 or what fails with it. The list can be sorted by name, rating, stars, or
 newest release.
 
-Select a package to see it: "About" has the license, the release, the
-ratings and each package file with what it requires, marked as present in
-your installation, found in the catalog, or missing. "Readme" shows the
-package's README. Links open in your browser. Pictures are loaded only when
-you check "Show pictures", and only from https addresses. "Tested with"
-lists the build reports, one row per environment, with the rows that match
-your installation in bold.
+Select a package to see it. "About" is its front page: one line that says
+whether it builds with your installation, the release with its date, commit
+and download size, the license, the ratings, and a card for each package
+file with what it requires. A requirement is marked as present in your
+installation, to be fetched from the catalog, or missing. When a package
+file names a build command or sets compiler options of its own, the card
+says so once the archive is on your disk. Mail addresses in license and
+author text are not shown. "Readme" shows the package's README. Links open
+in your browser. Pictures are loaded only when you check "Show pictures",
+and only from https addresses. A picture the catalog site keeps itself is
+read from that site. "Tested with" lists the build reports, one row per
+environment, with the rows that match your installation in bold.
 
 Where a package installs is chosen on the install button. The arrow beside
 it lists every Lazarus build and compiler that was found, and lets you add
@@ -49,8 +54,14 @@ catalog, with "Update", "Update all", "Remove" and "Send build reports".
 "Sites..." holds the catalog sites and your API token for each. Every step
 and every lazbuild command is written to the log at the bottom.
 
-Keys: Ctrl+F puts the cursor in the search box, F5 reads the catalog again,
-Enter on a package asks to install it.
+Keys: Ctrl+F puts the cursor in the search box, Escape clears it, and Down
+moves from it into the list. F5 reads the catalog again. Enter on a package
+asks to install it. Delete on an installed package asks to remove it. Every
+button is reached with Tab. The window has no letter shortcuts, so a key
+pressed in the list never starts an install.
+
+After a compiler-only install the window shows the `#INCLUDE` line for your
+`fpc.cfg` and can copy it.
 
 ### Building the window
 
@@ -71,7 +82,9 @@ This builds `bin/paspkg-gui`. `lazbuild companion.lpi` builds it as well.
 `build-window.sh` also writes `companion.rc`, the list of pictures and the
 version compiled into the program. Run it after changing `VERSION` or a
 picture in `images/` or `icons/`. The pictures `images/empty-96.png`,
-`images/building-96.png` and `images/installed-96.png` are optional. The
+`images/building-96.png` and `images/installed-96.png` are optional, as are
+their `-192` versions for dense screens and `icons/companion.ico`, the icon
+Windows shows for the program file. The
 window's name is the command's name plus `WindowSuffix` in
 `src/pcCommon.pas`. The script stops when `companion.lpi` names another
 target.

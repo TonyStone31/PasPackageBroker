@@ -14,6 +14,7 @@
 !/src/*.lfm
 !/icons/
 !/icons/*.png
+!/icons/*.ico
 !/images/
 !/images/*.png
 *SPEC*.md
