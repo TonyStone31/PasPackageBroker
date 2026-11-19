@@ -125,7 +125,10 @@ function EnvironmentText(Data: TJSONData): string;
 
 implementation
 
-uses fphttpclient, opensslsockets, jsonparser, StrUtils;
+uses fphttpclient,
+  // HTTPS: Windows has its own TLS and certificate store.  Elsewhere OpenSSL.
+  {$ifdef windows}schannelsslsockets{$else}opensslsockets{$endif},
+  jsonparser, StrUtils;
 
 type
   TLimitedStream = class(TStream)
@@ -423,9 +426,9 @@ var
   I: integer;
 begin
   Result := TStringList.Create;
-  if not FileExists(ConfigRoot + '/sites.json') then Exit;
+  if not FileExists(ConfigRoot + PathDelim + 'sites.json') then Exit;
   try
-    Data := ReadJSON(ConfigRoot + '/sites.json');
+    Data := ReadJSON(ConfigRoot + PathDelim + 'sites.json');
     try
       if not (Data is TJSONArray) then raise EPkgError.Create('Invalid site settings');
       for I := 0 to Data.Count - 1 do Result.Add(NormalizeSite(Data.Items[I].AsString));
@@ -446,7 +449,7 @@ begin
   Data := TJSONArray.Create;
   try
     for S in Sites do Data.Add(S);
-    WriteJSON(ConfigRoot + '/sites.json', Data);
+    WriteJSON(ConfigRoot + PathDelim + 'sites.json', Data);
   finally
     Data.Free;
   end;
@@ -804,7 +807,7 @@ end;
 
 function CacheFile(const Site: string): string;
 begin
-  Result := CacheRoot + '/' + HashText(Site) + '.json';
+  Result := CacheRoot + PathDelim + HashText(Site) + '.json';
 end;
 
 procedure TCatalog.LoadCache(const Site: string);

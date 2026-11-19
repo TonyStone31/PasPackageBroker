@@ -379,6 +379,7 @@ object PcwMainForm: TPcwMainForm
               Height = 382
               Align = alClient
               ItemHeight = 76
+              Options = []
               Style = lbOwnerDrawFixed
               TabOrder = 0
               OnDblClick = CatalogListDblClick

@@ -5,9 +5,11 @@
 !/VERSION
 !/build.sh
 !/build-window.sh
+!/build-macos.sh
 !/companion.lpi
 !/companion.lpr
 !/companion.rc
+!/companion.manifest
 !/src/
 !/src/*.pas
 !/src/*.lpr

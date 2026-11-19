@@ -212,7 +212,7 @@ begin
   end;
   CheckNoLinks(Store.Root);
   if not ForceDirectories(Store.Root) then raise EPkgError.Create('Cannot create packages root');
-  LockDir := Store.Root + '/.' + StateName + '-lock';
+  LockDir := Store.Root + PathDelim + '.' + StateName + '-lock';
   if not CreateDir(LockDir) then raise EPkgError.Create('Package operation lock exists: ' + LockDir + '. Remove it only after the other operation has stopped.');
   FMutationDepth := 1;
 end;
@@ -224,7 +224,7 @@ begin
   if DryRun then Exit;
   Dec(FMutationDepth);
   if FMutationDepth > 0 then Exit;
-  LockDir := Store.Root + '/.' + StateName + '-lock';
+  LockDir := Store.Root + PathDelim + '.' + StateName + '-lock';
   if not RemoveDir(LockDir) then Log('Could not remove operation lock: ' + LockDir);
 end;
 
@@ -261,7 +261,7 @@ end;
 function TCompanion.PackageFile(P: TCatalogPackage): string;
 begin
   Result := IncludeTrailingPathDelimiter(Store.EntryFolder(P.Entry));
-  if P.Path <> '' then Result := Result + P.Path + '/';
+  if P.Path <> '' then Result := Result + NativePath(P.Path) + PathDelim;
   Result := Result + P.Filename;
 end;
 
@@ -510,7 +510,7 @@ begin
       Log('Download ' + Entry.ZipURL + ' (' + IntToStr(Entry.Size) + ' bytes)');
       Log('Verify SHA-256 ' + Entry.SHA256);
       Log('Unpack single top folder into ' + Folder);
-      Log('Write manifest ' + Folder + '/' + ManifestName);
+      Log('Write manifest ' + Folder + PathDelim + ManifestName);
       if FPlan <> nil then
         FPlan.Arrays['entries'].Add(TJSONObject.Create(['name', Entry.Name, 'site', Entry.Site, 'key', Entry.Key, 'commit', Entry.Commit,
           'zip', Entry.ZipURL, 'size', Entry.Size, 'sha256', Entry.SHA256, 'folder', Folder, 'downloaded', DirectoryExists(Folder)]));
@@ -578,10 +578,10 @@ begin
     end;
     if Build = nil then
     begin
-      Log('Write ' + Store.Root + '/fpc-units.cfg from selected package search paths');
+      Log('Write ' + Store.Root + PathDelim + 'fpc-units.cfg from selected package search paths');
       if not Options.DryRun then Store.WriteCompilerConfig
       else
-        Log('#INCLUDE ' + Store.Root + '/fpc-units.cfg');
+        Log('#INCLUDE ' + Store.Root + PathDelim + 'fpc-units.cfg');
     end;
   finally
     Design.Free;
@@ -607,7 +607,7 @@ begin
     try
       if Build <> nil then FPlan.Add('build', Build.ID)
       else
-        FPlan.Add('compiler_config', Store.Root + '/fpc-units.cfg');
+        FPlan.Add('compiler_config', Store.Root + PathDelim + 'fpc-units.cfg');
       DoInstall(E, Build, O);
       Result := FPlan;
     except
@@ -661,8 +661,8 @@ begin
             begin
               U := Users.Objects[I];
               if U.Get('id', '') <> 'fpc' then Continue;
-              Row := TJSONObject.Create(['name', U.Get('package', ''), 'file', ExtractFileDir(S) + '/' + U.Get('file', ''), 'site',
-                O.Get('site', ''), 'key', O.Get('key', ''), 'tag', O.Get('tag', ''), 'commit', O.Get('commit', ''), 'managed', True, 'installed_ide', False]);
+              Row := TJSONObject.Create(['name', U.Get('package', ''), 'file', ExtractFileDir(S) + PathDelim + NativePath(U.Get('file', '')),
+                'site', O.Get('site', ''), 'key', O.Get('key', ''), 'tag', O.Get('tag', ''), 'commit', O.Get('commit', ''), 'managed', True, 'installed_ide', False]);
               Packages := O.Objects['latest'].Arrays['packages'];
               for J := 0 to Packages.Count - 1 do
                 if SameText(Packages.Objects[J].Get('name', ''), U.Get('package', '')) then
@@ -718,7 +718,7 @@ begin
             while (Filename <> '') and (Filename[1] = '/') do Delete(Filename, 1, 1);
             Result.Add(TJSONObject.Create(['name', U.Get('package', ''), 'version', Version, 'entry', O.Get('name', ''), 'site',
               O.Get('site', ''), 'key', O.Get('key', ''), 'tag', O.Get('tag', ''), 'commit', O.Get('commit', ''), 'folder', ExtractFileDir(S),
-              'file', ExtractFileDir(S) + '/' + Filename, 'manifest', S]));
+              'file', ExtractFileDir(S) + PathDelim + NativePath(Filename), 'manifest', S]));
           end;
         finally
           D.Free;
@@ -945,7 +945,7 @@ begin
       end;
     end;
     if not Found then raise EPkgError.Create('No matching managed installation: ' + Name);
-    Log('Regenerate ' + Store.Root + '/fpc-units.cfg from remaining compiler selections');
+    Log('Regenerate ' + Store.Root + PathDelim + 'fpc-units.cfg from remaining compiler selections');
     if not DryRun then Store.WriteCompilerConfig;
   finally
     Files.Free;
@@ -1011,7 +1011,7 @@ begin
     if not Matched then Log('No newer releases found.');
     if Matched then
     begin
-      Log('Regenerate ' + Store.Root + '/fpc-units.cfg after retiring old uses');
+      Log('Regenerate ' + Store.Root + PathDelim + 'fpc-units.cfg after retiring old uses');
       if not Options.DryRun then Store.WriteCompilerConfig;
     end;
   finally

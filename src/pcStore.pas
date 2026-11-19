@@ -231,7 +231,7 @@ begin
   for C in LowerCase(E.SHA256) do if not (C in ['a'..'f', '0'..'9']) then raise EPkgError.Create('Invalid SHA-256');
   if DirectoryExists(Result) then
   begin
-    Data := ReadJSON(Result + '/' + ManifestName);
+    Data := ReadJSON(Result + PathDelim + ManifestName);
     try
       if not (Data is TJSONObject) then raise EPkgError.Create('Invalid manifest');
       O := TJSONObject(Data);
@@ -265,7 +265,7 @@ begin
       O.Add('sha256', E.SHA256);
       O.Add('when', DateToISO8601(LocalTimeToUniversal(Now), True));
       O.Add('users', TJSONArray.Create);
-      WriteJSON(Stage + '/' + ManifestName, O);
+      WriteJSON(Stage + PathDelim + ManifestName, O);
     finally
       O.Free;
     end;
@@ -283,19 +283,19 @@ var
 begin
   Result := TStringList.Create;
   try
-    if FindFirst(Root + '/*', faDirectory, Names) = 0 then
+    if FindFirst(Root + PathDelim + '*', faDirectory, Names) = 0 then
     try
       repeat
         if (Names.Name = '.') or (Names.Name = '..') or (Names.Attr and faDirectory = 0) then Continue;
-        Base := Root + '/' + Names.Name;
+        Base := Root + PathDelim + Names.Name;
         CheckNoLinks(Base);
-        if FindFirst(Base + '/*', faDirectory, Versions) = 0 then
+        if FindFirst(Base + PathDelim + '*', faDirectory, Versions) = 0 then
         try
           repeat
             if (Versions.Name = '.') or (Versions.Name = '..') or (Versions.Attr and faDirectory = 0) then Continue;
-            Folder := Base + '/' + Versions.Name;
+            Folder := Base + PathDelim + Versions.Name;
             CheckNoLinks(Folder);
-            if FileExists(Folder + '/' + ManifestName) then Result.Add(Folder + '/' + ManifestName);
+            if FileExists(Folder + PathDelim + ManifestName) then Result.Add(Folder + PathDelim + ManifestName);
           until FindNext(Versions) <> 0;
         finally
           FindClose(Versions);
@@ -319,7 +319,7 @@ var
   I: integer;
   ID, Filename: string;
 begin
-  Filename := EntryFolder(E) + '/' + ManifestName;
+  Filename := EntryFolder(E) + PathDelim + ManifestName;
   Data := ReadJSON(Filename);
   try
     O := TJSONObject(Data);
@@ -604,16 +604,16 @@ begin
           S := U.Get('file', '');
           while AnsiStartsStr('/', S) do Delete(S, 1, 1);
           SafeRelative(S);
-          AddLPKPaths(ExtractFileDir(FilePath) + '/' + S, ExtractFileDir(FilePath), Lines, Notes);
+          AddLPKPaths(ExtractFileDir(FilePath) + PathDelim + NativePath(S), ExtractFileDir(FilePath), Lines, Notes);
         end;
       finally
         D.Free;
       end;
     end;
     for S in Notes do Log(S);
-    WriteText(Root + '/fpc-units.cfg', Lines.Text);
+    WriteText(Root + PathDelim + 'fpc-units.cfg', Lines.Text);
     Log('Add this line to fpc.cfg:');
-    Log('#INCLUDE ' + Root + '/fpc-units.cfg');
+    Log('#INCLUDE ' + Root + PathDelim + 'fpc-units.cfg');
   finally
     Notes.Free;
     Lines.Free;

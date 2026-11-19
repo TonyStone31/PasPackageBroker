@@ -399,7 +399,8 @@ type
           WriteLn('  lazbuild: ', Printable(B.Lazbuild));
         end;
         Write('  compiler: ', Printable(B.Compiler), '  ', Printable(B.CompilerVersion));
-        if B.CompilerCPU <> '' then Write('  ', Printable(B.CompilerCPU), '-', Printable(B.CompilerOS));
+        if B.CompilerCPU <> '' then Write('  ', Printable(B.CompilerCPU));
+        if (B.CompilerCPU <> '') and (B.CompilerOS <> '') then Write('-', Printable(B.CompilerOS));
         WriteLn;
         if B.CompilerConfig <> '' then WriteLn('  fpc.cfg: ', Printable(B.CompilerConfig))
         else if B.Compiler <> '' then WriteLn('  fpc.cfg: none found');

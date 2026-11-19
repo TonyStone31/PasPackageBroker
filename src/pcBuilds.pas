@@ -99,8 +99,8 @@ begin
   if TargetOS = 'darwin' then Exit('cocoa');
   Result := 'gtk2';
   // Newer Lazarus sources name the widgetset used on other systems.
-  if not FileExists(Directory + '/components/lazutils/lazversion.pas') then Exit;
-  Text := ReadText(Directory + '/components/lazutils/lazversion.pas');
+  if not FileExists(Directory + NativePath('/components/lazutils/lazversion.pas')) then Exit;
+  Text := ReadText(Directory + NativePath('/components/lazutils/lazversion.pas'));
   P := Pos('{$IFNDEF WidgetSetDefined}', Text);
   if P = 0 then Exit;
   P := PosEx('lp', Text, P);
@@ -453,7 +453,7 @@ begin
       Exit;
     end;
     // The compiler's sources beside it say which version they are.
-    for Part in [Up + '/../fpcsrc/compiler/version.pas', Up + '/fpcsrc/compiler/version.pas'] do
+    for Part in [Up + NativePath('/../fpcsrc/compiler/version.pas'), Up + NativePath('/fpcsrc/compiler/version.pas')] do
       if (Version = '') and FileExists(Part) then
       try
         Text := ReadText(Part);
@@ -566,9 +566,9 @@ begin
   begin
     B.Lazbuild := B.Directory + PathDelim + 'lazbuild' + ExeSuffix;
     for Relative in ['ide/packages/ideconfig/version.inc', 'ide/version.inc'] do
-      if FileExists(B.Directory + '/' + Relative) then
+      if FileExists(B.Directory + PathDelim + NativePath(Relative)) then
       begin
-        S := Trim(ReadText(B.Directory + '/' + Relative));
+        S := Trim(ReadText(B.Directory + PathDelim + NativePath(Relative)));
         if Pos('''', S) > 0 then
         begin
           S := Copy(S, Pos('''', S) + 1, MaxInt);
@@ -577,9 +577,9 @@ begin
         if B.Version <> '' then Break;
       end;
     if (B.Version = '') and FileExists(B.Lazbuild) then B.Version := Kept(B.Lazbuild, 'version');
-    if FileExists(B.Config + '/environmentoptions.xml') then
+    if FileExists(B.Config + PathDelim + 'environmentoptions.xml') then
     try
-      ReadXMLFile(Doc, B.Config + '/environmentoptions.xml');
+      ReadXMLFile(Doc, B.Config + PathDelim + 'environmentoptions.xml');
       try
         B.Compiler := Trim(XMLValue(Doc.DocumentElement, 'EnvironmentOptions/CompilerFilename'));
         B.Compiler := StringReplace(B.Compiler, '$(LazarusDir)', B.Directory, [rfReplaceAll, rfIgnoreCase]);
@@ -600,7 +600,7 @@ begin
     if B.Compiler = '' then
     begin
       // fpcupdeluxe names the folder in lower case: x86_64-linux.
-      Folder := ExtractFileDir(B.Directory) + '/fpc/bin/' + LowerCase({$I %FPCTARGETCPU%} + '-' + {$I %FPCTARGETOS%}) + '/';
+      Folder := ExtractFileDir(B.Directory) + NativePath('/fpc/bin/') + LowerCase({$I %FPCTARGETCPU%} + '-' + {$I %FPCTARGETOS%}) + PathDelim;
       if FileExists(Folder + 'fpc' + ExeSuffix) then B.Compiler := Folder + 'fpc' + ExeSuffix;
     end;
   end;
@@ -651,8 +651,8 @@ begin
     Result.ID := Result.Name;
     if Config <> '' then Result.Config := ExpandFileName(Config)
     else
-      Result.Config := ConfigOf(Result.Directory + '/lazarus' + ExeSuffix, '', Result.Directory);
-    if not FileExists(Result.Directory + '/lazbuild' + ExeSuffix) then raise EPkgError.Create('No lazbuild in ' + Directory);
+      Result.Config := ConfigOf(Result.Directory + PathDelim + 'lazarus' + ExeSuffix, '', Result.Directory);
+    if not FileExists(Result.Directory + PathDelim + 'lazbuild' + ExeSuffix) then raise EPkgError.Create('No lazbuild in ' + Directory);
     BuildDetails(Result);
     AskBuild(Result);
   except
@@ -955,12 +955,12 @@ begin
     Subfolders(Parent, '*', Names);
     for S in Names do if Pos('lazarus', LowerCase(S)) > 0 then
       begin
-        Base := IncludeTrailingPathDelimiter(Parent) + S + '/' + Inner;
+        Base := IncludeTrailingPathDelimiter(Parent) + S + PathDelim + Inner;
         AddInstall(Base, SourceStandard);
         for Sub in ['lib', 'share', 'usr/lib', 'usr/share'] do
         begin
-          AddInstall(Base + '/' + Sub, SourceStandard);
-          AddEach(Base + '/' + Sub + '/lazarus', '*', SourceStandard);
+          AddInstall(Base + PathDelim + Sub, SourceStandard);
+          AddEach(Base + PathDelim + Sub + PathDelim + 'lazarus', '*', SourceStandard);
         end;
       end;
   finally
@@ -995,7 +995,7 @@ begin
   Result := GetEnvironmentVariable('XDG_CONFIG_HOME');
   if Result = '' then Result := UserHome + '.config';
   {$endif}
-  Result := Result + '/lazasspicker/settings.ini';
+  Result := Result + NativePath('/lazasspicker/settings.ini');
 end;
 
 { Profiles saved by LazAssPicker. }
@@ -1078,12 +1078,22 @@ begin
   end;
 end;
 
+{$ifdef windows}
+{ The system drive with its backslash.  A test names a folder of its own. }
+function SystemDriveRoot: string;
+begin
+  Result := SystemPath('');
+  if Result = '' then Result := GetEnvironmentVariable('SystemDrive');
+  Result := IncludeTrailingPathDelimiter(Result);
+end;
+
+{$endif}
+
 procedure TFinder.Fpcupdeluxe;
 begin
   FpcupdeluxeUnder(UserHome);
   {$ifdef windows}
-  // Untested on Windows.
-  FpcupdeluxeUnder(GetEnvironmentVariable('SystemDrive') + '\');
+  FpcupdeluxeUnder(SystemDriveRoot);
   {$endif}
 end;
 
@@ -1095,8 +1105,7 @@ var
 {$endif}
 begin
   {$ifdef windows}
-  // Untested on Windows.
-  AddInstall(GetEnvironmentVariable('SystemDrive') + '\lazarus', SourceStandard);
+  AddInstall(SystemDriveRoot + 'lazarus', SourceStandard);
   {$else}
   {$ifdef darwin}
   // Untested on macOS.
@@ -1133,6 +1142,8 @@ var
   View: longword;
   S, Folder: string;
 begin
+  // The registry cannot be pointed at a test's own tree.
+  if SystemPath('') <> '' then Exit;
   Names := TStringList.Create;
   try
     for Root in Roots do
@@ -1263,13 +1274,13 @@ begin
     LaunchersIn(UserHome + 'Desktop');
     S := GetEnvironmentVariable('XDG_DATA_HOME');
     if S = '' then S := UserHome + '.local/share';
-    LaunchersIn(S + '/applications');
+    LaunchersIn(S + PathDelim + 'applications');
     S := GetEnvironmentVariable('XDG_DATA_DIRS');
     if S = '' then S := SystemPath('/usr/local/share') + PathSeparator + SystemPath('/usr/share');
     Folders.StrictDelimiter := True;
     Folders.Delimiter := PathSeparator;
     Folders.DelimitedText := S;
-    for Sub in Folders do LaunchersIn(Sub + '/applications');
+    for Sub in Folders do LaunchersIn(Sub + PathDelim + 'applications');
     {$endif}
   finally
     Names.Free;
@@ -1502,9 +1513,9 @@ begin
       end;
       Exit;
     end;
-    if FileExists(Config + '/packagefiles.xml') then
+    if FileExists(Config + PathDelim + 'packagefiles.xml') then
     begin
-      ReadXMLFile(Doc, Config + '/packagefiles.xml');
+      ReadXMLFile(Doc, Config + PathDelim + 'packagefiles.xml');
       try
         N := Child(Doc.DocumentElement, 'UserPkgLinks');
         if N <> nil then
@@ -1531,19 +1542,19 @@ begin
         Doc.Free;
       end;
     end;
-    if FindFirst(Directory + '/packager/globallinks/*.lpl', faAnyFile, SR) = 0 then
+    if FindFirst(Directory + NativePath('/packager/globallinks/*.lpl'), faAnyFile, SR) = 0 then
     try
       repeat
-        S := Trim(ReadText(Directory + '/packager/globallinks/' + SR.Name));
+        S := Trim(ReadText(Directory + NativePath('/packager/globallinks/') + SR.Name));
         S := StringReplace(S, '$(LazarusDir)', Directory, [rfReplaceAll, rfIgnoreCase]);
         AddLPK(AbsoluteFrom(S, Directory), True);
       until FindNext(SR) <> 0;
     finally
       FindClose(SR);
     end;
-    if FileExists(Config + '/miscellaneousoptions.xml') then
+    if FileExists(Config + PathDelim + 'miscellaneousoptions.xml') then
     begin
-      ReadXMLFile(Doc, Config + '/miscellaneousoptions.xml');
+      ReadXMLFile(Doc, Config + PathDelim + 'miscellaneousoptions.xml');
       try
         Pkg := Child(Doc.DocumentElement, 'MiscellaneousOptions/BuildLazarusOptions/StaticAutoInstallPackages');
         if Pkg <> nil then
@@ -1560,9 +1571,9 @@ begin
         Doc.Free;
       end;
     end;
-    if FileExists(Config + '/staticpackages.inc') then
+    if FileExists(Config + PathDelim + 'staticpackages.inc') then
     begin
-      IncText := ReadText(Config + '/staticpackages.inc');
+      IncText := ReadText(Config + PathDelim + 'staticpackages.inc');
       for S in IncText.Split([#10, #13]) do
       begin
         NameText := Trim(S);
@@ -1589,7 +1600,7 @@ begin
       S := ExtractFileDir(K.Filename);
       while (S <> '') and PathInside(PackagesRoot, S) do
       begin
-        if FileExists(S + '/' + ManifestName) then
+        if FileExists(S + PathDelim + ManifestName) then
         begin
           K.Managed := True;
           Break;

@@ -6,7 +6,9 @@ for exploring a catalog and a command line that does the same work. The
 engine under both is plain FPC with no GUI dependencies.
 
 Build with Free Pascal 3.3.1 and its RTL and FCL packages, including
-`fpsha256`. HTTPS uses the system OpenSSL libraries and certificate store.
+`fpsha256`. On Windows HTTPS uses the TLS and the certificate store of
+Windows itself, so no OpenSSL files are needed there. On Linux and macOS it
+uses the system OpenSSL libraries and certificate store.
 
 ```sh
 ./build.sh
@@ -79,8 +81,12 @@ LAZBUILD=/path/to/lazbuild ./build-window.sh --pcp=/path/to/config
 ```
 
 This builds `bin/paspkg-gui`. `lazbuild companion.lpi` builds it as well.
+On macOS `./build-macos.sh` builds it for Cocoa and puts it into
+`dist/Package Companion.app`. The project compiles `companion.rc` with the
+resource compiler of FPC 3.3.1 (`-FF`). FPC 3.2 does not have it.
 `build-window.sh` also writes `companion.rc`, the list of pictures and the
-version compiled into the program. Run it after changing `VERSION` or a
+version compiled into the program. `companion.manifest` is the Windows
+manifest listed there: themed controls and sharp text on dense screens. Run it after changing `VERSION` or a
 picture in `images/` or `icons/`. The pictures `images/empty-96.png`,
 `images/building-96.png` and `images/installed-96.png` are optional, as are
 their `-192` versions for dense screens and `icons/companion.ico`, the icon
@@ -289,7 +295,9 @@ on to an http address.
 ## Files and removal
 
 On Linux, settings, index caches, package files, and kept results use the
-XDG config, cache, and data folders. `--packages-root /path/to/packages` changes the
+XDG config, cache, and data folders. On Windows they are in
+`%LOCALAPPDATA%\paspkg`. On macOS they are in
+`~/Library/Application Support/paspkg` and `~/Library/Caches/paspkg`. `--packages-root /path/to/packages` changes the
 package destination for that invocation. Reuse it for later commands.
 Archives are checked against their pinned size and SHA-256, then unpacked
 under `<packages root>/<entry folder>/<first 12 commit digits>/`. The entry
@@ -322,13 +330,24 @@ control characters shown as codes such as `\x1B`, on the command line and
 in the window's log.
 
 Linux builds and offline behavior are checked, including a real package
-link and compile using an isolated Lazarus configuration. Windows and macOS
-are untested. On Windows, HTTPS needs OpenSSL to find a certificate store,
-which it does not do by itself there. On Windows the search also reads `C:\lazarus`, the uninstall
-entries of the Lazarus installer, Start menu shortcuts, and fpcupdeluxe
-folders on the system drive. On macOS it reads `/Applications/Lazarus` and
-`/Applications/Lazarus.app`. That code has not been run on those systems.
-Sending a report to a live site and a full IDE rebuild have not been tested.
+link and compile using an isolated Lazarus configuration. On Windows 11 the
+command line and the window were built with FPC 3.3.1 and Lazarus trunk and
+run: discovery of an fpcupdeluxe install, a package link and compile through
+that install's lazbuild with a configuration folder of its own, HTTPS with
+a certificate that is trusted and one that is not, and the window at 125%
+scaling. On macOS 15 (Intel) the command line was built with FPC 3.2.4 and
+run, and the window was built with Lazarus 4.8 for Cocoa from a resource
+file compiled elsewhere, and run in light and dark appearance.
+
+On Windows the search also reads `C:\lazarus`, the uninstall entries of the
+Lazarus installer, Start menu shortcuts, and fpcupdeluxe folders on the
+system drive. On macOS it reads `/Applications/Lazarus` and
+`/Applications/Lazarus.app`. The uninstall entries and a shortcut made by
+Windows itself were not available to check against. On macOS, HTTPS to a
+public site was not tried. On Windows the settings file with the tokens is
+protected by the permissions of your profile folder only. Windows at 150%
+scaling, sending a report to a live site and a full IDE rebuild have not
+been tested.
 The window was checked on Linux with GTK3 at normal and 150% text size, in
 a light and a dark theme, against a catalog site on a local network.
 

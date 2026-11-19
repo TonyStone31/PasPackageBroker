@@ -28,12 +28,16 @@ list=$(
   if [[ -f icons/companion.ico ]]; then
     echo 'MAINICON ICON "icons/companion.ico"'
   fi
+  # Windows reads this for themed controls and for scaling on dense screens.
+  echo '1 24 "companion.manifest"'
   for picture in empty building installed; do
+    # Upper case with tr: the bash of macOS has no ${name^^}.
+    upper=$(printf '%s' "$picture" | tr '[:lower:]' '[:upper:]')
     if [[ -f images/$picture-96.png ]]; then
-      echo "PCW${picture^^} RCDATA \"images/$picture-96.png\""
+      echo "PCW${upper} RCDATA \"images/$picture-96.png\""
     fi
     if [[ -f images/$picture-192.png ]]; then
-      echo "PCW${picture^^}192 RCDATA \"images/$picture-192.png\""
+      echo "PCW${upper}192 RCDATA \"images/$picture-192.png\""
     fi
   done
 )
@@ -44,7 +48,7 @@ fi
 # lazbuild does not look at the pictures. Compile the program again when
 # one of them is newer than the last build.
 if [[ -e bin/$name && -d lib ]]; then
-  for file in companion.rc VERSION images/*.png icons/*.png icons/*.ico; do
+  for file in companion.rc companion.manifest VERSION images/*.png icons/*.png icons/*.ico; do
     if [[ "$file" -nt "bin/$name" ]]; then
       find lib -name 'companion.compiled' -delete
       break

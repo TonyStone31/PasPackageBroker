@@ -458,7 +458,7 @@ begin
   FPictures.OwnsObjects := True;
   FPicturesWanted := TStringList.Create;
   ForceDirectories(ConfigRoot);
-  Geometry.IniFileName := ConfigRoot + '/window.ini';
+  Geometry.IniFileName := ConfigRoot + PathDelim + 'window.ini';
   FWantedBuild := Geometry.ReadString('Installation', '');
   FUpdating := True;
   try
@@ -494,6 +494,12 @@ begin
   // The larger mascot is for screens where the badge covers more pixels.
   if (Badge.Width <= 144) or not LoadPicture(Badge, 'PCWMASCOT288') then LoadPicture(Badge, 'PCWMASCOT144');
   CatalogList.ItemHeight := RowHeight;
+  // A combo box keeps the height of its font.  Center it in the row.
+  TestedCombo.Top := SearchEdit.Top + (SearchEdit.Height - TestedCombo.Height) div 2;
+  SortCombo.Top := TestedCombo.Top;
+  // The README control sets its text size when it is made, and scaling the
+  // form on a dense Windows screen then enlarges it a second time.
+  ReadmePage.Font.Size := 11;
   if not FWheelKept then
   begin
     FWheelKept := True;
@@ -736,7 +742,7 @@ begin
   else if (Key = 'updates') and (Answer = mrYes) then UpdateAllClick(nil)
   else if (Key = 'include') and (Answer = mrYes) then
   begin
-    Clipboard.AsText := '#INCLUDE ' + DataRoot + '/fpc-units.cfg';
+    Clipboard.AsText := '#INCLUDE ' + DataRoot + PathDelim + 'fpc-units.cfg';
     NoticeToast.Show('The line is on the clipboard.');
   end
   else if ((Key = 'failed') and (Answer = mrYes)) or ((Key = 'reports') and (Answer = mrNo)) then
@@ -928,7 +934,8 @@ begin
           if not FIncludeTold then
           begin
             FIncludeTold := True;
-            Ask('Your compiler reads these paths once its fpc.cfg has this line: #INCLUDE ' + DataRoot + '/fpc-units.cfg', mtInformation, [mrYes, 'Copy the line'], 'include');
+            Ask('Your compiler reads these paths once its fpc.cfg has this line: #INCLUDE ' + DataRoot + PathDelim + 'fpc-units.cfg',
+              mtInformation, [mrYes, 'Copy the line'], 'include');
           end;
         end
         else if Job.Options.InstallIDE then NoticeToast.Show(Job.Title + ' installed into the IDE of ' + Job.Target)

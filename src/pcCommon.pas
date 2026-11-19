@@ -266,10 +266,22 @@ begin
 end;
 
 function MoveOver(const Source, Target: string): boolean;
+  {$ifdef windows}
+var
+  Tries: integer;
+  {$endif}
 begin
   {$ifdef windows}
   // Replace an existing file, and return when the change is on the disk.
-  Result := MoveFileExW(pwidechar(unicodestring(Source)), pwidechar(unicodestring(Target)), 1 or 8);
+  // Windows refuses while another program has Target open to read it, so
+  // this waits up to two seconds for that reader to finish.
+  for Tries := 1 to 100 do
+  begin
+    Result := MoveFileExW(pwidechar(unicodestring(Source)), pwidechar(unicodestring(Target)), 1 or 8);
+    // 5 is "access denied" and 32 "used by another process".
+    if Result or not (GetLastOSError in [5, 32]) then Break;
+    Sleep(20);
+  end;
   {$else}
   Result := RenameFile(Source, Target);
   {$endif}
@@ -388,7 +400,7 @@ end;
 function ConfigRoot: string;
 begin
   {$ifdef windows}
-Result := BaseFolder('LOCALAPPDATA', 'AppData/Local');
+Result := BaseFolder('LOCALAPPDATA', 'AppData\Local');
   {$else}
   {$ifdef darwin}
 Result := UserHome + 'Library/Application Support/';
@@ -402,7 +414,7 @@ end;
 function DataRoot: string;
 begin
   {$ifdef windows}
-Result := BaseFolder('LOCALAPPDATA', 'AppData/Local');
+Result := BaseFolder('LOCALAPPDATA', 'AppData\Local');
   {$else}
   {$ifdef darwin}
 Result := UserHome + 'Library/Application Support/';
@@ -416,7 +428,7 @@ end;
 function CacheRoot: string;
 begin
   {$ifdef windows}
-Result := BaseFolder('LOCALAPPDATA', 'AppData/Local') + StateName + '/cache';
+Result := BaseFolder('LOCALAPPDATA', 'AppData\Local') + StateName + '\cache';
   {$else}
   {$ifdef darwin}
 Result := UserHome + 'Library/Caches/' + StateName;
@@ -495,11 +507,33 @@ begin
   WriteText(SettingsFile, Settings.FormatJSON, True);
 end;
 
+{ Opens a file for reading.  On Windows a file cannot be opened for the
+  moment in which another program replaces it, so this tries for two seconds. }
+function OpenForReading(const Filename: string): TFileStream;
+  {$ifdef windows}
+var
+  Tries: integer;
+  {$endif}
+begin
+  {$ifdef windows}
+  for Tries := 1 to 100 do
+  try
+    Exit(TFileStream.Create(Filename, fmOpenRead or fmShareDenyWrite));
+  except
+    on EFOpenError do
+      if FileExists(Filename) then Sleep(20)
+      else
+        raise;
+  end;
+  {$endif}
+  Result := TFileStream.Create(Filename, fmOpenRead or fmShareDenyWrite);
+end;
+
 function ReadText(const Filename: string): string;
 var
   S: TFileStream;
 begin
-  S := TFileStream.Create(Filename, fmOpenRead or fmShareDenyWrite);
+  S := OpenForReading(Filename);
   try
     if S.Size > ArchiveLimit then raise EPkgError.Create('File exceeds size cap: ' + Filename);
     SetLength(Result, S.Size);
@@ -544,13 +578,31 @@ begin
   WriteText(Filename, Data.FormatJSON);
 end;
 
+{ SHA-256 of a stream in lower-case hexadecimal.  The stream is fed in
+  pieces here, because TSHA256.Stream of FPC 3.2 reads into the wrong place. }
+function HashStream(Stream: TStream): string;
+var
+  Hash: TSHA256;
+  Buffer: array[0..65535] of byte;
+  N, I: integer;
+begin
+  Hash.Init;
+  repeat
+    N := Stream.Read(Buffer, SizeOf(Buffer));
+    if N > 0 then Hash.Update(@Buffer[0], N);
+  until N <= 0;
+  Hash.Final;
+  Result := '';
+  for I := Low(Hash.Digest) to High(Hash.Digest) do Result := Result + LowerCase(IntToHex(Hash.Digest[I], 2));
+end;
+
 function HashText(const S: string): string;
 var
   Stream: TStringStream;
 begin
   Stream := TStringStream.Create(S);
   try
-    Result := LowerCase(TSHA256.StreamHexa(Stream));
+    Result := HashStream(Stream);
   finally
     Stream.Free;
   end;
@@ -560,9 +612,9 @@ function HashFile(const Filename: string): string;
 var
   Stream: TFileStream;
 begin
-  Stream := TFileStream.Create(Filename, fmOpenRead or fmShareDenyWrite);
+  Stream := OpenForReading(Filename);
   try
-    Result := LowerCase(TSHA256.StreamHexa(Stream));
+    Result := HashStream(Stream);
   finally
     Stream.Free;
   end;
@@ -628,7 +680,8 @@ end;
 
 function NativePath(const S: string): string;
 begin
-  Result := StringReplace(S, '\', PathDelim, [rfReplaceAll]);
+  // Both slashes become the one this system uses.
+  Result := StringReplace(StringReplace(S, '\', PathDelim, [rfReplaceAll]), '/', PathDelim, [rfReplaceAll]);
 end;
 
 function AbsoluteFrom(const S, Base: string): string;
@@ -781,6 +834,11 @@ end;
 
 initialization
   InitCriticalSection(StateGuard);
+  {$ifdef windows}
+  // Names and text here are UTF-8.  Windows would read them as its own code page.
+  SetMultiByteConversionCodePage(CP_UTF8);
+  SetMultiByteRTLFileSystemCodePage(CP_UTF8);
+  {$endif}
 
 finalization
   DoneCriticalSection(StateGuard);
