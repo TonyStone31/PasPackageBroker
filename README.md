@@ -124,7 +124,9 @@ or problem, with a button that copies the list.
 
 A question about something you pressed, such as installing a package the
 site has not reviewed or removing one, takes the place of the row of
-buttons it came from until you answer it. So does a failure. The log at the
+buttons it came from until you answer it. So does a failure. A question
+is about the installation it was asked for: choosing another one, or
+starting another step, withdraws it, and the log says so. The log at the
 bottom has every step, every lazbuild command and lazbuild's own output as
 it comes, a line each, colored by kind: errors red, warnings and questions
 amber, results green, commands and downloads teal, compiler output gray with
@@ -132,9 +134,14 @@ its errors, warnings and hints in their colors. Copying from it gives plain
 text. "Send log..." beside it sends the end of the log to a catalog site, so
 the people who look after the catalog can see what went wrong: the dialog
 shows the exact text first, with your home folder written as `~` and stored
-tokens taken out, and you can cut anything from it. After a step fails the
-window offers the same, with a note filled in. "Don't ask again" stops the
-offer, and the Sites dialog turns it back on.
+tokens taken out, and you can cut anything from it. Your note and the line
+about the system are cleaned the same way. The dialog names everything
+else that goes with it: the program's name and version, the system line
+(operating system, processor, window system and the chosen installation),
+and your API token for that site when one is stored. What you cut stays
+cut when you choose another site. After a step fails the window offers the
+same, with a note filled in. "Don't ask again" stops the offer, and the
+Sites dialog turns it back on.
 
 Keys: F1 or "About" at the top right shows the version, the license and
 where to report a fault. Ctrl+F puts the cursor in the search box, Escape clears it, and Down
@@ -255,24 +262,44 @@ put the site in front: a quoted
 ### A package that several projects carry
 
 Many projects keep a copy of a common package in their own repository, so
-a required package can be offered by dozens of entries. The install takes
-one of them and says which and why:
+a required package can be offered by dozens of entries. A requirement is
+met without a question only by a project the site has reviewed, by what
+your Lazarus already links, or by a choice of your own. The install says
+for every requirement where it comes from and whether that project is
+reviewed:
 
 ```
-Requirement laz_synapse: taking it from synapse (github.com/owner/synapse); 46 other projects carry a copy. Chosen because the project is named for the package. Name another with --provider laz_synapse=<key>
+Requirement laz_synapse: from synapse (github.com/owner/synapse), reviewed by its site; 46 other projects carry a copy. Chosen because the project is named for the package. Name another with --provider laz_synapse=<key>
 ```
 
-The order: an entry of the same site as the package you asked for, and a
-reviewed entry before one that is not. Then never one whose build reports
-fail with your installation while another works. Then the project that is
-named for the package (`synapse` for `laz_synapse`: `laz`, `lazarus`,
-`pkg`, `package` and `dsgn` at either end are set aside). Then one that
-works with your installation before an untested one. Then the one with
-more ratings, interest, installs and stars.
-`--provider <package>=<key>` settles it yourself and can be given more
-than once. The choice is in the JSON plan as `provider_choices`. An entry
-chosen this way is still asked about when it is not reviewed or comes
-from another site.
+When only projects the site has not reviewed carry it, nothing is taken
+by itself. The window asks in place of the install buttons which project
+to take; the command line stops and lists them. Each is listed with its
+key, stars, whether it builds or fails with your installation, and
+whether it is named for the package or carries a copy, the first in the
+order below first:
+
+```
+Only projects their site has not reviewed carry laz_synapse, which myapp needs. Nothing was fetched or linked. The projects:
+  github.com/owner/laz_synapse  laz_synapse  210 stars  not tested with this installation  named for the package  (first in the usual order)
+  github.com/other/book-examples  book-examples  52 stars  builds with this installation  carries a copy
+```
+
+The answer, or a project named with `--provider <package>=<key>`, is kept
+for that installation, so it is asked once. `--provider` can be given more
+than once. `--allow-unreviewed` takes the first in the order and the log
+says which and why. The JSON plan lists each requirement under
+`requirements`, those from the catalog under `provider_choices`, and the
+open questions under `provider_questions`.
+
+The order: a reviewed entry before one that is not, and an entry of the
+same site as the package you asked for before one of another site. Then
+never one whose build reports fail with your installation while another
+works. Then the project that is named for the package (`synapse` for
+`laz_synapse`: `laz`, `lazarus`, `pkg`, `package` and `dsgn` at either
+end are set aside). Then the one with the most stars. Then one that works
+with your installation before an untested one. Then the one with more
+ratings, interest and installs.
 
 ### A package your Lazarus already has
 
@@ -501,7 +528,8 @@ question. `--yes` does not.
 - The SHA-256 of the zip, or of the folder's files, is computed and
   recorded. It also names the release, since there is no commit.
 - A folder is copied into the packages folder, without `.git`, `.svn` and
-  `.hg`. Links are left out, as in an archive.
+  `.hg`. Links are left out. An archive that holds a link is refused and
+  the link named: the package would be incomplete without what it points to.
 - Every rule for archives and for package files applies, and the questions
   about build commands are asked as for any install.
 - The package files are found by the program. When there are several, it
@@ -565,6 +593,9 @@ questions are asked before that happens. `--yes` answers none of them.
   another site than the package you asked for, are named before anything is
   downloaded. `--allow-unreviewed` answers yes. A dependency is looked for
   in the package's own site first.
+- A requirement that only projects the site has not reviewed carry is not
+  met by itself: you choose the project, once for each installation.
+  `--provider` names it, `--allow-unreviewed` takes the first in the order.
 - Before lazbuild compiles, every package file in the downloaded archive is
   read, not only the ones the index lists. A build command, a compiler
   program of its own and build macros (which can add any compiler option)
@@ -733,7 +764,10 @@ right after, or Windows refuses to open or start a file because it holds a
 virus (Windows errors 225 and 226; every unpacked file is opened once more
 to let the scanner look at it), the install stops, what was unpacked
 for it is deleted, nothing is linked, and the message names the file and
-the package. On Windows, Windows Security lists the finding under
+the package. A file that is held by another program for a moment is waited
+for. A file that is gone or has another size without such an error stops
+the install the same way, and the message says what happened and that an
+antivirus may have done it. On Windows, Windows Security lists the finding under
 Protection history. If PasPackageBroker or ppb itself is gone after an
 install, look there too: it was most likely removed together with a
 package's files.

@@ -21,9 +21,20 @@ type
   end;
 
   // A question the notice bar is asking.
+  { A question about a step and what the step needs when it is answered:
+    the installation it was asked for among them, so a later change of
+    installation cannot redirect it. }
   TPcwAsk = record
     Entry, Title: string;
     Compile: boolean;
+    // Owned copy of the installation, and its words.
+    Build: TBuild;
+    Target: string;
+    // A step to start again once a project is chosen for a requirement.
+    Kind: TPcwJobKind;
+    Ref: string;
+    Options: TInstallOptions;
+    Question: TJSONObject;
   end;
 
   TPcwMainForm = class(TForm)
@@ -169,12 +180,14 @@ type
     FBusyShown: string;
     FCountAsked: boolean;
     FVersionsRow: integer;
-    FInstallAsk, FRemoveAsk: TPcwAsk;
+    FInstallAsk, FRemoveAsk, FProviderAsk: TPcwAsk;
+    // The projects chosen for requirements in the selected installation, package=identity.
+    FSavedProviders: TStringList;
     FIDEFirst: boolean;
     // The bar whose first answer is to get the keys once it shows.
     FFocusWanted: TInfoBar;
-    // The log as plain text, a line each, for sending.
-    FLogPlain: TStringList;
+    // The log as plain text, a line each, for sending, and as the memo's lines, to fill it again after a cut.
+    FLogPlain, FLogHTML: TStringList;
     // What a failure offer of the log names: the site and the note.
     FFailSite, FFailNote: string;
     // The bar a failure is shown in: under the buttons that started the step.
@@ -199,6 +212,11 @@ type
     function OutdatedRow(Row: TJSONObject): TJSONObject;
     function TargetText(B: TBuild): string;
     function NewJob(Kind: TPcwJobKind): TPcwJob;
+    function NewJobFor(Kind: TPcwJobKind; const Asked: TPcwAsk): TPcwJob;
+    procedure Capture(var Asked: TPcwAsk; B: TBuild);
+    procedure DropQuestions(const Why: string);
+    procedure AskProvider(Job: TPcwJob);
+    function ProviderLine(O: TJSONObject): string;
     procedure Start(Job: TPcwJob);
     procedure JobDone(Job: TPcwJob);
     function ConfirmCommands(Commands: TJSONArray): boolean;
@@ -266,8 +284,8 @@ type
     procedure FromClick(Sender: TObject);
     function ChoosePackages(Names: TStrings): boolean;
     procedure AskUnits;
-    procedure RunInstall(const Entry, Title: string; Compile, IDE: boolean);
-    procedure RunRemove(const Entry, Title: string);
+    procedure RunInstall(const Entry, Title: string; Compile, IDE: boolean; const Asked: TPcwAsk);
+    procedure RunRemove(const Entry, Title: string; const Asked: TPcwAsk);
   end;
 
 var
@@ -277,7 +295,7 @@ implementation
 
 uses
   {$IFDEF LCLGTK3}LazGObject2, LazGLib2, LazGdk3, LazGtk3, gtk3widgets,{$ENDIF} LCLIntf, Clipbrd, Math, StrUtils, jsonparser, pcPortfolio, pcwSites, pcwAddBuild, pcwReport, pcwFrom, pcwLook, pcwPortfolio, pcwAbout, pcwSendLog,
-  InterfaceBase, LCLPlatformDef;
+  InterfaceBase, LCLPlatformDef, LazUTF8;
 
   {$R *.lfm}
 
@@ -297,6 +315,10 @@ const
   LogLimit = 20000;
   // "Works with yours" is the first view once this many entries qualify.
   EnoughReports = 10;
+  // The answer of the first project button in the question about a requirement; the next ones follow.
+  ProviderAnswer = 100;
+  // How many projects that question offers as buttons.
+  ProviderButtons = 4;
 
 { A color between A and B: 0 gives A, 1 gives B. }
 function Plural(N: int64; const One, Many: string): string;
@@ -574,6 +596,7 @@ begin
   end;
   FShown := TFPList.Create;
   FLogPlain := TStringList.Create;
+  FLogHTML := TStringList.Create;
   FBuilds := TObjectList.Create(True);
   FCurrent := -1;
   FToldUpdates := -1;
@@ -710,6 +733,7 @@ begin
   FInstalledPicture.Free;
   FShown.Free;
   FLogPlain.Free;
+  FLogHTML.Free;
   FCatalog.Free;
   FBuilds.Free;
   FKnown.Free;
@@ -724,6 +748,11 @@ begin
   FReadmeAsked.Free;
   FPictures.Free;
   FPicturesWanted.Free;
+  FSavedProviders.Free;
+  FInstallAsk.Build.Free;
+  FRemoveAsk.Build.Free;
+  FProviderAsk.Build.Free;
+  FProviderAsk.Question.Free;
 end;
 
 procedure TPcwMainForm.FormCloseQuery(Sender: TObject; var CanClose: boolean);
@@ -841,12 +870,29 @@ begin
   AddLogAs(lkInfo, S);
 end;
 
+{ The last Count lines of List, in one go. }
+procedure KeepLast(List: TStringList; Count: integer);
+var
+  Kept: TStringList;
+  I: integer;
+begin
+  if List.Count <= Count then Exit;
+  Kept := TStringList.Create;
+  try
+    Kept.Capacity := Count;
+    for I := List.Count - Count to List.Count - 1 do Kept.Add(List[I]);
+    List.Assign(Kept);
+  finally
+    Kept.Free;
+  end;
+end;
+
 { Each line of S as a line of the log, in the color of its kind.  Lines
   that come together are laid out once, when the window is next idle. }
 procedure TPcwMainForm.AddLogAs(Kind: TLogKind; const S: string);
 var
   Lines: TStringList;
-  Line: string;
+  Line, Html: string;
 begin
   {$IFDEF UNIX}
   // Timing lines also go to standard error, where a script can read them.
@@ -862,15 +908,26 @@ begin
   try
     // Control characters are shown as codes, as on the command line.
     SplitLines(Printable(S, True), Lines);
-    for Line in Lines do Log.Append(LogLineHTML(Kind, Line));
+    for Line in Lines do
+    begin
+      Html := LogLineHTML(Kind, Line);
+      Log.Append(Html);
+      FLogHTML.Add(Html);
+    end;
     FLogPlain.AddStrings(Lines);
   finally
     Lines.Free;
   end;
-  // A long log keeps its newest lines.
+  // A long log keeps its newest half.  The memo takes a line out of its
+  // top in time that grows with its length, so it is filled again at once
+  // (2,000 lines one by one took 2.3 s, 18,000 put back 0.5 s).
   if Log.Count > LogLimit then
-    while Log.Count > LogLimit - LogLimit div 10 do Log.DeleteBlock(0);
-  while FLogPlain.Count > LogLimit do FLogPlain.Delete(0);
+  begin
+    KeepLast(FLogHTML, LogLimit div 2);
+    KeepLast(FLogPlain, LogLimit div 2);
+    Log.Clear;
+    for Line in FLogHTML do Log.Append(Line);
+  end;
 end;
 
 { The lines added since the last call are laid out, and the newest stays
@@ -913,6 +970,7 @@ function TPcwMainForm.BarFor(const Key: string): TInfoBar;
 begin
   if (Key = 'install') or (Key = 'count') or (Key = 'include') then Result := DetailBar
   else if (Key = 'remove') or (Key = 'rollback') or (Key = 'retained') then Result := InstalledBar
+  else if Key = 'provider' then Result := SideBar(FProviderAsk.Kind)
   else if (Key = 'failed') and (FFailBar <> nil) then Result := FFailBar
   else
     Result := NoticeBar;
@@ -939,9 +997,9 @@ end;
 { Whether the bar holds a question that the buttons above it wait for. }
 function TPcwMainForm.Waiting(Bar: TInfoBar): boolean;
 begin
-  if Bar = DetailBar then Result := Bar.Has('install')
+  if Bar = DetailBar then Result := Bar.Has('install') or Bar.Has('provider')
   else
-    Result := Bar.Has('remove') or Bar.Has('rollback');
+    Result := Bar.Has('remove') or Bar.Has('rollback') or Bar.Has('provider');
 end;
 
 { The first answer of the newest question in the bar gets the keys. }
@@ -1067,6 +1125,7 @@ procedure TPcwMainForm.NoticeAnswer(Sender: TObject; const Key: string; Answer: 
 var
   I: integer;
   Job: TPcwJob;
+  O: TJSONObject;
 begin
   if Key = 'gone' then
   try
@@ -1100,7 +1159,7 @@ begin
   end
   else if (Key = 'rollback') and (Answer = mrYes) and not Busy then
   begin
-    Job := NewJob(jkRollback);
+    Job := NewJobFor(jkRollback, FRemoveAsk);
     Job.Entry := FRemoveAsk.Entry;
     Job.Title := FRemoveAsk.Title;
     AddLogAs(lkStep, 'Roll ' + Job.Title + ' back in ' + Job.Target + '.');
@@ -1138,9 +1197,33 @@ begin
     Log.SetFocus;
     Log.ScrollTo(MaxInt);
   end
-  else if (Key = 'install') and (Answer = mrYes) then RunInstall(FInstallAsk.Entry, FInstallAsk.Title, FInstallAsk.Compile, False)
-  else if (Key = 'remove') and (Answer = mrYes) then RunRemove(FRemoveAsk.Entry, FRemoveAsk.Title)
-  else if (Key = 'retained') and (Answer = mrRetry) then RunRemove(FRemoveAsk.Entry, FRemoveAsk.Title)
+  else if (Key = 'install') and (Answer = mrYes) then RunInstall(FInstallAsk.Entry, FInstallAsk.Title, FInstallAsk.Compile, False, FInstallAsk)
+  else if (Key = 'remove') and (Answer = mrYes) then RunRemove(FRemoveAsk.Entry, FRemoveAsk.Title, FRemoveAsk)
+  else if (Key = 'retained') and (Answer = mrRetry) then RunRemove(FRemoveAsk.Entry, FRemoveAsk.Title, FRemoveAsk)
+  else if (Key = 'provider') and (FProviderAsk.Question <> nil) then
+  begin
+    if (Answer >= ProviderAnswer) and (Answer - ProviderAnswer < FProviderAsk.Question.Arrays['candidates'].Count) and not Busy then
+    try
+      O := FProviderAsk.Question.Arrays['candidates'].Objects[Answer - ProviderAnswer];
+      if (FProviderAsk.Build <> nil) and (FProviderAsk.Build.Directory = '') then SaveProvider(nil, FProviderAsk.Question.Get('package', ''), O.Get('identity', ''))
+      else
+        SaveProvider(FProviderAsk.Build, FProviderAsk.Question.Get('package', ''), O.Get('identity', ''));
+      AddLogAs(lkStep, 'Take ' + FProviderAsk.Question.Get('package', '') + ' from ' + Printable(O.Get('name', '')) + ' (' +
+        Printable(O.Get('key', '')) + ') in ' + FProviderAsk.Target + ', from now on.');
+      if (SelectedBuild <> nil) and (FProviderAsk.Build <> nil) and (SelectedBuild.Identity = FProviderAsk.Build.Identity) then
+        if FSavedProviders <> nil then FSavedProviders.Values[FProviderAsk.Question.Get('package', '')] := O.Get('identity', '');
+      Job := NewJobFor(FProviderAsk.Kind, FProviderAsk);
+      Job.Entry := FProviderAsk.Entry;
+      Job.Title := FProviderAsk.Title;
+      Job.Ref := FProviderAsk.Ref;
+      Job.Options := FProviderAsk.Options;
+      Start(Job);
+    except
+      on E: Exception do AddLogAs(lkError, 'Error: ' + E.Message);
+    end
+    else
+      AddLogAs(lkWarning, 'Canceled: no project was chosen for ' + FProviderAsk.Question.Get('package', '') + '. Nothing was fetched or linked.');
+  end
   else if Key = 'closing' then
   begin
     FClosing := False;
@@ -1196,12 +1279,77 @@ begin
   end;
   // Files an antivirus took away: the site may want to hide the project.
   if Pos('it may carry malware', Job.Error) > 0 then FFailNote := 'Antivirus removed files from ' + Job.Title + Tagged
+  else if Pos('An antivirus may have removed', Job.Error) > 0 then FFailNote := 'Files of ' + Job.Title + Tagged + ' were gone after unpacking'
   else
     FFailNote := What + Tagged + ' failed: ' + FirstLine(Job.Error);
   FFailNote[1] := UpCase(FFailNote[1]);
   FFailBar := SideBar(Job.Kind);
   Ask('The ' + What + ' failed: ' + WithStop(FirstLine(Job.Error)) + ' Send the log to ' + SiteHost(FFailSite) + ' so it can be looked at?', mtError,
     [mrOk, 'Send log...', mrYes, 'Show log', mrNo, 'Not now', mrIgnore, 'Don''t ask again'], 'failed');
+end;
+
+{ One project that carries a required package, as the question and the
+  About page name it. }
+function TPcwMainForm.ProviderLine(O: TJSONObject): string;
+begin
+  Result := Printable(O.Get('name', '')) + ' (' + Printable(O.Get('key', '')) + '), ' + Plural(O.Get('stars', int64(0)), 'star', 'stars');
+  if O.Get('tested', '') = 'works' then Result := Result + ', builds with this installation'
+  else if O.Get('tested', '') = 'fails' then Result := Result + ', fails with this installation'
+  else
+    Result := Result + ', not tested with it';
+  if O.Get('named', False) then Result := Result + ', named for the package'
+  else
+    Result := Result + ', carries a copy';
+end;
+
+{ Only projects the site has not reviewed carry a package the step needs:
+  the user picks one in the row of buttons the step came from.  The
+  ranking's pick is first and has the keys.  The answer is kept for the
+  installation, and the step starts again. }
+procedure TPcwMainForm.AskProvider(Job: TPcwJob);
+var
+  Candidates: TJSONArray;
+  I, Shown: integer;
+  Words: string;
+  Captions: array of string;
+  Buttons: array of TVarRec;
+begin
+  FProviderAsk.Kind := Job.Kind;
+  FProviderAsk.Entry := Job.Entry;
+  FProviderAsk.Title := Job.Title;
+  FProviderAsk.Ref := Job.Ref;
+  FProviderAsk.Options := Job.Options;
+  FreeAndNil(FProviderAsk.Build);
+  FProviderAsk.Build := CopyBuild(Job.Build);
+  FProviderAsk.Target := Job.Target;
+  FreeAndNil(FProviderAsk.Question);
+  FProviderAsk.Question := TJSONObject(Job.Question.Clone);
+  Candidates := FProviderAsk.Question.Arrays['candidates'];
+  Shown := Min(Candidates.Count, ProviderButtons);
+  Words := 'Only projects the site has not reviewed carry ' + Printable(FProviderAsk.Question.Get('package', '')) + ', which ' +
+    Printable(FProviderAsk.Question.Get('entry', '')) + ' needs. Which one should ' + FProviderAsk.Target + ' take it from? ' + 'The choice is kept for that installation.';
+  for I := 0 to Shown - 1 do Words := Words + LineEnding + IntToStr(I + 1) + '. ' + ProviderLine(Candidates.Objects[I]);
+  if Candidates.Count > Shown then Words := Words + LineEnding + Plural(Candidates.Count - Shown, 'more project carries', 'more projects carry') + ' it, listed in the log.';
+  // The whole list goes to the log when the question cannot hold it.
+  if Candidates.Count > Shown then
+    for I := 0 to Candidates.Count - 1 do AddLogAs(lkInfo, '  ' + IntToStr(I + 1) + '. ' + ProviderLine(Candidates.Objects[I]));
+  SetLength(Captions, Shown + 1);
+  SetLength(Buttons, 2 * (Shown + 1));
+  for I := 0 to Shown - 1 do
+  begin
+    Captions[I] := 'Take ' + IntToStr(I + 1) + ': ' + Printable(Candidates.Objects[I].Get('name', ''));
+    if UTF8Length(Captions[I]) > 40 then Captions[I] := UTF8Copy(Captions[I], 1, 39) + '…';
+    Buttons[2 * I].VType := vtInteger;
+    Buttons[2 * I].VInteger := ProviderAnswer + I;
+    Buttons[2 * I + 1].VType := vtAnsiString;
+    Buttons[2 * I + 1].VAnsiString := Pointer(Captions[I]);
+  end;
+  Captions[Shown] := 'Cancel';
+  Buttons[2 * Shown].VType := vtInteger;
+  Buttons[2 * Shown].VInteger := mrCancel;
+  Buttons[2 * Shown + 1].VType := vtAnsiString;
+  Buttons[2 * Shown + 1].VAnsiString := Pointer(Captions[Shown]);
+  Ask(Words, mtWarning, Buttons, 'provider');
 end;
 
 { The Send log dialog for the button by the log. }
@@ -1231,12 +1379,14 @@ begin
     end;
     Chosen := Site;
     Words := Note;
-    if not AskSendLog(Self, Sites, Chosen, Words, FLogPlain.Text, Body) then Exit;
+    // Made before the dialog, which shows it as it goes.
+    System := {$I %FPCTARGETOS%} + ' ' + {$I %FPCTARGETCPU%} + ', ' + LCLPlatformDisplayNames[WidgetSet.LCLPlatform];
+    if SelectedBuild <> nil then System := System + ', ' + TargetText(SelectedBuild);
+    System := CleanForSending(System);
+    if not AskSendLog(Self, Sites, Chosen, Words, System, FLogPlain.Text, Body) then Exit;
   finally
     Sites.Free;
   end;
-  System := {$I %FPCTARGETOS%} + ' ' + {$I %FPCTARGETCPU%} + ', ' + LCLPlatformDisplayNames[WidgetSet.LCLPlatform];
-  if SelectedBuild <> nil then System := System + ', ' + TargetText(SelectedBuild);
   Job := NewJob(jkSendLog);
   Job.Ref := Chosen;
   Job.Name := System;
@@ -1266,10 +1416,46 @@ begin
   Result.Target := TargetText(SelectedBuild);
 end;
 
+{ A job for the installation a question was asked for, whichever is selected now. }
+function TPcwMainForm.NewJobFor(Kind: TPcwJobKind; const Asked: TPcwAsk): TPcwJob;
+begin
+  Result := TPcwJob.Create(Kind);
+  Result.Options := Default(TInstallOptions);
+  Result.Build := CopyBuild(Asked.Build);
+  Result.Target := Asked.Target;
+end;
+
+procedure TPcwMainForm.Capture(var Asked: TPcwAsk; B: TBuild);
+begin
+  FreeAndNil(Asked.Build);
+  Asked.Build := CopyBuild(B);
+  Asked.Target := TargetText(B);
+end;
+
+{ A question still waiting is about a state that has changed: it goes,
+  and the log says so.  Answering it later would act on the wrong thing. }
+procedure TPcwMainForm.DropQuestions(const Why: string);
+var
+  Key: string;
+  Dropped: boolean;
+begin
+  Dropped := False;
+  for Key in ['install', 'remove', 'rollback', 'retained', 'provider'] do
+    if NoticeBar.Has(Key) or DetailBar.Has(Key) or InstalledBar.Has(Key) then
+    begin
+      HideNotice(Key);
+      Dropped := True;
+    end;
+  if not Dropped then Exit;
+  AddLogAs(lkWarning, 'The question that was waiting was withdrawn: ' + Why + '. Press the button again to ask it anew.');
+  QueueNoticeChanged;
+end;
+
 procedure TPcwMainForm.Start(Job: TPcwJob);
 begin
   if not Job.Light then
   begin
+    DropQuestions('another step started');
     if Job.Kind in [jkInstall, jkUpdate, jkInstallRelease, jkRollback, jkInstallFrom, jkPortfolioInstall] then FMoving := True;
     Inc(FPending);
     HideNotice('failed');
@@ -1439,7 +1625,8 @@ begin
   UpdateControls;
   if Job.Error <> '' then
   begin
-    if Job.Declined and (Job.DeclinedWhat = 'packages') then AddLogAs(lkWarning, 'Canceled: no package file was chosen. Nothing was linked.')
+    if Job.Declined and (Job.DeclinedWhat = 'provider') and (Job.Question <> nil) then AskProvider(Job)
+    else if Job.Declined and (Job.DeclinedWhat = 'packages') then AddLogAs(lkWarning, 'Canceled: no package file was chosen. Nothing was linked.')
     else if Job.Declined and (Job.DeclinedWhat = 'sources') then AddLogAs(lkWarning, 'Canceled: the entries listed were not allowed. Nothing was fetched.')
     else if Job.Declined then AddLogAs(lkWarning, 'Canceled: the build commands were not allowed. Nothing was linked or compiled.')
     else if (Job.Kind in [jkInstall, jkUpdate, jkRemove, jkInstallRelease, jkRollback, jkInstallFrom, jkPortfolioInstall]) and OfferSendLog then
@@ -1560,6 +1747,9 @@ begin
   begin
     FRemoveAsk.Entry := Job.Entry;
     FRemoveAsk.Title := Job.Title;
+    FreeAndNil(FRemoveAsk.Build);
+    FRemoveAsk.Build := CopyBuild(Job.Build);
+    FRemoveAsk.Target := Job.Target;
     Ask(RetainedText(Job.Notes, Job.Target), mtWarning, [mrRetry, 'Remove again', mrCancel, 'Close'], 'retained');
   end;
   // Newer releases are announced once per count.
@@ -1758,6 +1948,8 @@ begin
       for I := 0 to Found.Count - 1 do
       begin
         E := TCatalogEntry(Found[I]);
+        // A project with no package file is no package, also when a unit search names it.
+        if E.Packages.Count = 0 then Continue;
         if not (E.Offered or UnreviewedCheck.Checked) then Continue;
         if TestedCombo.ItemIndex <> FilterAll then
         begin
@@ -1937,8 +2129,18 @@ var
   Job: TPcwJob;
 begin
   B := SelectedBuild;
+  DropQuestions('another installation was chosen');
   FWidgetset := '';
   if (B <> nil) and (B.Directory <> '') then FWidgetset := B.DefaultWidgetset;
+  FreeAndNil(FSavedProviders);
+  try
+    // A compiler alone is the engine's use without a build.
+    if (B <> nil) and (B.Directory = '') then FSavedProviders := SavedProviders(nil)
+    else
+      FSavedProviders := SavedProviders(B);
+  except
+    on E: Exception do AddLogAs(lkError, 'Error: ' + E.Message);
+  end;
   FreeAndNil(FKnown);
   FreeAndNil(FInstalled);
   FreeAndNil(FOutdated);
@@ -2783,12 +2985,13 @@ var
             Dep := nil;
             for K := 0 to E.Packages.Count - 1 do
               if SameText(TCatalogPackage(E.Packages[K]).Name, R.Name) then Note := 'comes with this project';
-            if Note <> 'comes with this project' then Dep := ChooseProvider(FCatalog, R.Name, R.Minimum, E.Site, B, FWidgetset, nil, Others, Why);
+            if Note <> 'comes with this project' then Dep := ChooseProvider(FCatalog, R.Name, R.Minimum, E.Site, B, FWidgetset, nil, Others, Why, FSavedProviders);
             if Dep <> nil then
             begin
               Note := 'will be fetched with ' + Dep.Entry.Name;
               if Others > 0 then Note := Note + ' (' + OthersText(Others) + ')';
-              if not Dep.Entry.Offered then Note := Note + ', not reviewed yet';
+              if Why = 'you chose it before' then Note := Note + ', as you chose'
+              else if not Dep.Entry.Offered then Note := Note + ', not reviewed yet: an install asks which project to take';
               if Dep.Entry.Site <> E.Site then Note := Note + ', from another site';
             end;
             Inc(Result, Marked(X, Result, FetchMark, Mix(clWindowText, clHighlight, 0.75), Needs, Note));
@@ -2992,14 +3195,32 @@ begin
         ' ' + Printable(O.Get('version', '')) + ' from a folder of your own: ' + Printable(O.Get('path', '')) +
         '. An install asks first whether the catalog''s copy takes its place.', Fore));
     end;
-  // A required package that several projects carry: which one an install takes.
+  // Where each required package from the catalog comes from, and whether that project is reviewed.
   if Planned and (FPlan.Get('provider_choices', TJSONArray(nil)) <> nil) then
     for I := 0 to FPlan.Arrays['provider_choices'].Count - 1 do
     begin
       O := FPlan.Arrays['provider_choices'].Objects[I];
+      if O.Get('ask', False) then
+      begin
+        // Only copies the site has not looked at carry it: the install asks which.
+        Put(M, Y, WarnMark, Mix(clWindowText, AmberBase, 0.8));
+        Words := Printable(O.Get('package', '')) + ' is carried only by projects the site has not reviewed (' + IntToStr(O.Get('others', 0) + 1) +
+          '). An install asks which one to take, with ' + Printable(O.Get('name', '')) + ' first, and keeps the answer for ' + TargetText(B) + '.';
+        Inc(Y, Wrapped(M + Scale96ToFont(22), Y, W - 2 * M - Scale96ToFont(22), 3, Words, Fore));
+        Continue;
+      end;
       Put(M, Y, FetchMark, Mix(clWindowText, clHighlight, 0.75));
-      Inc(Y, Wrapped(M + Scale96ToFont(22), Y, W - 2 * M - Scale96ToFont(22), 2, Printable(O.Get('package', '')) + ' comes from ' +
-        Printable(O.Get('name', '')) + ', because ' + O.Get('reason', '') + '. ' + OthersText(O.Get('others', 0)) + '.', Fore));
+      Words := Printable(O.Get('package', '')) + ' comes from ' + Printable(O.Get('name', ''));
+      if O.Get('reviewed', False) then Words := Words + ', reviewed'
+      else
+        Words := Words + ', not reviewed yet';
+      if O.Get('how', '') = 'saved' then Words := Words + ', as you chose before.'
+      else if O.Get('how', '') = 'you' then Words := Words + ', as you named it.'
+      else if O.Get('others', 0) > 0 then Words := Words + ', because ' + O.Get('reason', '') + '.'
+      else
+        Words := Words + '.';
+      if O.Get('others', 0) > 0 then Words := Words + ' ' + OthersText(O.Get('others', 0)) + '.';
+      Inc(Y, Wrapped(M + Scale96ToFont(22), Y, W - 2 * M - Scale96ToFont(22), 2, Words, Fore));
     end;
   Inc(Y, Scale96ToFont(6));
   if Draw then
@@ -3219,7 +3440,7 @@ end;
   A question about the buttons stands in their place until answered. }
 procedure TPcwMainForm.LayoutDetail;
 var
-  W, X, Y, H, Gap, Line, RowTop, Tall: integer;
+  W, X, Y, H, Gap, Line, RowTop, Tall, Group: integer;
   Bitmap: TBitmap;
   IDEFirst: boolean;
 
@@ -3263,8 +3484,14 @@ begin
     Y := SummaryLabel.Top + SummaryLabel.Height + Scale96ToFont(12);
     RowTop := Y;
     if IDEFirst then Place(IDEButton, Wide(IDEButton), False);
-    // The install button and its arrow are one unit.
-    Place(PrimaryButton, Min(Wide(PrimaryButton) + Scale96ToFont(4), W - Scale96ToFont(34)), True);
+    // The install button and its arrow are one unit: they go to the next row together.
+    Group := Min(Wide(PrimaryButton) + Scale96ToFont(4), W - Scale96ToFont(34));
+    if PrimaryButton.Visible and (X > 0) and (X + Group + Scale96ToFont(1) + Scale96ToFont(32) > W) then
+    begin
+      X := 0;
+      Inc(Y, H + Scale96ToFont(8));
+    end;
+    Place(PrimaryButton, Group, True);
     Inc(X, Scale96ToFont(1));
     Place(TargetButton, Scale96ToFont(32), False);
     Place(CompileButton, Wide(CompileButton), False);
@@ -3844,6 +4071,7 @@ begin
   if (Row = nil) or (SelectedBuild = nil) or Busy or (Row.Get('rollback_tag', '') = '') then Exit;
   FRemoveAsk.Entry := Row.Get('site', '') + '|' + Row.Get('key', '');
   FRemoveAsk.Title := Row.Get('entry', '');
+  Capture(FRemoveAsk, SelectedBuild);
   Ask('Roll ' + FRemoveAsk.Title + ' back to ' + Row.Get('rollback_tag', '') + ' in ' + TargetText(SelectedBuild) + '?', mtConfirmation,
     [mrYes, 'Roll back', mrCancel, 'Cancel'], 'rollback');
 end;
@@ -4411,9 +4639,11 @@ begin
     Body := Body + 'Lazarus folder: ' + B.Directory + LineEnding + 'Config folder: ' + B.Config + LineEnding + LineEnding +
       'The rebuild can take several minutes. Close that IDE first.';
     if QuestionDlg('Rebuild the Lazarus IDE?', Body, mtWarning, [mrYes, 'Rebuild the IDE', mrCancel, 'Cancel', 'IsDefault'], 0) <> mrYes then Exit;
-    RunInstall(E.Identity, E.Name, False, True);
+    Capture(FInstallAsk, B);
+    RunInstall(E.Identity, E.Name, False, True, FInstallAsk);
     Exit;
   end;
+  Capture(FInstallAsk, B);
   if Confirm or not E.Offered then
   begin
     FInstallAsk.Entry := E.Identity;
@@ -4425,17 +4655,17 @@ begin
       Ask('Install ' + E.Name + ' into ' + TargetText(B) + '?', mtConfirmation, [mrYes, 'Install', mrCancel, 'Cancel'], 'install');
     Exit;
   end;
-  RunInstall(E.Identity, E.Name, Compile, False);
+  RunInstall(E.Identity, E.Name, Compile, False, FInstallAsk);
 end;
 
-procedure TPcwMainForm.RunInstall(const Entry, Title: string; Compile, IDE: boolean);
+procedure TPcwMainForm.RunInstall(const Entry, Title: string; Compile, IDE: boolean; const Asked: TPcwAsk);
 var
   B: TBuild;
   Job: TPcwJob;
 begin
-  B := SelectedBuild;
+  B := Asked.Build;
   if (B = nil) or Busy then Exit;
-  Job := NewJob(jkInstall);
+  Job := NewJobFor(jkInstall, Asked);
   Job.Entry := Entry;
   Job.Title := Title;
   Job.Options.Compile := Compile;
@@ -4481,18 +4711,19 @@ begin
   if (Row = nil) or (B = nil) or Busy then Exit;
   FRemoveAsk.Entry := Row.Get('site', '') + '|' + Row.Get('key', '');
   FRemoveAsk.Title := Row.Get('entry', '');
+  Capture(FRemoveAsk, B);
   Ask('Remove ' + FRemoveAsk.Title + ' from ' + TargetText(B) + '?', mtConfirmation, [mrYes, 'Remove', mrCancel, 'Cancel'], 'remove');
 end;
 
-procedure TPcwMainForm.RunRemove(const Entry, Title: string);
+procedure TPcwMainForm.RunRemove(const Entry, Title: string; const Asked: TPcwAsk);
 var
   Job: TPcwJob;
 begin
-  if (SelectedBuild = nil) or Busy then Exit;
-  Job := NewJob(jkRemove);
+  if (Asked.Build = nil) or Busy then Exit;
+  Job := NewJobFor(jkRemove, Asked);
   Job.Entry := Entry;
   Job.Title := Title;
-  AddLogAs(lkStep, 'Remove ' + Title + ' from ' + TargetText(SelectedBuild) + '.');
+  AddLogAs(lkStep, 'Remove ' + Title + ' from ' + Asked.Target + '.');
   Start(Job);
 end;
 

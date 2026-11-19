@@ -36,8 +36,11 @@ type
     Declined: boolean;
     // An install left nothing to link: every package stayed as it was.
     NothingDone: boolean;
-    // What was declined: 'commands' or 'sources'.
+    // What was declined: 'commands', 'sources', 'packages', or 'provider'
+    // when a required package needs the user's choice of project.
     DeclinedWhat: string;
+    // That choice: package, entry and candidates, as the engine asked.  Owned.
+    Question: TJSONObject;
     Notes: TStringList;
     // The text a job made: a portfolio.
     Text: string;
@@ -90,6 +93,7 @@ type
     function Confirm(Commands: TJSONArray): boolean;
     function ConfirmSources(Items: TJSONArray): boolean;
     function ChoosePackages(Names: TStrings): boolean;
+    function ChooseProvider(Item: TJSONObject; out Identity: string): boolean;
     procedure AskNames;
     function Take: TPcwJob;
     procedure Run(Job: TPcwJob);
@@ -146,6 +150,7 @@ destructor TPcwJob.Destroy;
 begin
   Build.Free;
   Plan.Free;
+  Question.Free;
   Data.Free;
   Audit.Free;
   Addresses.Free;
@@ -328,6 +333,20 @@ begin
   end;
 end;
 
+{ Only projects the site has not reviewed carry a required package: the
+  job stops here, before anything is fetched, and the window asks in the
+  row of buttons which project to take.  The answer is kept for the
+  installation and the job is started again. }
+function TPcwWorker.ChooseProvider(Item: TJSONObject; out Identity: string): boolean;
+begin
+  Identity := '';
+  FreeAndNil(FCurrent.Question);
+  FCurrent.Question := TJSONObject(Item.Clone);
+  FCurrent.Declined := True;
+  FCurrent.DeclinedWhat := 'provider';
+  Result := False;
+end;
+
 const
   PictureLimit = 8 * 1024 * 1024;
 
@@ -406,6 +425,7 @@ begin
       Engine.OnConfirmSources := @ConfirmSources;
       Engine.OnConfirmReplace := @ConfirmReplace;
       Engine.OnChoosePackages := @ChoosePackages;
+      Engine.OnChooseProvider := @ChooseProvider;
       try
         case Job.Kind of
           jkAddBuild: AddBuildByHand(Job.Directory, Job.Config, Job.Name);

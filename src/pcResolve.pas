@@ -26,16 +26,23 @@ function RequirementState(Catalog: TCatalog; Known: TObjectList; const Requireme
   SynapsePkg both give synapse. }
 function CoreName(const Name: string): string;
 { The one package that meets a requirement when several entries carry
-  it, or nil when none does.  The order: an entry of Site before other
-  sites and a reviewed entry before one that is not; never one whose
-  build reports fail with Build while another works; then the entry that
-  is named for the package; then the one with the most stars; then one
-  that works with Build before an untested one; then ratings, interest
-  and installs.  Overrides
-  holds lines "package=key" that settle it.  Others is how many more
-  entries carry it, Reason says what decided. }
+  it, or nil when none does.  A reviewed entry is taken whenever one
+  carries it.  The order: a reviewed entry of Site, a reviewed entry of
+  another site, an entry of Site, any other; never one whose build
+  reports fail with Build while another works; then the entry that is
+  named for the package; then the one with the most stars; then one that
+  works with Build before an untested one; then ratings, interest and
+  installs.  Overrides holds lines "package=key" that settle it, and
+  refuses a key that does not carry it; Saved holds the same kind of
+  lines, choices kept from before, and one that no longer fits is passed
+  over.  Others is how many more entries carry it, Reason says what
+  decided.  Ranked, when given, gets every entry that carries it, the
+  chosen one first, in that order. }
 function ChooseProvider(Catalog: TCatalog; const Name, Minimum, Site: string; Build: TBuild; const Widgetset: string; Overrides: TStrings;
-  out Others: integer; out Reason: string): TCatalogPackage;
+  out Others: integer; out Reason: string; Saved: TStrings = nil; Ranked: TFPList = nil): TCatalogPackage;
+{ How well an entry is named for a package: 3 the same name, 2 the same
+  once the common words are gone, 1 one holds the other, 0 neither. }
+function NamedFor(E: TCatalogEntry; const PackageName: string): integer;
 { Of several entries that answer to the name Wanted, the one meant when
   the choice is clear: it is reviewed and the others are not, or it is
   ahead by not failing here, by being named for Wanted, or by working
@@ -50,10 +57,20 @@ function OthersText(Others: integer): string;
   no Lazarus, so only what comes with the compiler counts as present.
   Names, when given, limits the packages tried to those it lists.  A
   requirement that several entries carry is settled by ChooseProvider
-  for Build, and each such choice is added to Choices as an object with
-  package, name, key, site, others and reason. }
+  for Build.  Every requirement is added once to Choices, as an object
+  with package and from: installed (the installation has it), project
+  (the wanted entry carries it) or catalog.  One from the catalog also
+  has name, key, site, identity, reviewed, others, reason and how (you,
+  saved, ranking), and ask when only entries the site has not reviewed
+  carry it and the user has not chosen: then candidates lists them,
+  the ranking's pick first. }
 function Resolve(Catalog: TCatalog; Wanted: TCatalogEntry; Known: TObjectList; const Only: string = ''; Skipped: TStrings = nil;
-  CompilerOnly: boolean = False; Names: TStrings = nil; Build: TBuild = nil; const Widgetset: string = ''; Overrides: TStrings = nil; Choices: TJSONArray = nil): TInstallPlan;
+  CompilerOnly: boolean = False; Names: TStrings = nil; Build: TBuild = nil; const Widgetset: string = ''; Overrides: TStrings = nil;
+  Choices: TJSONArray = nil; Saved: TStrings = nil): TInstallPlan;
+{ The candidates of a requirement as the plan lists them: name, key, site,
+  identity, stars, tested (works, fails, untested with Build), named
+  (named for the package) and reviewed. }
+function CandidatesJSON(List: TFPList; const PackageName: string; Build: TBuild; const Widgetset: string): TJSONArray;
 
 implementation
 
@@ -110,7 +127,7 @@ begin
 end;
 
 function ChooseProvider(Catalog: TCatalog; const Name, Minimum, Site: string; Build: TBuild; const Widgetset: string; Overrides: TStrings;
-  out Others: integer; out Reason: string): TCatalogPackage;
+  out Others: integer; out Reason: string; Saved: TStrings = nil; Ranked: TFPList = nil): TCatalogPackage;
 type
   TRank = record
     P: TCatalogPackage;
@@ -121,7 +138,8 @@ type
 var
   List: TFPList;
   Ranks: array of TRank;
-  I, J, Best, Second: integer;
+  Swap: TRank;
+  I, J: integer;
   E: TCatalogEntry;
   Key: string;
   AnyWorks: boolean;
@@ -136,9 +154,9 @@ var
     begin
       if A.Place < B.Place then
         if A.Place = 0 then Why := 'it is a reviewed entry of the same site'
-        else if (A.Place = 1) and (B.Place > 1) then Why := 'it is an entry of the same site'
+        else if A.Place = 1 then Why := 'it is a reviewed entry'
         else
-          Why := 'it is a reviewed entry';
+          Why := 'it is an entry of the same site';
       Exit(A.Place < B.Place);
     end;
     if A.Fails <> B.Fails then
@@ -174,6 +192,23 @@ var
     Result := A.P.Entry.Identity < B.P.Entry.Identity;
   end;
 
+  { The user's choice for Name in Lines, or nil when none fits. }
+  function Chosen(Lines: TStrings; Strict: boolean): TCatalogPackage;
+  var
+    K, M: integer;
+  begin
+    Result := nil;
+    if Lines = nil then Exit;
+    for K := 0 to Lines.Count - 1 do
+      if SameText(Lines.Names[K], Name) then
+      begin
+        Key := Lines.ValueFromIndex[K];
+        for M := 0 to List.Count - 1 do
+          if (TCatalogPackage(List[M]).Entry.Key = Key) or (TCatalogPackage(List[M]).Entry.Identity = Key) then Exit(TCatalogPackage(List[M]));
+        if Strict then raise EPkgError.Create('No entry with the key ' + Key + ' carries ' + Name + ' at ' + Minimum + ' or newer.');
+      end;
+  end;
+
 begin
   Result := nil;
   Others := 0;
@@ -182,33 +217,17 @@ begin
   try
     Catalog.FindProviders(Name, Minimum, List);
     if List.Count = 0 then Exit;
-    // What the user settled comes before any ranking.
-    if Overrides <> nil then
-      for I := 0 to Overrides.Count - 1 do
-        if SameText(Overrides.Names[I], Name) then
-        begin
-          Key := Overrides.ValueFromIndex[I];
-          for J := 0 to List.Count - 1 do
-            if (TCatalogPackage(List[J]).Entry.Key = Key) or (TCatalogPackage(List[J]).Entry.Identity = Key) then
-            begin
-              Others := List.Count - 1;
-              Reason := 'you named it';
-              Exit(TCatalogPackage(List[J]));
-            end;
-          raise EPkgError.Create('No entry with the key ' + Key + ' carries ' + Name + ' at ' + Minimum + ' or newer.');
-        end;
     Others := List.Count - 1;
-    if List.Count = 1 then Exit(TCatalogPackage(List[0]));
     SetLength(Ranks, List.Count);
     AnyWorks := False;
     for I := 0 to List.Count - 1 do
     begin
       Ranks[I].P := TCatalogPackage(List[I]);
       E := Ranks[I].P.Entry;
-      // The wanted entry's own site first, as before, and reviewed before not.
+      // Reviewed before not, and within each the wanted entry's own site first.
       if (Site <> '') and (E.Site = Site) and E.Offered then Ranks[I].Place := 0
-      else if (Site <> '') and (E.Site = Site) then Ranks[I].Place := 1
-      else if E.Offered then Ranks[I].Place := 2
+      else if E.Offered then Ranks[I].Place := 1
+      else if (Site <> '') and (E.Site = Site) then Ranks[I].Place := 2
       else
         Ranks[I].Place := 3;
       Ranks[I].Named := 3 - NamedFor(E, Name);
@@ -231,14 +250,42 @@ begin
       if AnyWorks and (Ranks[I].Tested = 2) then Ranks[I].Fails := 1
       else
         Ranks[I].Fails := 0;
-    Best := 0;
-    for I := 1 to High(Ranks) do if Better(Ranks[I], Ranks[Best], Key) then Best := I;
+    // In order, best first.  The lists are short.
+    for I := 0 to High(Ranks) - 1 do
+      for J := I + 1 to High(Ranks) do
+        if Better(Ranks[J], Ranks[I], Key) then
+        begin
+          Swap := Ranks[I];
+          Ranks[I] := Ranks[J];
+          Ranks[J] := Swap;
+        end;
+    if Ranked <> nil then
+    begin
+      Ranked.Clear;
+      for I := 0 to High(Ranks) do Ranked.Add(Ranks[I].P);
+    end;
+    // What the user settled comes before any ranking.
+    Result := Chosen(Overrides, True);
+    if Result <> nil then Reason := 'you named it'
+    else
+    begin
+      Result := Chosen(Saved, False);
+      if Result <> nil then Reason := 'you chose it before';
+    end;
+    if Result <> nil then
+    begin
+      if Ranked <> nil then
+      begin
+        Ranked.Remove(Result);
+        Ranked.Insert(0, Result);
+      end;
+      Exit;
+    end;
+    Result := Ranks[0].P;
     // What decided is what set the winner apart from the next best.
-    Second := -1;
-    for I := 0 to High(Ranks) do
-      if (I <> Best) and ((Second < 0) or Better(Ranks[I], Ranks[Second], Key)) then Second := I;
-    Better(Ranks[Best], Ranks[Second], Reason);
-    Result := Ranks[Best].P;
+    if Length(Ranks) > 1 then Better(Ranks[0], Ranks[1], Reason)
+    else
+      Reason := 'no other project carries it';
   finally
     List.Free;
   end;
@@ -390,14 +437,50 @@ begin
     Result := rsMissing;
 end;
 
-function Resolve(Catalog: TCatalog; Wanted: TCatalogEntry; Known: TObjectList; const Only: string = ''; Skipped: TStrings = nil;
-  CompilerOnly: boolean = False; Names: TStrings = nil; Build: TBuild = nil; const Widgetset: string = ''; Overrides: TStrings = nil; Choices: TJSONArray = nil): TInstallPlan;
+function CandidatesJSON(List: TFPList; const PackageName: string; Build: TBuild; const Widgetset: string): TJSONArray;
 var
-  Visiting, Done: TFPList;
+  I: integer;
+  E: TCatalogEntry;
+  Tested: string;
+begin
+  Result := TJSONArray.Create;
+  for I := 0 to List.Count - 1 do
+  begin
+    E := TCatalogPackage(List[I]).Entry;
+    Tested := 'untested';
+    if Build <> nil then
+      case TestedWith(E, Build, Widgetset).State of
+        tsWorks: Tested := 'works';
+        tsFails: Tested := 'fails';
+        else
+          ;
+      end;
+    Result.Add(TJSONObject.Create(['name', E.Name, 'key', E.Key, 'site', E.Site, 'identity', E.Identity, 'stars', E.Stars, 'tested', Tested,
+      'named', NamedFor(E, PackageName) >= 2, 'reviewed', E.Offered]));
+  end;
+end;
+
+function Resolve(Catalog: TCatalog; Wanted: TCatalogEntry; Known: TObjectList; const Only: string = ''; Skipped: TStrings = nil;
+  CompilerOnly: boolean = False; Names: TStrings = nil; Build: TBuild = nil; const Widgetset: string = ''; Overrides: TStrings = nil;
+  Choices: TJSONArray = nil; Saved: TStrings = nil): TInstallPlan;
+var
+  Visiting, Done, Ranked: TFPList;
   Selected: TStringList;
   I, Found: integer;
   First: string;
   Plan: TInstallPlan;
+
+{ Where a requirement comes from, written down once for the plan and the log. }
+  function Note(const PackageName, From: string): TJSONObject;
+  var
+    K: integer;
+  begin
+    Result := nil;
+    if Choices = nil then Exit;
+    for K := 0 to Choices.Count - 1 do if SameText(Choices.Objects[K].Get('package', ''), PackageName) then Exit;
+    Result := TJSONObject.Create(['package', PackageName, 'from', From]);
+    Choices.Add(Result);
+  end;
 
   procedure Visit(P: TCatalogPackage);
   var
@@ -405,8 +488,8 @@ var
     Dep: TCatalogPackage;
     J, Others: integer;
     SelectedPackage: TCatalogPackage;
-    Why: string;
-    Noted: boolean;
+    Why, How: string;
+    O: TJSONObject;
   begin
     if Visiting.IndexOf(P) >= 0 then raise EPkgError.Create('Dependency cycle at ' + P.Name);
     if Done.IndexOf(P) >= 0 then Exit;
@@ -421,22 +504,41 @@ var
     Visiting.Add(P);
     for R in P.Requires do
     begin
-      if Present(Known, R.Name, R.Minimum, CompilerOnly) then Continue;
+      if Present(Known, R.Name, R.Minimum, CompilerOnly) then
+      begin
+        Note(R.Name, 'installed');
+        Continue;
+      end;
       // A package of the wanted entry itself comes first: the entry may be an older release than the catalog's.
       Dep := nil;
       for J := 0 to Wanted.Packages.Count - 1 do
         if SameText(TCatalogPackage(Wanted.Packages[J]).Name, R.Name) and (CompareVersions(TCatalogPackage(Wanted.Packages[J]).Version, R.Minimum) >= 0) then
           Dep := TCatalogPackage(Wanted.Packages[J]);
-      if Dep = nil then
+      if Dep <> nil then Note(R.Name, 'project')
+      else
       begin
-        Dep := ChooseProvider(Catalog, R.Name, R.Minimum, Wanted.Site, Build, Widgetset, Overrides, Others, Why);
-        // A choice among several is written down once, for the plan and the log.
-        if (Dep <> nil) and (Others > 0) and (Choices <> nil) then
+        Dep := ChooseProvider(Catalog, R.Name, R.Minimum, Wanted.Site, Build, Widgetset, Overrides, Others, Why, Saved, Ranked);
+        if Dep <> nil then
         begin
-          Noted := False;
-          for J := 0 to Choices.Count - 1 do if SameText(Choices.Objects[J].Get('package', ''), R.Name) then Noted := True;
-          if not Noted then
-            Choices.Add(TJSONObject.Create(['package', R.Name, 'name', Dep.Entry.Name, 'key', Dep.Entry.Key, 'site', Dep.Entry.Site, 'others', Others, 'reason', Why]));
+          O := Note(R.Name, 'catalog');
+          if O <> nil then
+          begin
+            if Why = 'you named it' then How := 'you'
+            else if Why = 'you chose it before' then How := 'saved'
+            else
+              How := 'ranking';
+            O.Add('name', Dep.Entry.Name);
+            O.Add('key', Dep.Entry.Key);
+            O.Add('site', Dep.Entry.Site);
+            O.Add('identity', Dep.Entry.Identity);
+            O.Add('reviewed', Dep.Entry.Offered);
+            O.Add('others', Others);
+            O.Add('reason', Why);
+            O.Add('how', How);
+            // Only copies the site has not looked at carry it: the user picks one.
+            O.Add('ask', not Dep.Entry.Offered and (How = 'ranking'));
+            if O.Get('ask', False) then O.Add('candidates', CandidatesJSON(Ranked, R.Name, Build, Widgetset));
+          end;
         end;
       end;
       if Dep = nil then raise EPkgError.Create('Missing dependency: ' + R.Name + ' (minimum ' + R.Minimum + ')');
@@ -485,6 +587,7 @@ begin
   Plan := Result;
   Visiting := TFPList.Create;
   Done := TFPList.Create;
+  Ranked := TFPList.Create;
   Selected := TStringList.Create;
   try
     try
@@ -513,6 +616,7 @@ begin
   finally
     Visiting.Free;
     Done.Free;
+    Ranked.Free;
     Selected.Free;
   end;
 end;

@@ -50,8 +50,15 @@ const
   that name an Authorization header or a bearer token left out, and every
   stored site token replaced.  Line ends become LF. }
 function LogForSending(const Text: string): string;
+{ Any text that leaves the computer, cleaned the same way: the note, the
+  system line, the log.  A text that ended with a line end still does. }
+function CleanForSending(const Text: string): string;
 { The end of Text, at most Limit bytes, starting at a line. }
 function LogTail(const Text: string; Limit: integer): string;
+{ The log shown for a site that takes Room bytes.  Text the user edited
+  (Shown) is kept, only its start cut to fit; otherwise the end of the
+  whole cleaned log (Log) that fits.  Cut says whether the start is gone. }
+function LogForSite(const Log, Shown: string; Edited: boolean; Room: integer; out Cut: boolean): string;
 { How many bytes of log Site takes beside the note and the system line:
   more with a token the site can be sent. }
 function LogRoom(const Site: string): integer;
@@ -62,7 +69,7 @@ function SendLog(Fetcher: TFetcher; const Site, System, Note, LogText: string): 
 
 implementation
 
-uses DateUtils, jsonparser;
+uses DateUtils, jsonparser, StrUtils;
 
 { The leading "major.minor" of a version text, '' when it has none. }
 function MajorMinor(const Version: string): string;
@@ -373,13 +380,55 @@ begin
   end;
 end;
 
-function LogForSending(const Text: string): string;
+{ Text with each whole path Home in it written as ~: where it is not part
+  of a longer name on either side. }
+function ReplaceHome(const Text, Home: string): string;
+const
+  NameChars = ['A'..'Z', 'a'..'z', '0'..'9', '_', '-', '.', '/', '\'];
 var
-  Lines: TStringList;
+  At, From, After: integer;
+  Hay, Needle: string;
+  Whole: boolean;
+begin
+  Result := '';
+  if Home = '' then Exit(Text);
+  // Windows and macOS do not tell letter case apart in file names.
+  {$if defined(windows) or defined(darwin)}
+  Hay := LowerCase(Text);
+  Needle := LowerCase(Home);
+  {$else}
+  Hay := Text;
+  Needle := Home;
+  {$endif}
+  From := 1;
+  At := PosEx(Needle, Hay, 1);
+  while At > 0 do
+  begin
+    After := At + Length(Needle);
+    Whole := (At = 1) or not (Text[At - 1] in NameChars);
+    // After it a folder separator, the end, or a character no name has.
+    if Whole and (After <= Length(Text)) and (Text[After] in NameChars) and not (Text[After] in ['/', '\']) then
+      // A full stop that ends a sentence still ends the path.
+      Whole := (Text[After] = '.') and ((After = Length(Text)) or not (Text[After + 1] in NameChars));
+    if Whole then
+    begin
+      Result := Result + Copy(Text, From, At - From) + '~';
+      From := After;
+      At := PosEx(Needle, Hay, After);
+    end
+    else
+      At := PosEx(Needle, Hay, At + 1);
+  end;
+  Result := Result + Copy(Text, From, MaxInt);
+end;
+
+function CleanForSending(const Text: string): string;
+var
+  Lines, Tokens: TStringList;
   Homes: array of string;
   Home, Line, Low: string;
   Settings: TJSONObject;
-  Tokens: TJSONData;
+  Stored: TJSONData;
   I, J: integer;
 begin
   Result := '';
@@ -388,33 +437,49 @@ begin
   Homes[1] := ExcludeTrailingPathDelimiter(GetUserDir);
   Settings := LoadSettings;
   Lines := TStringList.Create;
+  Tokens := TStringList.Create;
   try
-    Tokens := Settings.Find('tokens');
+    Stored := Settings.Find('tokens');
     SplitLines(Text, Lines);
-    for Line in Lines do
+    J := 0;
+    for I := 0 to Lines.Count - 1 do
     begin
+      Line := Lines[I];
       Low := LowerCase(Line);
       if (Pos('authorization', Low) > 0) or (Pos('bearer ', Low) > 0) then Continue;
-      Result := Result + Line + #10;
+      if J > 0 then Result := Result + #10;
+      Result := Result + Line;
+      Inc(J);
     end;
-    if Tokens is TJSONObject then
-      for I := 0 to Tokens.Count - 1 do
-        if (Tokens.Items[I].JSONType = jtString) and (Length(Tokens.Items[I].AsString) >= 8) then
-          Result := StringReplace(Result, Tokens.Items[I].AsString, '[token]', [rfReplaceAll]);
+    // A text that ended with a line end still does.
+    if (J > 0) and (Text <> '') and (Text[Length(Text)] in [#10, #13]) then Result := Result + #10;
+    // Every token stored, the longest first so one inside another goes whole.
+    if Stored is TJSONObject then
+      for I := 0 to Stored.Count - 1 do
+        if (Stored.Items[I].JSONType = jtString) and (Stored.Items[I].AsString <> '') then Tokens.Add(Stored.Items[I].AsString);
+    for I := 0 to Tokens.Count - 1 do
+      for J := I + 1 to Tokens.Count - 1 do
+        if Length(Tokens[J]) > Length(Tokens[I]) then Tokens.Exchange(I, J);
+    for I := 0 to Tokens.Count - 1 do Result := StringReplace(Result, Tokens[I], '[token]', [rfReplaceAll]);
     for J := 0 to High(Homes) do
     begin
       Home := Homes[J];
-      // A home of a letter or two would replace too much.
-      if Length(Home) < 4 then Continue;
-      Result := StringReplace(Result, Home, '~', [rfReplaceAll, rfIgnoreCase]);
+      if (Home = '') or (Home = PathDelim) then Continue;
+      Result := ReplaceHome(Result, Home);
       {$ifdef windows}
-      Result := StringReplace(Result, StringReplace(Home, '\', '/', [rfReplaceAll]), '~', [rfReplaceAll, rfIgnoreCase]);
+      Result := ReplaceHome(Result, StringReplace(Home, '\', '/', [rfReplaceAll]));
       {$endif}
     end;
   finally
+    Tokens.Free;
     Lines.Free;
     Settings.Free;
   end;
+end;
+
+function LogForSending(const Text: string): string;
+begin
+  Result := CleanForSending(Text);
 end;
 
 function LogTail(const Text: string; Limit: integer): string;
@@ -426,6 +491,20 @@ begin
   // From the next line on, so no line is cut in two.
   while (Start <= Length(Text)) and (Text[Start - 1] <> #10) do Inc(Start);
   Result := Copy(Text, Start, MaxInt);
+end;
+
+function LogForSite(const Log, Shown: string; Edited: boolean; Room: integer; out Cut: boolean): string;
+begin
+  if Edited then
+  begin
+    Cut := Length(Shown) > Room;
+    Result := LogTail(Shown, Room);
+  end
+  else
+  begin
+    Cut := Length(Log) > Room;
+    Result := LogTail(Log, Room);
+  end;
 end;
 
 function LogRoom(const Site: string): integer;
@@ -446,8 +525,9 @@ begin
   if TokenAllowed(Site) then Token := SiteToken(Site);
   Address := Site;
   while (Address <> '') and (Address[Length(Address)] = '/') do Delete(Address, Length(Address), 1);
-  Body := TJSONObject.Create(['program', ProductName + ' ' + ProductVersion, 'system', Copy(System, 1, 300), 'note', Copy(Note, 1, 2000),
-    'log', LogTail(StringReplace(LogText, #13#10, #10, [rfReplaceAll]), LogRoom(Site))]);
+  // Cleaned here as well: every field goes through the same rules, whatever the caller did.
+  Body := TJSONObject.Create(['program', ProductName + ' ' + ProductVersion, 'system', Copy(CleanForSending(System), 1, 300), 'note',
+    Copy(CleanForSending(Note), 1, 2000), 'log', LogTail(CleanForSending(LogText), LogRoom(Site))]);
   try
     Status := Fetcher.Post(Address + '/api/catalog/logs', Token, Body.AsJSON, Answer);
   finally

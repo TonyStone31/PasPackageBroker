@@ -1130,7 +1130,7 @@ type
   {$packrecords default}
 
 // The job ends what it holds also when this program ends without
-// cleaning up.
+// cleaning up.  0 when it cannot be made so.
 function NewJob: THandle;
 var
   Limits: TJobLimits;
@@ -1140,9 +1140,17 @@ begin
   Limits := Default(TJobLimits);
   // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, given as JobObjectExtendedLimitInformation
   Limits.LimitFlags := $2000;
-  SetInformationJobObject(Result, 9, @Limits, SizeOf(Limits));
+  if not SetInformationJobObject(Result, 9, @Limits, SizeOf(Limits)) then
+  begin
+    CloseHandle(Result);
+    Result := 0;
+  end;
 end;
 {$endif}
+
+const
+  // A line longer than this is passed on in pieces of this size.
+  ToolLineLimit = 16384;
 
 function RunCommand(const Exe: string; Args: TStrings; out Output: string; const WorkDir: string; TimeoutMS: integer; const PathFirst: string; OnLine: TLogEvent): integer;
 var
@@ -1153,45 +1161,75 @@ var
   Buffer: array[0..8191] of byte;
   N: longint;
   Chunk, Pending: string;
+  // How much of Pending is known to hold no line end.
+  Scanned: integer;
   Started: QWord;
 {$ifdef windows}
   Job: THandle;
 {$endif}
 
 // The complete lines of the output so far go to OnLine, the rest waits.
+// A CR at the end waits too: an LF in the next piece belongs to it.
   procedure PassLines(Last: boolean);
   var
-    K: integer;
+    K, Start, Cut: integer;
   begin
-    K := 1;
+    Start := 1;
+    K := Scanned + 1;
     while K <= Length(Pending) do
-      if Pending[K] in [#10, #13] then
+    begin
+      if Pending[K] = #10 then
       begin
-        OnLine(Copy(Pending, 1, K - 1));
-        if (Pending[K] = #13) and (K < Length(Pending)) and (Pending[K + 1] = #10) then Inc(K);
-        Delete(Pending, 1, K);
-        K := 1;
+        OnLine(Copy(Pending, Start, K - Start));
+        Start := K + 1;
       end
-      else
-        Inc(K);
+      else if Pending[K] = #13 then
+      begin
+        if (K = Length(Pending)) and not Last then Break;
+        OnLine(Copy(Pending, Start, K - Start));
+        if (K < Length(Pending)) and (Pending[K + 1] = #10) then Inc(K);
+        Start := K + 1;
+      end
+      else if K - Start >= ToolLineLimit then
+      begin
+        // The limit's worth before K, cut where no UTF-8 character goes on.
+        Cut := Start + ToolLineLimit - 1;
+        while (Cut > Start) and ((Ord(Pending[Cut + 1]) and $C0) = $80) do Dec(Cut);
+        OnLine(Copy(Pending, Start, Cut - Start + 1));
+        Start := Cut + 1;
+        Continue;
+      end;
+      Inc(K);
+    end;
+    Delete(Pending, 1, Start - 1);
+    Scanned := K - Start;
     if Last and (Pending <> '') then
     begin
       OnLine(Pending);
       Pending := '';
     end;
+    if Scanned > Length(Pending) then Scanned := Length(Pending);
   end;
 
 begin
   Output := '';
   Pending := '';
+  Scanned := 0;
   P := TProcess.Create(nil);
   {$ifdef windows}
   Job := NewJob;
   {$endif}
   try
+    {$ifdef windows}
+    if Job = 0 then raise EPkgError.Create('Cannot make a job object to hold ' + ExtractFileName(Exe) + ': ' + SysErrorMessage(GetLastOSError));
+    {$endif}
     P.Executable := Exe;
     P.Parameters.Assign(Args);
     P.Options := [poUsePipes, poStderrToOutPut];
+    {$ifdef windows}
+    // Started suspended: in the job before it can start anything of its own.
+    P.Options := P.Options + [poRunSuspended];
+    {$endif}
     {$ifdef windows}
     // Without a console of this program's own, Windows would open one for
     // lazbuild, and leave it standing after a failure.
@@ -1231,7 +1269,14 @@ begin
           raise;
     end;
     {$ifdef windows}
-    if Job <> 0 then AssignProcessToJobObject(Job, P.ProcessHandle);
+    if not AssignProcessToJobObject(Job, P.ProcessHandle) then
+    begin
+      Pair := SysErrorMessage(GetLastOSError);
+      P.Terminate(1);
+      P.WaitOnExit;
+      raise EPkgError.Create('Cannot hold ' + ExtractFileName(Exe) + ' in a job object, so it was not run: ' + Pair);
+    end;
+    P.Resume;
     {$endif}
     P.CloseInput;
     Started := GetTickCount64;

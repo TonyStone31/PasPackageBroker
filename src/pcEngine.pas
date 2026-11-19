@@ -51,6 +51,12 @@ type
   TConfirmReplace = function(Item: TJSONObject): boolean of object;
   { Asked once whether installs may be counted by the site. }
   TConfirmCount = function: boolean of object;
+  { Asked when only projects the site has not reviewed carry a package
+    that the install needs.  Item has package, entry (the wanted one) and
+    candidates: name, key, site, identity, stars, tested, named and
+    reviewed of each, the ranking's pick first.  True with Identity set
+    to the one chosen; False stops the install before anything is fetched. }
+  TChooseProvider = function(Item: TJSONObject; out Identity: string): boolean of object;
 
   TBroker = class
   private
@@ -58,6 +64,9 @@ type
     FPlan: TJSONObject;
     // The releases that got a new use since the lock was taken: only those count as installs.
     FAdded: TStringList;
+    // Entries the user chose to meet a requirement: not asked about again as sources.
+    FChosen: TFPList;
+    procedure SettleProviders(E: TCatalogEntry; Build: TBuild; const Options: TInstallOptions; Choices: TJSONArray; Saved: TStrings; out Again: boolean);
     function PackageFile(P: TCatalogPackage): string;
     procedure Keep(P: TCatalogPackage; const Outcome, Output: string; Build: TBuild; const Options: TInstallOptions);
     procedure Step(Build: TBuild; P: TCatalogPackage; const Action, Filename, Good, Bad: string; const Options: TInstallOptions);
@@ -67,6 +76,8 @@ type
     procedure ReviewLinks(Plan: TInstallPlan; Build: TBuild; Known: TObjectList; const Options: TInstallOptions);
     procedure LogTheirs(Plan: TInstallPlan; Known: TObjectList);
     procedure SetAside(const ManifestFile, UserID, NewCommit: string; DryRun: boolean);
+    procedure MarkPending(const ManifestFile, UserID, NewCommit: string; DryRun: boolean);
+    procedure DropPending(const ManifestFile, UserID: string);
     function HoldsFile: string;
     function KnownFor(Build: TBuild; const Options: TInstallOptions): TObjectList;
     procedure DoInstall(E: TCatalogEntry; Build: TBuild; const Options: TInstallOptions; Names: TStrings = nil);
@@ -94,6 +105,7 @@ type
     OnConfirmReplace: TConfirmReplace;
     OnChoosePackages: TChoosePackages;
     OnConfirmCount: TConfirmCount;
+    OnChooseProvider: TChooseProvider;
     // Results kept by this object since it was created.
     NewResults: integer;
     // Off for a program with a window of its own: messages leave out the
@@ -173,6 +185,13 @@ procedure SetCountMode(const Mode: string);
 { Whether the window offers to send the log after a step failed. }
 function OfferSendLog: boolean;
 procedure SetOfferSendLog(Offer: boolean);
+{ The projects the user chose for required packages in an installation
+  (nil for compiler-only use), as lines package=identity.  The caller
+  frees the list. }
+function SavedProviders(Build: TBuild): TStringList;
+{ Keeps the user's choice of project for a required package in an
+  installation, so it is not asked again. }
+procedure SaveProvider(Build: TBuild; const Package, Identity: string);
 
 implementation
 
@@ -238,6 +257,62 @@ begin
   end;
 end;
 
+function ProviderKey(Build: TBuild): string;
+begin
+  if Build = nil then Result := 'fpc'
+  else
+    Result := Build.Identity;
+end;
+
+function SavedProviders(Build: TBuild): TStringList;
+var
+  Settings: TJSONObject;
+  All, Mine: TJSONData;
+  I: integer;
+begin
+  Result := TStringList.Create;
+  Settings := LoadSettings;
+  try
+    All := Settings.Find('providers');
+    if not (All is TJSONObject) then Exit;
+    Mine := TJSONObject(All).Find(ProviderKey(Build));
+    if Mine is TJSONObject then
+      for I := 0 to Mine.Count - 1 do
+        if Mine.Items[I].JSONType = jtString then Result.Add(TJSONObject(Mine).Names[I] + '=' + Mine.Items[I].AsString);
+  finally
+    Settings.Free;
+  end;
+end;
+
+procedure SaveProvider(Build: TBuild; const Package, Identity: string);
+var
+  Settings, All, Mine: TJSONObject;
+begin
+  Settings := nil;
+  LockState;
+  try
+    Settings := LoadSettings;
+    if not (Settings.Find('providers') is TJSONObject) then
+    begin
+      if Settings.Find('providers') <> nil then Settings.Delete('providers');
+      Settings.Add('providers', TJSONObject.Create);
+    end;
+    All := Settings.Objects['providers'];
+    if not (All.Find(ProviderKey(Build)) is TJSONObject) then
+    begin
+      if All.Find(ProviderKey(Build)) <> nil then All.Delete(ProviderKey(Build));
+      All.Add(ProviderKey(Build), TJSONObject.Create);
+    end;
+    Mine := All.Objects[ProviderKey(Build)];
+    if Mine.Find(LowerCase(Package)) <> nil then Mine.Delete(LowerCase(Package));
+    Mine.Add(LowerCase(Package), Identity);
+    SaveSettings(Settings);
+  finally
+    Settings.Free;
+    UnlockState;
+  end;
+end;
+
 function NewerEntry(E: TCatalogEntry; Manifest: TJSONObject): boolean;
 var
   Previous: TJSONObject;
@@ -267,6 +342,7 @@ begin
   Store.OnLogKind := @LogAs;
   Readmes := TReadmes.Create;
   FAdded := TStringList.Create;
+  FChosen := TFPList.Create;
   Retained := TStringList.Create;
   Hints := True;
 end;
@@ -288,6 +364,7 @@ end;
 destructor TBroker.Destroy;
 begin
   FAdded.Free;
+  FChosen.Free;
   Retained.Free;
   Readmes.Free;
   Store.Free;
@@ -725,6 +802,8 @@ begin
       E := TCatalogEntry(Plan.Entries[I]);
       Reason := '';
       if E.Site = UnlistedSite then Continue;
+      // The user chose this project for a requirement, by name or by an earlier answer.
+      if (E <> Wanted) and (FChosen.IndexOf(E) >= 0) then Continue;
       if not E.Offered then Reason := 'not reviewed by its site';
       if (Wanted <> nil) and (E.Site <> Wanted.Site) then
       begin
@@ -770,37 +849,159 @@ begin
   end;
 end;
 
+{ The requirements that only projects the site has not reviewed carry:
+  taken as ranked when that is allowed, shown in a dry run, else asked
+  about.  An answer is kept for the installation, and Again says the plan
+  has to be made once more with it. }
+procedure TBroker.SettleProviders(E: TCatalogEntry; Build: TBuild; const Options: TInstallOptions; Choices: TJSONArray; Saved: TStrings; out Again: boolean);
+var
+  I, J: integer;
+  O, C, Item: TJSONObject;
+  Candidates: TJSONArray;
+  Package, List, Chosen, Words, Tested: string;
+  Known: boolean;
+begin
+  Again := False;
+  for I := 0 to Choices.Count - 1 do
+  begin
+    O := Choices.Objects[I];
+    if not O.Get('ask', False) then Continue;
+    Package := O.Get('package', '');
+    Candidates := O.Arrays['candidates'];
+    if Options.AllowUnreviewed then
+    begin
+      LogAs(lkWarning, 'Requirement ' + Package + ': only projects their site has not reviewed carry it. Taking ' + O.Get('name', '') +
+        ' (' + O.Get('key', '') + '), the first in the usual order because ' + O.Get('reason', '') + ', since packages that are not reviewed are allowed' +
+        Hint(' (--allow-unreviewed)') + '.');
+      Continue;
+    end;
+    // The candidates, as the question and the refusal list them.
+    List := '';
+    for J := 0 to Candidates.Count - 1 do
+    begin
+      C := Candidates.Objects[J];
+      Tested := C.Get('tested', 'untested');
+      if Tested = 'works' then Tested := 'builds with this installation'
+      else if Tested = 'fails' then Tested := 'fails with this installation'
+      else if Build = nil then Tested := 'not tested'
+      else
+        Tested := 'not tested with this installation';
+      Words := '  ' + C.Get('key', '') + '  ' + C.Get('name', '') + '  ' + IntToStr(C.Get('stars', int64(0))) + ' stars  ' + Tested + '  ';
+      if C.Get('named', False) then Words := Words + 'named for the package'
+      else
+        Words := Words + 'carries a copy';
+      if J = 0 then Words := Words + '  (first in the usual order)';
+      List := List + LineEnding + Words;
+    end;
+    if Options.DryRun then
+    begin
+      if FPlan <> nil then FPlan.Arrays['provider_questions'].Add(O.Clone);
+      LogAs(lkWarning, 'Requirement ' + Package + ': only projects their site has not reviewed carry it. An install asks which one to take:' + List);
+      Continue;
+    end;
+    if not Assigned(OnChooseProvider) then
+      raise EPkgError.Create('Only projects their site has not reviewed carry ' + Package + ', which ' + E.Name + ' needs. Nothing was fetched or linked. ' +
+        'The projects:' + List + LineEnding + Hint('Name one with --provider ' + Package + '=<key>, for example --provider ' + Package +
+        '=' + Candidates.Objects[0].Get('key', '') + ', or take the first with --allow-unreviewed. The choice is kept for this installation.', 'Choose one of them.'));
+    Item := TJSONObject.Create(['package', Package, 'entry', E.Name, 'entry_identity', E.Identity, 'candidates', Candidates.Clone]);
+    try
+      if not OnChooseProvider(Item, Chosen) then
+        raise EPkgError.Create('No project was chosen for ' + Package + ', so nothing was fetched or linked.');
+    finally
+      Item.Free;
+    end;
+    Known := False;
+    for J := 0 to Candidates.Count - 1 do
+      if (Candidates.Objects[J].Get('identity', '') = Chosen) or (Candidates.Objects[J].Get('key', '') = Chosen) then
+      begin
+        Chosen := Candidates.Objects[J].Get('identity', '');
+        Known := True;
+      end;
+    if not Known then raise EPkgError.Create('No project of the list was chosen for ' + Package + ', so nothing was fetched or linked.');
+    SaveProvider(Build, Package, Chosen);
+    Saved.Values[Package] := Chosen;
+    Log('Requirement ' + Package + ': you chose ' + Chosen + '. It is kept for this installation.');
+    Again := True;
+    Exit;
+  end;
+end;
+
 procedure TBroker.DoInstall(E: TCatalogEntry; Build: TBuild; const Options: TInstallOptions; Names: TStrings);
 var
   Known: TObjectList;
-  Skipped, Overrides: TStringList;
+  Skipped, Overrides, Saved: TStringList;
   Choices: TJSONArray;
   Plan: TInstallPlan;
-  I: integer;
-  Widgetset: string;
+  I, J: integer;
+  Widgetset, Words, Have, How: string;
+  O: TJSONObject;
+  Again: boolean;
 begin
   Known := KnownFor(Build, Options);
   Plan := nil;
+  FChosen.Clear;
   try
     Skipped := TStringList.Create;
     Overrides := TStringList.Create;
+    Saved := SavedProviders(Build);
     Choices := TJSONArray.Create;
     try
       Overrides.Text := Options.Providers;
       Widgetset := Options.Widgetset;
       if (Widgetset = '') and (Build <> nil) then Widgetset := Build.DefaultWidgetset;
-      Plan := Resolve(Catalog, E, Known, Options.Package, Skipped, Build = nil, Names, Build, Widgetset, Overrides, Choices);
+      // Made again after the user chose a project for a requirement: that one may need others.
+      repeat
+        FreeAndNil(Plan);
+        Skipped.Clear;
+        Choices.Clear;
+        Plan := Resolve(Catalog, E, Known, Options.Package, Skipped, Build = nil, Names, Build, Widgetset, Overrides, Choices, Saved);
+        SettleProviders(E, Build, Options, Choices, Saved, Again);
+      until not Again;
       for I := 0 to Skipped.Count - 1 do Log('Left out: ' + Skipped[I]);
-      // A required package that several projects carry: which one was taken, and why.
+      // Where each requirement comes from, and whether that project is reviewed.
+      Have := '';
       for I := 0 to Choices.Count - 1 do
-        Log('Requirement ' + Choices.Objects[I].Get('package', '') + ': taking it from ' + Choices.Objects[I].Get('name', '') + ' (' +
-          Choices.Objects[I].Get('key', '') + '); ' + OthersText(Choices.Objects[I].Get('others', 0)) + '. Chosen because ' +
-          Choices.Objects[I].Get('reason', '') + '.' + Hint(' Name another with --provider ' + Choices.Objects[I].Get('package', '') + '=<key>'));
-      if FPlan <> nil then
-        for I := 0 to Choices.Count - 1 do FPlan.Arrays['provider_choices'].Add(Choices[I].Clone);
+      begin
+        O := Choices.Objects[I];
+        if O.Get('from', '') = 'installed' then
+        begin
+          if Have <> '' then Have := Have + ', ';
+          Have := Have + O.Get('package', '');
+          Continue;
+        end;
+        if O.Get('from', '') = 'project' then
+        begin
+          Log('Requirement ' + O.Get('package', '') + ': comes with ' + E.Name + '.');
+          Continue;
+        end;
+        Words := 'Requirement ' + O.Get('package', '') + ': from ' + O.Get('name', '') + ' (' + O.Get('key', '') + '), ';
+        if O.Get('reviewed', False) then Words := Words + 'reviewed by its site'
+        else
+          Words := Words + 'not reviewed by its site';
+        if O.Get('others', 0) > 0 then Words := Words + '; ' + OthersText(O.Get('others', 0));
+        How := O.Get('how', '');
+        if How = 'you' then Words := Words + '. You named it.'
+        else if How = 'saved' then Words := Words + '. You chose it for this installation before.'
+        else
+        begin
+          Words := Words + '. Chosen because ' + O.Get('reason', '') + '.';
+          if O.Get('others', 0) > 0 then Words := Words + Hint(' Name another with --provider ' + O.Get('package', '') + '=<key>');
+        end;
+        // The rest of the log follows the choice: its entry is not asked about as a source.
+        if (How = 'you') or (How = 'saved') or (O.Get('ask', False) and Options.DryRun) then
+          for J := 0 to Plan.Entries.Count - 1 do
+            if TCatalogEntry(Plan.Entries[J]).Identity = O.Get('identity', '') then FChosen.Add(Plan.Entries[J]);
+        // A project named on the command line that is not reviewed is kept for the installation, as an answer is.
+        if (How = 'you') and not O.Get('reviewed', False) and not Options.DryRun then SaveProvider(Build, O.Get('package', ''), O.Get('identity', ''));
+        if not O.Get('ask', False) then Log(Words);
+        if FPlan <> nil then FPlan.Arrays['provider_choices'].Add(O.Clone);
+      end;
+      if Have <> '' then Log('Requirements this installation has already: ' + Have + '.');
+      if FPlan <> nil then FPlan.Add('requirements', Choices.Clone);
       LogTheirs(Plan, Known);
     finally
       Choices.Free;
+      Saved.Free;
       Overrides.Free;
       Skipped.Free;
     end;
@@ -1049,7 +1250,7 @@ begin
   OnLogKind := nil;
   OnLog := nil;
   FPlan := TJSONObject.Create(['entry', E.Identity, 'entries', TJSONArray.Create, 'packages', TJSONArray.Create, 'commands', TJSONArray.Create,
-    'withdrawn', TJSONArray.Create, 'replaces_link', TJSONArray.Create, 'provider_choices', TJSONArray.Create]);
+    'withdrawn', TJSONArray.Create, 'replaces_link', TJSONArray.Create, 'provider_choices', TJSONArray.Create, 'provider_questions', TJSONArray.Create]);
   try
     try
       if Build <> nil then FPlan.Add('build', Build.ID)
@@ -1428,7 +1629,10 @@ begin
                 try
                   for J := 0 to Known.Count - 1 do
                   begin
-                    if TKnownPackage(Known[J]).Linked and PathInside(Folder, TKnownPackage(Known[J]).Filename) then Linked := True;
+                    // This package's own link: another package of the release may still be linked while this one is not.
+                    // Whether the files may go is decided apart, by every link into the folder (RetireUse).
+                    if TKnownPackage(Known[J]).Linked and SameText(TKnownPackage(Known[J]).Name, U.Get('package', '')) and
+                      PathInside(Folder, TKnownPackage(Known[J]).Filename) then Linked := True;
                     if TKnownPackage(Known[J]).Installed and SameText(TKnownPackage(Known[J]).Name, U.Get('package', '')) then InIDE := True;
                   end;
                 finally
@@ -1516,7 +1720,17 @@ begin
             try
               for K := 0 to Users.Count - 1 do
                 if Users.Objects[K].Get('id', '') = U.Get('id', '') then InUse.Add(Users.Objects[K].Get('package', ''));
-              DoInstall(E, B, Options, InUse);
+              // The way back is written down before anything changes, and stays when the update fails after a link.
+              MarkPending(S, U.Get('id', ''), E.Commit, Options.DryRun);
+              try
+                DoInstall(E, B, Options, InUse);
+              except
+                if not Options.DryRun then
+                  if Store.UsedBy(E, U.Get('id', '')) then SetAside(S, U.Get('id', ''), E.Commit, False)
+                  else
+                    DropPending(S, U.Get('id', ''));
+                raise;
+              end;
             finally
               InUse.Free;
               B.Free;
@@ -2027,20 +2241,76 @@ begin
   end;
 end;
 
+{ Before an update: the uses of UserID are copied to the release's kept
+  list, marked pending, while they stay in use.  A rollback finds them
+  there even when the update stops halfway or the program is ended. }
+procedure TBroker.MarkPending(const ManifestFile, UserID, NewCommit: string; DryRun: boolean);
+var
+  D: TJSONData;
+  O, U: TJSONObject;
+  Users, Previous: TJSONArray;
+  I: integer;
+begin
+  if DryRun then Exit;
+  D := ReadJSON(ManifestFile);
+  try
+    O := TJSONObject(D);
+    Users := O.Arrays['users'];
+    if O.Find('previous') = nil then O.Add('previous', TJSONArray.Create);
+    Previous := O.Arrays['previous'];
+    for I := Previous.Count - 1 downto 0 do if Previous.Objects[I].Get('id', '') = UserID then Previous.Delete(I);
+    for I := 0 to Users.Count - 1 do
+      if Users.Objects[I].Get('id', '') = UserID then
+      begin
+        U := TJSONObject(Users.Objects[I].Clone);
+        if U.Find('replaced_by') <> nil then U.Delete('replaced_by');
+        U.Add('replaced_by', NewCommit);
+        U.Add('pending', True);
+        Previous.Add(U);
+      end;
+    WriteJSON(ManifestFile, O);
+  finally
+    D.Free;
+  end;
+end;
+
+{ An update that failed before anything was linked: the release stays in
+  use as it was, and the pending way back goes. }
+procedure TBroker.DropPending(const ManifestFile, UserID: string);
+var
+  D: TJSONData;
+  O: TJSONObject;
+  I: integer;
+begin
+  if not FileExists(ManifestFile) then Exit;
+  D := ReadJSON(ManifestFile);
+  try
+    O := TJSONObject(D);
+    if O.Find('previous') = nil then Exit;
+    for I := O.Arrays['previous'].Count - 1 downto 0 do
+      if (O.Arrays['previous'].Objects[I].Get('id', '') = UserID) and O.Arrays['previous'].Objects[I].Get('pending', False) then O.Arrays['previous'].Delete(I);
+    WriteJSON(ManifestFile, O);
+  finally
+    D.Free;
+  end;
+end;
+
 procedure TBroker.Rollback(const Name: string; Build: TBuild; FPCOnly, DryRun: boolean);
 var
-  Files: TStringList;
+  Files, InUse: TStringList;
   S, ID, OldFile, NowFile, OldCommit, Filename: string;
   D, Current: TJSONData;
   O, U: TJSONObject;
   Previous, Users: TJSONArray;
-  I: integer;
+  I, J: integer;
+  Have: boolean;
 begin
   if Build <> nil then ID := Build.Identity
   else if FPCOnly then ID := 'fpc'
   else
     raise EUsage.Create('Choose a Lazarus build or use --fpc');
   BeginMutation(DryRun);
+  InUse := TStringList.Create;
   try
     OldFile := '';
     NowFile := '';
@@ -2054,7 +2324,7 @@ begin
           if not (SameText(Name, O.Get('name', '')) or (Name = O.Get('key', '')) or (Name = O.Get('site', '') + '|' + O.Get('key', ''))) then Continue;
           if O.Find('previous') <> nil then
             for I := 0 to O.Arrays['previous'].Count - 1 do if O.Arrays['previous'].Objects[I].Get('id', '') = ID then OldFile := S;
-          for I := 0 to O.Arrays['users'].Count - 1 do if O.Arrays['users'].Objects[I].Get('id', '') = ID then NowFile := S;
+          for I := 0 to O.Arrays['users'].Count - 1 do if O.Arrays['users'].Objects[I].Get('id', '') = ID then InUse.Add(S);
         finally
           D.Free;
         end;
@@ -2063,6 +2333,8 @@ begin
       Files.Free;
     end;
     if OldFile = '' then raise EPkgError.Create('No earlier release of ' + Name + ' is kept for this installation. An update keeps one until it is cleaned up.');
+    // The release in use now: an update that stopped halfway can leave the kept one marked in use as well.
+    for S in InUse do if not SamePath(S, OldFile) then NowFile := S;
     if (Build <> nil) and not DryRun then AskBuild(Build);
     D := ReadJSON(OldFile);
     try
@@ -2079,13 +2351,25 @@ begin
         while (Filename <> '') and (Filename[1] = '/') do Delete(Filename, 1, 1);
         Filename := ExtractFileDir(OldFile) + PathDelim + NativePath(Filename);
         if not FileExists(Filename) then raise EPkgError.Create('Package file missing from the kept release: ' + Filename);
-        // The use is recorded before lazbuild can make the link, as in an install.
-        U := TJSONObject(Previous.Extract(I));
-        if U.Find('replaced_by') <> nil then U.Delete('replaced_by');
-        Users.Add(U);
-        if not DryRun then WriteJSON(OldFile, O);
+        // The use is recorded before lazbuild can make the link, as in an
+        // install.  The kept entry stays until every link is made, so a
+        // failed rollback can be tried again.
+        Have := False;
+        for J := 0 to Users.Count - 1 do
+          if (Users.Objects[J].Get('id', '') = ID) and SameText(Users.Objects[J].Get('package', ''), U.Get('package', '')) then Have := True;
+        if not Have then
+        begin
+          U := TJSONObject(U.Clone);
+          if U.Find('replaced_by') <> nil then U.Delete('replaced_by');
+          if U.Find('pending') <> nil then U.Delete('pending');
+          Users.Add(U);
+          if not DryRun then WriteJSON(OldFile, O);
+        end;
         if Build <> nil then LazCommand(Build, '--add-package-link', Filename, DryRun, '');
       end;
+      // Every link is made: the kept entries are in use again.
+      for I := Previous.Count - 1 downto 0 do if Previous.Objects[I].Get('id', '') = ID then Previous.Delete(I);
+      if not DryRun then WriteJSON(OldFile, O);
     finally
       D.Free;
     end;
@@ -2096,11 +2380,13 @@ begin
       try
         O := TJSONObject(Current);
         if O.Find('previous') = nil then O.Add('previous', TJSONArray.Create);
+        for I := O.Arrays['previous'].Count - 1 downto 0 do if O.Arrays['previous'].Objects[I].Get('id', '') = ID then O.Arrays['previous'].Delete(I);
         Users := O.Arrays['users'];
         for I := Users.Count - 1 downto 0 do
           if Users.Objects[I].Get('id', '') = ID then
           begin
             U := TJSONObject(Users.Extract(I));
+            if U.Find('replaced_by') <> nil then U.Delete('replaced_by');
             U.Add('replaced_by', OldCommit);
             O.Arrays['previous'].Add(U);
           end;
@@ -2120,6 +2406,7 @@ begin
     else
       Log('Hold it to keep Update all from moving it forward again.');
   finally
+    InUse.Free;
     EndMutation(DryRun);
   end;
 end;

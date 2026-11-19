@@ -25,6 +25,8 @@ type
     function Manifests: TStringList;
     // Records that a build, or compiler-only use for nil, uses a package.  False when that was recorded already.
     function RecordUse(E: TCatalogEntry; P: TCatalogPackage; Build: TBuild): boolean;
+    // Whether the release of E on disk records a use by UserID (a build's identity, or fpc).
+    function UsedBy(E: TCatalogEntry; const UserID: string): boolean;
     procedure WriteCompilerConfig;
     function IsReferenced(const Folder: string; Builds: TObjectList): boolean;
   end;
@@ -67,6 +69,12 @@ procedure LPKDefaultFiles(const Filename: string; Files: TStrings);
 implementation
 
 uses zipper, XMLRead, DOM, DateUtils, StrUtils;
+
+const
+  // The most entries an archive may have.
+  ZipEntryLimit = 100000;
+  // How long a file another program holds open is waited for, in ms.
+  SharingWait = 5000;
 
 type
   TSafeExtractor = class;
@@ -189,27 +197,82 @@ begin
 end;
 
 { Every file written can still be opened and has its size.  An antivirus
-  can take one away, or refuse to open it, a moment after it was closed. }
+  can take one away, or refuse to open it, a moment after it was closed.
+  Only the errors that say so are called that; another program that holds
+  a file for a moment is waited for. }
 procedure TSafeExtractor.CheckWritten;
 var
-  I: integer;
+  I, Code: integer;
   H: THandle;
   Size: int64;
+  Path: string;
+  Started: QWord;
 begin
   {$ifdef windows}
   if Files.Count > 0 then Sleep(300);
   {$endif}
   for I := 0 to Files.Count - 1 do
   begin
-    // Opening a file is what makes a scanner look at it again.
-    H := FileOpen(IncludeTrailingPathDelimiter(Root) + Files[I], fmOpenRead or fmShareDenyNone);
-    if H = feInvalidHandle then Vanished(Files[I]);
+    Path := IncludeTrailingPathDelimiter(Root) + Files[I];
+    Started := GetTickCount64;
+    repeat
+      // Opening a file is what makes a scanner look at it again.
+      H := FileOpen(Path, fmOpenRead or fmShareDenyNone);
+      Code := 0;
+      if H = feInvalidHandle then Code := GetLastOSError;
+      // ERROR_SHARING_VIOLATION and ERROR_LOCK_VIOLATION: a scanner or an indexer has it open.
+      if (H <> feInvalidHandle) or not (Code in [32, 33]) or (GetTickCount64 - Started > SharingWait) then Break;
+      Sleep(100);
+    until False;
+    if H = feInvalidHandle then
+    begin
+      if AntivirusError(Code) then Vanished(Files[I]);
+      if not FileExists(Path) then
+        raise EPkgError.Create('A file was gone right after it was unpacked: ' + Printable(Files[I]) + '. An antivirus may have removed it.');
+      raise EPkgError.Create('A file cannot be opened right after it was unpacked: ' + Printable(Files[I]) + ': ' + SysErrorMessage(Code));
+    end;
     try
       Size := FileSeek(H, int64(0), fsFromEnd);
     finally
       FileClose(H);
     end;
-    if Size <> int64(PtrInt(Files.Objects[I])) then Vanished(Files[I]);
+    if Size < 0 then raise EPkgError.Create('The size of an unpacked file cannot be read: ' + Printable(Files[I]));
+    if Size <> int64(PtrInt(Files.Objects[I])) then
+      raise EPkgError.Create('An unpacked file has ' + IntToStr(Size) + ' bytes where the archive says ' + IntToStr(int64(PtrInt(Files.Objects[I]))) +
+        ': ' + Printable(Files[I]) + '. The archive may be damaged, or another program changed the file.');
+  end;
+end;
+
+{ The number of entries the end of the central directory declares, or -1
+  when it has none.  The ZIP64 count is taken when there is one, as
+  TUnZipper does. }
+type
+  TZipCounter = class(TUnZipper)
+  public
+    function Declared: int64;
+  end;
+
+function TZipCounter.Declared: int64;
+var
+  EndHdr: End_of_Central_Dir_Type;
+  EndZip64Hdr: Zip64_End_of_Central_Dir_type;
+  EndPos, Zip64Pos: int64;
+begin
+  OpenInput;
+  try
+    FindEndHeaders(EndHdr, EndPos, EndZip64Hdr, Zip64Pos);
+  finally
+    CloseInput;
+  end;
+  if EndPos = 0 then Exit(-1);
+  Result := EndHdr.Total_Entries;
+  if EndHdr.Entries_This_Disk > Result then Result := EndHdr.Entries_This_Disk;
+  if (Zip64Pos > 0) and (EndZip64Hdr.Entries_This_Disk > 0) then
+  begin
+    if EndZip64Hdr.Entries_This_Disk > QWord(High(int64)) then Exit(High(int64));
+    Result := EndZip64Hdr.Entries_This_Disk;
+    if EndZip64Hdr.Total_Entries > QWord(High(int64)) then Exit(High(int64));
+    if int64(EndZip64Hdr.Total_Entries) > Result then Result := EndZip64Hdr.Total_Entries;
   end;
 end;
 
@@ -223,6 +286,8 @@ var
   Keep: TStringList;
   Names: TFPStringHashTable;
   Code: integer;
+  Counter: TZipCounter;
+  Declared: int64;
 begin
   if DirectoryExists(Destination) then raise EPkgError.Create('Extraction folder already exists');
   CheckNoLinks(Destination);
@@ -233,8 +298,17 @@ begin
   Keep := TStringList.Create;
   try
     Z.FileName := ZipFile;
+    // The count first: Examine reads every entry the directory declares into memory.
+    Counter := TZipCounter.Create;
+    try
+      Counter.FileName := ZipFile;
+      Declared := Counter.Declared;
+    finally
+      Counter.Free;
+    end;
+    if Declared > ZipEntryLimit then raise EPkgError.Create('The ZIP declares ' + IntToStr(Declared) + ' entries, more than ' + IntToStr(ZipEntryLimit));
     Z.Examine;
-    if (Z.Entries.Count = 0) or (Z.Entries.Count > 100000) then raise EPkgError.Create('Invalid ZIP entry count');
+    if (Z.Entries.Count = 0) or (Z.Entries.Count > ZipEntryLimit) then raise EPkgError.Create('Invalid ZIP entry count');
     Name := Z.Entries[0].ArchiveFileName;
     SafeRelative(Name);
     Slash := Pos('/', Name);
@@ -258,9 +332,10 @@ begin
       // Two names that differ only in letter case are one file on Windows and macOS.
       if Names.Find(FoldCase(ExcludeTrailingPathDelimiter(Rel))) <> nil then raise EPkgError.Create('Duplicate ZIP path: ' + Printable(Rel));
       Names.Add(FoldCase(ExcludeTrailingPathDelimiter(Rel)), '');
-      // A link in an archive (an app bundle, a shortcut to a license) is
-      // never made here: a link could point anywhere.
-      if Z.Entries[I].IsLink or ((Z.Entries[I].Attributes and $F000) = $A000) then Continue;
+      // A link could point anywhere, so none is made, and an install
+      // without the file it stands for would be incomplete: refused.
+      if Z.Entries[I].IsLink or ((Z.Entries[I].Attributes and $F000) = $A000) then
+        raise EPkgError.Create('The archive holds a link, which is not unpacked: ' + Printable(Z.Entries[I].ArchiveFileName) + '. Nothing was installed.');
       Keep.Add(Z.Entries[I].ArchiveFileName);
       if (Z.Entries[I].Size < 0) or (Z.Entries[I].Size > ExpandedLimit - Total) then
         raise EPkgError.Create('Expanded ZIP exceeds size cap');
@@ -298,16 +373,29 @@ function UnpackChecked(const ZipFile, Destination: string; AnyLayout: boolean; c
     raise EPkgError.Create(AntivirusName + ' blocked or removed ' + Words + ': it may carry malware. Nothing was installed.' + AntivirusMore);
   end;
 
+  // Gone without an error that names an antivirus: one may have done it.
+  procedure Missing;
+  begin
+    if DirectoryExists(Destination) then DeleteTree(Destination);
+    raise EPkgError.Create('The archive of ' + What + ' was gone right after it was downloaded. An antivirus may have removed it. Nothing was installed.');
+  end;
+
+var
+  Code: integer;
 begin
   Result := '';
-  if not FileExists(ZipFile) then Gone('the archive of ' + What + ' right after it was downloaded');
+  if not FileExists(ZipFile) then Missing;
   try
     Result := HashFile(ZipFile);
   except
     on EStreamError do
-      if AntivirusError(GetLastOSError) or not FileExists(ZipFile) then Gone('the archive of ' + What + ' right after it was downloaded')
+    begin
+      Code := GetLastOSError;
+      if AntivirusError(Code) then Gone('the archive of ' + What + ' right after it was downloaded')
+      else if not FileExists(ZipFile) then Missing
       else
         raise;
+    end;
   end;
   if (Expected <> '') and not SameText(Result, Expected) then raise EPkgError.Create('SHA-256 mismatch for ' + What);
   try
@@ -349,7 +437,7 @@ var
         SafeRelative(Name);
         if SameText(Name, ManifestName) then raise EPkgError.Create('The folder holds the reserved manifest name');
         Inc(Count);
-        if Count > 100000 then raise EPkgError.Create('Too many files in ' + Source);
+        if Count > ZipEntryLimit then raise EPkgError.Create('Too many files in ' + Source);
         if Rec.Attr and faDirectory <> 0 then Walk(Name, Depth + 1)
         else
         begin
@@ -750,6 +838,25 @@ begin
     Users.Add(U);
     WriteJSON(Filename, O);
     Result := True;
+  finally
+    Data.Free;
+  end;
+end;
+
+function TPackageStore.UsedBy(E: TCatalogEntry; const UserID: string): boolean;
+var
+  Data: TJSONData;
+  Users: TJSONArray;
+  I: integer;
+  Filename: string;
+begin
+  Result := False;
+  Filename := EntryFolder(E) + PathDelim + ManifestName;
+  if not FileExists(Filename) then Exit;
+  Data := ReadJSON(Filename);
+  try
+    Users := TJSONObject(Data).Arrays['users'];
+    for I := 0 to Users.Count - 1 do if Users.Objects[I].Get('id', '') = UserID then Exit(True);
   finally
     Data.Free;
   end;
