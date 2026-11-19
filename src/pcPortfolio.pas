@@ -49,7 +49,7 @@ function PortfolioOfBuild(Engine: TBroker; Build: TBuild; Left: TStrings): strin
 
 implementation
 
-uses jsonparser;
+uses jsonparser, pcResolve;
 
 function EntryRecord(E: TCatalogEntry): TJSONObject;
 var
@@ -223,7 +223,8 @@ var
   var
     R: TRequirement;
     Dep: TCatalogPackage;
-    K: integer;
+    K, Others: integer;
+    Why: string;
   begin
     if Seen.IndexOf(P) >= 0 then Exit;
     Seen.Add(P);
@@ -234,10 +235,10 @@ var
         if SameText(TCatalogPackage(P.Entry.Packages[K]).Name, R.Name) and (CompareVersions(TCatalogPackage(P.Entry.Packages[K]).Version, R.Minimum) >= 0) then
           Dep := TCatalogPackage(P.Entry.Packages[K]);
       if Dep = nil then
-      try
-        Dep := Engine.Catalog.FindPackage(R.Name, R.Minimum, P.Entry.Site);
-      except
-        on X: EPkgError do Engine.Log('Not recorded: ' + R.Name + ' (' + X.Message + ')');
+      begin
+        Dep := ChooseProvider(Engine.Catalog, R.Name, R.Minimum, P.Entry.Site, nil, '', nil, Others, Why);
+        if (Dep <> nil) and (Others > 0) then
+          Engine.Log('Requirement ' + R.Name + ': recorded from ' + Dep.Entry.Name + ' (' + Dep.Entry.Key + '); ' + IntToStr(Others) + ' other projects carry a copy');
       end;
       if Dep <> nil then Need(Dep);
     end;

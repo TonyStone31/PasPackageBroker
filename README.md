@@ -180,6 +180,9 @@ ppb install repo --lazarus /path/to/lazarus --config /path/to/config --compile
 ppb install repo --build my-build --compile --allow-commands --report
 ppb install repo --build my-build --install-ide
 ppb install repo --build my-build --allow-unreviewed
+ppb install repo --build my-build --replace-links
+ppb install repo --build my-build --provider laz_synapse=github.com/owner/synapse
+ppb install github.com/owner/repo --build my-build
 ppb install repo --fpc
 ppb install repo@v1.2.0 --build my-build
 ppb install --from https://example.org/thing.zip --build my-build
@@ -211,8 +214,59 @@ ppb config count-installs off
 ppb report
 ```
 
-An entry name, package name, or catalog key selects a whole entry. Resolve
-an ambiguous name with a quoted `"https://example.org|github.com/owner/repo"`.
+A catalog key, an entry name or a package name selects an entry, looked
+for in that order: the key says exactly which entry, an entry's own name
+comes next, and a package name last. When several entries answer to a
+name, the command stops and lists them, each with its key, name, stars,
+whether the site reviewed it and, when an installation is chosen, whether
+it works with that one. Name the one you mean by its key
+(`ppb install github.com/owner/repo`). When two sites use the same key,
+put the site in front: a quoted
+`"https://example.org|github.com/owner/repo"`.
+
+### A package that several projects carry
+
+Many projects keep a copy of a common package in their own repository, so
+a required package can be offered by dozens of entries. The install takes
+one of them and says which and why:
+
+```
+Requirement laz_synapse: taking it from synapse (github.com/owner/synapse); 46 other projects carry a copy. Chosen because the project is named for the package. Name another with --provider laz_synapse=<key>
+```
+
+The order: an entry of the same site as the package you asked for, and a
+reviewed entry before one that is not. Then never one whose build reports
+fail with your installation while another works. Then the project that is
+named for the package (`synapse` for `laz_synapse`: `laz`, `lazarus`,
+`pkg`, `package` and `dsgn` at either end are set aside). Then one that
+works with your installation before an untested one. Then the one with
+more ratings, interest, installs and stars.
+`--provider <package>=<key>` settles it yourself and can be given more
+than once. The choice is in the JSON plan as `provider_choices`. An entry
+chosen this way is still asked about when it is not reviewed or comes
+from another site.
+
+### A package your Lazarus already has
+
+When a package to be linked has the same name as one your Lazarus already
+links from a folder of your own, the install names it with its version and
+path and asks whether the catalog's copy should take its place. The
+default is no. `--yes` does not answer this, `--replace-links` does.
+Without a yes that package stays as it is, counts as present for whatever
+requires it, and the rest goes ahead. A package that ships with Lazarus is
+never replaced. The JSON plan lists these as `replaces_link`, with the old
+path and version. Installs from a portfolio, updates and `--from` installs
+ask the same way. A link into this program's own packages folder is its
+own and is replaced without a question, as in an update.
+
+### What an install prints
+
+First the plan: one line for each release (download, checksum and folder,
+or that the release is on disk already), what was chosen and what is
+asked. Then what happens: one line when a release was fetched and checked,
+and each lazbuild command as it runs. `--dry-run` prints the plan and the
+commands and does nothing. The line about sending a report appears once,
+and only after a compile or an IDE install left a result.
 
 `--compile` compiles packages without `--build-all`. `--install-ide` adds
 design packages and rebuilds the chosen IDE after confirmation. `--yes`
@@ -467,8 +521,11 @@ downloaded again.
 
 ## What the questions cover, and what they do not
 
-Installing a package means compiling code somebody else wrote. Three
+Installing a package means compiling code somebody else wrote. These
 questions are asked before that happens. `--yes` answers none of them.
+
+- A package your Lazarus already links from a folder of your own is not
+  replaced without a yes. `--replace-links` answers yes.
 
 - An entry the site has not reviewed, and a dependency that comes from
   another site than the package you asked for, are named before anything is

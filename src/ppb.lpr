@@ -28,6 +28,8 @@ type
     FromSource, PortfolioFile: string;
     PackageNames: TStringList;
     AllVersions: boolean;
+    // The line about sending a report was printed.
+    Reported: boolean;
     Options: TInstallOptions;
     function ConfirmUnlisted(const Source: string): boolean;
     function ChoosePackages(Names: TStrings): boolean;
@@ -44,6 +46,8 @@ type
     procedure ConfirmIDE;
     function ConfirmCommands(Commands: TJSONArray): boolean;
     function ConfirmSources(Items: TJSONArray): boolean;
+    function ConfirmReplace(Item: TJSONObject): boolean;
+    function FindOne(const Name: string): TCatalogEntry;
     procedure Count(Minimum, Maximum: integer);
     procedure SiteCommand;
     procedure BuildsCommand;
@@ -73,6 +77,7 @@ type
     WriteLn('  list [--build <name> | --fpc]');
     WriteLn('  install <name> [--build <name> | --fpc] [--compile] [--install-ide]');
     WriteLn('          [--allow-commands] [--allow-unreviewed] [--widgetset <name>] [--report]');
+    WriteLn('          [--replace-links] [--provider <package>=<key>]...');
     WriteLn('  install <name>@<tag or start of commit> [the options of install]');
     WriteLn('  install --from <zip address | zip file | folder> [--name <text>] [--package <name>]...');
     WriteLn('          [--allow-unlisted] [--build <name> | --fpc] [--compile]');
@@ -152,6 +157,13 @@ type
       else if Token = '--report' then SendReport := True
       else if Token = '--allow-commands' then Options.AllowCommands := True
       else if Token = '--allow-unreviewed' then Options.AllowUnreviewed := True
+      else if Token = '--replace-links' then Options.ReplaceLinks := True
+      else if Key = '--provider' then
+      begin
+        Token := TakeValue;
+        if (Pos('=', Token) < 2) or (Pos('=', Token) = Length(Token)) then raise EUsage.Create('--provider takes <package>=<key>');
+        Options.Providers := Options.Providers + Token + LineEnding;
+      end
       else if Token = '--dry-run' then Options.DryRun := True
       else if Token = '--compile' then Options.Compile := True
       else if Token = '--install-ide' then Options.InstallIDE := True
@@ -177,6 +189,8 @@ type
     if (ConfigDir <> '') and (LazarusDir = '') then raise EUsage.Create('--config requires --lazarus');
     if (Options.Compile or Options.InstallIDE) and not Installs then
       raise EUsage.Create('--compile and --install-ide apply to install, update and portfolio install');
+    if (Options.ReplaceLinks or (Options.Providers <> '')) and not Installs then
+      raise EUsage.Create('--replace-links and --provider apply to install, update and portfolio install');
     if (Options.AllowCommands or Options.AllowUnreviewed or SendReport or (Options.Widgetset <> '')) and not Installs then
       raise EUsage.Create('--allow-commands, --allow-unreviewed, --widgetset and --report apply to install, update and portfolio install');
     if Options.AllowWithdrawn and not ((Command = 'portfolio') and (Args.Count > 1) and (Args[1] = 'install')) then
@@ -297,6 +311,65 @@ type
     Result := SameText(Trim(Answer), 'y') or SameText(Trim(Answer), 'yes');
   end;
 
+  { The engine has named the package, its version and where it is linked from.  --yes does not answer this. }
+  function TCommandLine.ConfirmReplace(Item: TJSONObject): boolean;
+  begin
+    Write('Use the catalog''s copy of ', Printable(Item.Get('package', '')), ' instead? [y/N] ');
+    Result := Answered;
+  end;
+
+  { The entry a name stands for.  When several answer to it they are listed, each with what helps to choose. }
+  function TCommandLine.FindOne(const Name: string): TCatalogEntry;
+  var
+    Text, Line, Widgetset: string;
+    I: integer;
+    E: TCatalogEntry;
+  begin
+    Result := nil;
+    try
+      Result := Engine.Catalog.FindEntry(Name);
+    except
+      on A: EAmbiguous do
+      begin
+        // The installation, when one can be told, to say which candidates work with it.
+        try
+          if Build = nil then ChooseBuild;
+        except
+          on Exception do ;
+        end;
+        Widgetset := '';
+        if (Build <> nil) and (Build.Directory <> '') then Widgetset := Build.DefaultWidgetset;
+        Text := IntToStr(A.Candidates.Count) + ' entries answer to ' + Name + ':';
+        for I := 0 to A.Candidates.Count - 1 do
+        begin
+          if I = 20 then
+          begin
+            Text := Text + LineEnding + '  and ' + IntToStr(A.Candidates.Count - 20) + ' more';
+            Break;
+          end;
+          E := TCatalogEntry(A.Candidates[I]);
+          Line := '  ' + E.Key + '  ' + E.Name + '  ' + IntToStr(E.Stars) + ' stars';
+          if E.Offered then Line := Line + '  reviewed'
+          else
+            Line := Line + '  not reviewed';
+          if Build <> nil then
+            case TestedWith(E, Build, Widgetset).State of
+              tsWorks: Line := Line + '  works with ' + Build.Name;
+              tsFails: Line := Line + '  fails with ' + Build.Name;
+              else
+                Line := Line + '  not tested with ' + Build.Name;
+            end;
+          Text := Text + LineEnding + Line + '  [' + E.Site + ']';
+        end;
+        Text := Text + LineEnding + 'Name the one you mean by its key: ' + CommandName + ' ' + Args[0] + ' ' + TCatalogEntry(A.Candidates[0]).Key;
+        for I := 1 to A.Candidates.Count - 1 do
+          if TCatalogEntry(A.Candidates[I]).Key = TCatalogEntry(A.Candidates[0]).Key then
+            Text := Text + LineEnding + 'Two sites use the same key here: put the site in front, "' + TCatalogEntry(A.Candidates[0]).Identity + '".';
+        raise EPkgError.Create(Text);
+      end;
+    end;
+  end;
+
   { One line from standard input as a yes or a no.  No input is a no. }
   function TCommandLine.Answered: boolean;
   var
@@ -362,14 +435,14 @@ type
   begin
     Ref := '';
     P := RPos('@', Text);
-    if P < 2 then Exit(Engine.Catalog.FindEntry(Text));
+    if P < 2 then Exit(FindOne(Text));
     try
       // A name may hold an @ of its own.
-      Result := Engine.Catalog.FindEntry(Text);
+      Result := FindOne(Text);
     except
       on EPkgError do
       begin
-        Result := Engine.Catalog.FindEntry(Copy(Text, 1, P - 1));
+        Result := FindOne(Copy(Text, 1, P - 1));
         Ref := Copy(Text, P + 1, MaxInt);
         if Ref = '' then raise EUsage.Create('Name a tag or the start of a commit after the @');
       end;
@@ -520,7 +593,7 @@ type
     else if Command = 'versions' then
     begin
       Count(2, 2);
-      E := Engine.Catalog.FindEntry(Args[1]);
+      E := FindOne(Args[1]);
       Rows := Engine.Versions(E);
       if JSONOutput then PrintJSON(Rows)
       else
@@ -639,7 +712,9 @@ type
   { After a compile or IDE install: send its results or say how to. }
   procedure TCommandLine.AfterRun;
   begin
-    if Engine.NewResults = 0 then Exit;
+    // Only when a compile or an IDE install left a result, and once in a run.
+    if (Engine.NewResults = 0) or Reported then Exit;
+    Reported := True;
     if not SendReport then
     begin
       WriteLn('A report of this result can be sent to the catalog site with: ', CommandName, ' report');
@@ -845,6 +920,7 @@ type
       Engine.OnLog := @Log;
       Engine.OnConfirmCommands := @ConfirmCommands;
       Engine.OnConfirmSources := @ConfirmSources;
+      Engine.OnConfirmReplace := @ConfirmReplace;
       Engine.OnConfirmUnlisted := @ConfirmUnlisted;
       Engine.OnChoosePackages := @ChoosePackages;
       // The question about counting installs is for a person, not for a script.
@@ -957,7 +1033,7 @@ type
         else if Command = 'show' then
         begin
           Count(2, 2);
-          E := Engine.Catalog.FindEntry(Args[1]);
+          E := FindOne(Args[1]);
           if JSONOutput then PrintJSON(E.ToJSON)
           else
             ShowEntry(E);

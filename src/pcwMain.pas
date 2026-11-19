@@ -162,6 +162,7 @@ type
     procedure JobDone(Job: TPcwJob);
     function ConfirmCommands(Commands: TJSONArray): boolean;
     function ConfirmSources(Items: TJSONArray): boolean;
+    function ConfirmReplace(Item: TJSONObject): boolean;
     procedure AddLog(const S: string);
     procedure LogToEnd(Data: PtrInt);
     procedure Ask(const Message: string; Kind: TMsgDlgType; const Buttons: array of const; const Key: string);
@@ -492,6 +493,7 @@ begin
   FWorker.OnDone := @JobDone;
   FWorker.OnConfirmCommands := @ConfirmCommands;
   FWorker.OnConfirmSources := @ConfirmSources;
+  FWorker.OnConfirmReplace := @ConfirmReplace;
   FWorker.OnChoosePackages := @ChoosePackages;
   LoadCatalog;
   ShowInstalled;
@@ -1183,6 +1185,20 @@ begin
   Body := Body + LineEnding + 'A build command and a compiler program run with your rights. Build macros can add any compiler option. ' +
     'Allow them only if you trust these packages.';
   Result := QuestionDlg(ProductName, Body, mtWarning, [mrYes, 'Run them and compile', mrCancel, 'Cancel', 'IsDefault'], 0) = mrYes;
+end;
+
+{ Called by the worker, on the main thread, for a package that the
+  installation already links from a folder that is not the program's own.
+  Keeping it is the default. }
+function TPcwMainForm.ConfirmReplace(Item: TJSONObject): boolean;
+var
+  Body: string;
+begin
+  Body := 'This Lazarus already has ' + Printable(Item.Get('package', '')) + ' ' + Printable(Item.Get('version', '')) + ' from' + LineEnding +
+    '    ' + Printable(Item.Get('path', '')) + LineEnding + LineEnding + 'Use the catalog''s copy instead?' + LineEnding + '    ' +
+    Printable(Item.Get('entry', '')) + ' ' + Printable(Item.Get('new_version', '')) + LineEnding + LineEnding +
+    'Keeping yours leaves that package as it is. Whatever else is installed now uses it.';
+  Result := QuestionDlg(ProductName, Body, mtConfirmation, [mrYes, 'Use the catalog''s copy', mrCancel, 'Keep mine', 'IsDefault'], 0) = mrYes;
 end;
 
 { Called by the worker, on the main thread, before anything is fetched
@@ -1997,9 +2013,9 @@ var
   function Card(ATop: integer): integer;
   var
     R: TRequirement;
-    Needs, Note, Kind: string;
+    Needs, Note, Kind, Why: string;
     Dep: TCatalogPackage;
-    K, Right: integer;
+    K, Right, Others: integer;
     Asked: boolean;
   begin
     Result := ATop + Pad;
@@ -2046,21 +2062,17 @@ var
           rsCatalog:
           begin
             Note := 'will be fetched from the catalog';
-            Dep := nil;
-            try
-              Dep := FCatalog.FindPackage(R.Name, R.Minimum, E.Site);
-            except
-              on EPkgError do ;
-            end;
+            // Several projects can carry the package: the one an install would take is named.
+            Dep := ChooseProvider(FCatalog, R.Name, R.Minimum, E.Site, B, FWidgetset, nil, Others, Why);
             if Dep <> nil then
             begin
               Note := Note + ' with ' + Dep.Entry.Name;
+              if Others > 0 then Note := Note + ' (' + IntToStr(Others) + ' other projects carry a copy)';
               if not Dep.Entry.Offered then Note := Note + ', which the site has not reviewed';
               if Dep.Entry.Site <> E.Site then Note := Note + ', from another site';
             end;
             Marked(X, Result, FetchMark, Mix(clWindowText, clHighlight, 0.75), Needs, Note);
           end;
-          rsAmbiguous: Marked(X, Result, CrossMark, Mix(clWindowText, RedBase, 0.75), Needs, 'missing: more than one catalog entry offers it');
           else
             Marked(X, Result, CrossMark, Mix(clWindowText, RedBase, 0.75), Needs, 'missing: not in the catalog');
         end;
@@ -2229,6 +2241,24 @@ begin
       Put(M, Y, WarnMark, Mix(clWindowText, AmberBase, 0.8));
       Inc(Y, Wrapped(M + Scale96ToFont(22), Y, W - 2 * M - Scale96ToFont(22), 2, 'Installing also fetches ' + Printable(O.Get('name', '')) +
         ', which is ' + O.Get('reason', '') + '. You are asked first.', Fore));
+    end;
+  // A package this installation already links from a folder of the user's own.
+  if Planned and (FPlan.Get('replaces_link', TJSONArray(nil)) <> nil) then
+    for I := 0 to FPlan.Arrays['replaces_link'].Count - 1 do
+    begin
+      O := FPlan.Arrays['replaces_link'].Objects[I];
+      Put(M, Y, WarnMark, Mix(clWindowText, AmberBase, 0.8));
+      Inc(Y, Wrapped(M + Scale96ToFont(22), Y, W - 2 * M - Scale96ToFont(22), 3, TargetText(B) + ' already has ' + Printable(O.Get('package', '')) +
+        ' ' + Printable(O.Get('version', '')) + ' from ' + Printable(O.Get('path', '')) + '. You are asked before the catalog''s copy takes its place.', Fore));
+    end;
+  // A required package that several projects carry: which one an install takes.
+  if Planned and (FPlan.Get('provider_choices', TJSONArray(nil)) <> nil) then
+    for I := 0 to FPlan.Arrays['provider_choices'].Count - 1 do
+    begin
+      O := FPlan.Arrays['provider_choices'].Objects[I];
+      Put(M, Y, FetchMark, Mix(clWindowText, clHighlight, 0.75));
+      Inc(Y, Wrapped(M + Scale96ToFont(22), Y, W - 2 * M - Scale96ToFont(22), 2, Printable(O.Get('package', '')) + ' is taken from ' +
+        Printable(O.Get('name', '')) + ': ' + IntToStr(O.Get('others', 0)) + ' other projects carry a copy, and ' + O.Get('reason', '') + '.', Fore));
     end;
   Inc(Y, Scale96ToFont(6));
   if Draw then

@@ -74,6 +74,7 @@ type
     FCurrent: TPcwJob;
     FCommands: TJSONArray;
     FAllowed, FAskSources: boolean;
+    FItem: TJSONObject;
     FNames: TStrings;
     FReadmes: TReadmes;
     procedure ReadReadme(Job: TPcwJob; Fetcher: TFetcher);
@@ -82,6 +83,8 @@ type
     procedure Flush;
     procedure Deliver;
     procedure AskMain;
+    procedure AskReplace;
+    function ConfirmReplace(Item: TJSONObject): boolean;
     function Confirm(Commands: TJSONArray): boolean;
     function ConfirmSources(Items: TJSONArray): boolean;
     function ChoosePackages(Names: TStrings): boolean;
@@ -96,6 +99,7 @@ type
     OnDone: TPcwJobEvent;
     OnConfirmCommands: TConfirmCommands;
     OnConfirmSources: TConfirmSources;
+    OnConfirmReplace: TConfirmReplace;
     OnChoosePackages: TChoosePackages;
     constructor Create;
     destructor Destroy; override;
@@ -287,6 +291,22 @@ begin
   end;
 end;
 
+procedure TPcwWorker.AskReplace;
+begin
+  Flush;
+  FAllowed := Assigned(OnConfirmReplace) and OnConfirmReplace(FItem);
+end;
+
+{ The installation links this package from a folder of the user's own:
+  the main thread asks whether the catalog's copy may take its place.  A
+  no is not a failure: that package stays as it is. }
+function TPcwWorker.ConfirmReplace(Item: TJSONObject): boolean;
+begin
+  FItem := Item;
+  Synchronize(@AskReplace);
+  Result := FAllowed;
+end;
+
 procedure TPcwWorker.AskNames;
 begin
   Flush;
@@ -380,6 +400,7 @@ begin
       Engine.OnLog := @Log;
       Engine.OnConfirmCommands := @Confirm;
       Engine.OnConfirmSources := @ConfirmSources;
+      Engine.OnConfirmReplace := @ConfirmReplace;
       Engine.OnChoosePackages := @ChoosePackages;
       try
         case Job.Kind of

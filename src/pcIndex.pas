@@ -55,6 +55,15 @@ type
     Markdown, URL, Fetched: string;
   end;
 
+  { A name that several entries answer to.  Candidates holds them, as
+    TCatalogEntry, owned by the catalog. }
+  EAmbiguous = class(EPkgError)
+  public
+    Wanted: string;
+    Candidates: TFPList;
+    destructor Destroy; override;
+  end;
+
   TFetcher = class
   public
     function Fetch(const URL, ETag: string; Dest: TStream; Limit: int64; out NewETag: string): integer; virtual; abstract;
@@ -92,7 +101,12 @@ type
     procedure LoadCache(const Site: string);
     procedure Refresh(const Site: string; Fetcher: TFetcher; AllEntries: boolean = False);
     function Search(const Words: string): TFPList;
+    { The entry a name stands for.  A key, or site|key, comes first, then
+      an entry's own name, then the name of a package.  Several entries at
+      the same step raise EAmbiguous. }
     function FindEntry(const Name: string): TCatalogEntry;
+    { Every package named Name at Minimum or newer, one per entry. }
+    procedure FindProviders(const Name, Minimum: string; List: TFPList);
     { The package that meets a requirement, or nil.  With a site, that
       site's reviewed entries are looked at first, then its other entries,
       then the other sites.  Two entries at the same step raise. }
@@ -1169,25 +1183,84 @@ begin
   end;
 end;
 
+destructor EAmbiguous.Destroy;
+begin
+  Candidates.Free;
+  inherited Destroy;
+end;
+
 function TCatalog.FindEntry(const Name: string): TCatalogEntry;
 var
-  I, J: integer;
+  I, J, Step: integer;
   E: TCatalogEntry;
   Match: boolean;
+  Found: TFPList;
+  Failure: EAmbiguous;
+  Text, Review: string;
 begin
-  Result := nil;
-  for I := 0 to Entries.Count - 1 do
-  begin
-    E := TCatalogEntry(Entries[I]);
-    Match := SameText(Name, E.Name) or (Name = E.Key) or (Name = E.Identity);
-    for J := 0 to E.Packages.Count - 1 do if SameText(Name, TCatalogPackage(E.Packages[J]).Name) then Match := True;
-    if Match then
+  Found := TFPList.Create;
+  try
+    // The key says exactly which entry.  A name comes before a package that happens to be called the same.
+    for Step := 0 to 2 do
     begin
-      if Result <> nil then raise EPkgError.Create('Ambiguous package. Use site|key: ' + Name);
-      Result := E;
+      for I := 0 to Entries.Count - 1 do
+      begin
+        E := TCatalogEntry(Entries[I]);
+        Match := False;
+        case Step of
+          0: Match := (Name = E.Identity) or (Name = E.Key);
+          1: Match := SameText(Name, E.Name);
+          2: for J := 0 to E.Packages.Count - 1 do if SameText(Name, TCatalogPackage(E.Packages[J]).Name) then Match := True;
+        end;
+        if Match then Found.Add(E);
+      end;
+      if Found.Count > 0 then Break;
     end;
+    if Found.Count = 0 then raise EPkgError.Create('Package not found: ' + Name);
+    if Found.Count = 1 then Exit(TCatalogEntry(Found[0]));
+    Text := IntToStr(Found.Count) + ' entries answer to ' + Name + ':';
+    for I := 0 to Found.Count - 1 do
+    begin
+      if I = 20 then
+      begin
+        Text := Text + LineEnding + '  and ' + IntToStr(Found.Count - 20) + ' more';
+        Break;
+      end;
+      E := TCatalogEntry(Found[I]);
+      Review := 'reviewed';
+      if not E.Offered then Review := 'not reviewed';
+      Text := Text + LineEnding + '  ' + E.Name + '  ' + E.Key + '  ' + IntToStr(E.Stars) + ' stars  ' + Review + '  [' + E.Site + ']';
+    end;
+    // Two sites can use the same key: then the site goes in front of it.
+    Review := TCatalogEntry(Found[0]).Key;
+    for I := 1 to Found.Count - 1 do
+      if TCatalogEntry(Found[I]).Key = Review then Review := TCatalogEntry(Found[0]).Identity;
+    Text := Text + LineEnding + 'Name the one you mean by its key, for example: ' + Review;
+    Failure := EAmbiguous.Create(Text);
+    Failure.Wanted := Name;
+    Failure.Candidates := Found;
+    Found := nil;
+    raise Failure;
+  finally
+    Found.Free;
   end;
-  if Result = nil then raise EPkgError.Create('Package not found: ' + Name);
+end;
+
+procedure TCatalog.FindProviders(const Name, Minimum: string; List: TFPList);
+var
+  I, J: integer;
+  P: TCatalogPackage;
+begin
+  for I := 0 to Entries.Count - 1 do
+    for J := 0 to TCatalogEntry(Entries[I]).Packages.Count - 1 do
+    begin
+      P := TCatalogPackage(TCatalogEntry(Entries[I]).Packages[J]);
+      if SameText(P.Name, Name) and (CompareVersions(P.Version, Minimum) >= 0) then
+      begin
+        List.Add(P);
+        Break;
+      end;
+    end;
 end;
 
 function TCatalog.FindPackage(const Name, Minimum: string; const Site: string): TCatalogPackage;

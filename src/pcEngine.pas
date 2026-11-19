@@ -21,6 +21,10 @@ type
     AllowUnlisted: boolean;
     // The caller already asked about the wanted entry itself.
     WantedAsked: boolean;
+    // Lets the catalog's copy take the place of a package the installation links from elsewhere.
+    ReplaceLinks: boolean;
+    // Which entry a required package is taken from when several carry it: one "package=key" per line.
+    Providers: string;
   end;
 
   ELazbuild = class(EPkgError)
@@ -40,6 +44,11 @@ type
   { Asked when a source from outside a catalog holds several package
     files.  Names holds them all: the answer leaves the wanted ones. }
   TChoosePackages = function(Names: TStrings): boolean of object;
+  { Asked for each package that the installation already links from a
+    place that is not the packages folder.  Item has package, version
+    and path of what is there, new_version, new_file and entry of the
+    catalog's copy.  A no leaves that package as it is. }
+  TConfirmReplace = function(Item: TJSONObject): boolean of object;
   { Asked once whether installs may be counted by the site. }
   TConfirmCount = function: boolean of object;
 
@@ -55,6 +64,7 @@ type
     function CollectCommands(Plan: TInstallPlan; Known: TObjectList; Strict: boolean; out Checked: boolean): TJSONArray;
     procedure ReviewCommands(Commands: TJSONArray; Checked: boolean; Build: TBuild; const Options: TInstallOptions);
     procedure ReviewSources(Plan: TInstallPlan; Wanted: TCatalogEntry; const Options: TInstallOptions);
+    procedure ReviewLinks(Plan: TInstallPlan; Build: TBuild; Known: TObjectList; const Options: TInstallOptions);
     procedure SetAside(const ManifestFile, UserID, NewCommit: string; DryRun: boolean);
     function HoldsFile: string;
     function KnownFor(Build: TBuild; const Options: TInstallOptions): TObjectList;
@@ -72,6 +82,7 @@ type
     OnConfirmCommands: TConfirmCommands;
     OnConfirmSources: TConfirmSources;
     OnConfirmUnlisted: TConfirmUnlisted;
+    OnConfirmReplace: TConfirmReplace;
     OnChoosePackages: TChoosePackages;
     OnConfirmCount: TConfirmCount;
     // Results kept by this object since it was created.
@@ -644,25 +655,107 @@ end;
 procedure TBroker.DoInstall(E: TCatalogEntry; Build: TBuild; const Options: TInstallOptions; Names: TStrings);
 var
   Known: TObjectList;
-  Skipped: TStringList;
+  Skipped, Overrides: TStringList;
+  Choices: TJSONArray;
   Plan: TInstallPlan;
   I: integer;
+  Widgetset: string;
 begin
   Known := KnownFor(Build, Options);
   Plan := nil;
   try
     Skipped := TStringList.Create;
+    Overrides := TStringList.Create;
+    Choices := TJSONArray.Create;
     try
-      Plan := Resolve(Catalog, E, Known, Options.Package, Skipped, Build = nil, Names);
+      Overrides.Text := Options.Providers;
+      Widgetset := Options.Widgetset;
+      if (Widgetset = '') and (Build <> nil) then Widgetset := Build.DefaultWidgetset;
+      Plan := Resolve(Catalog, E, Known, Options.Package, Skipped, Build = nil, Names, Build, Widgetset, Overrides, Choices);
       for I := 0 to Skipped.Count - 1 do Log('Left out: ' + Skipped[I]);
+      // A required package that several projects carry: which one was taken, and why.
+      for I := 0 to Choices.Count - 1 do
+        Log('Requirement ' + Choices.Objects[I].Get('package', '') + ': taking it from ' + Choices.Objects[I].Get('name', '') + ' (' +
+          Choices.Objects[I].Get('key', '') + '); ' + IntToStr(Choices.Objects[I].Get('others', 0)) + ' other projects carry a copy. Chosen because ' +
+          Choices.Objects[I].Get('reason', '') + '. Name another with --provider ' + Choices.Objects[I].Get('package', '') + '=<key>');
+      if FPlan <> nil then
+        for I := 0 to Choices.Count - 1 do FPlan.Arrays['provider_choices'].Add(Choices[I].Clone);
     finally
+      Choices.Free;
+      Overrides.Free;
       Skipped.Free;
     end;
+    ReviewLinks(Plan, Build, Known, Options);
     ReviewSources(Plan, E, Options);
     InstallPlanned(Plan, Build, Known, Options);
   finally
     Plan.Free;
     Known.Free;
+  end;
+end;
+
+{ Finds the planned packages that the installation already has from
+  somewhere else.  One that ships with Lazarus is never replaced.  One
+  the user linked from a folder of their own is replaced only with a
+  yes: without it that package leaves the plan and stays as it is, and
+  the rest of the plan goes ahead. }
+procedure TBroker.ReviewLinks(Plan: TInstallPlan; Build: TBuild; Known: TObjectList; const Options: TInstallOptions);
+var
+  I, J: integer;
+  P: TCatalogPackage;
+  K, Theirs: TKnownPackage;
+  Shipped, Leave, Used: boolean;
+  Item: TJSONObject;
+  Stay: TFPList;
+begin
+  if Build = nil then Exit;
+  Stay := TFPList.Create;
+  try
+    for I := 0 to Plan.Packages.Count - 1 do
+    begin
+      P := TCatalogPackage(Plan.Packages[I]);
+      Theirs := nil;
+      Shipped := False;
+      for J := 0 to Known.Count - 1 do
+      begin
+        K := TKnownPackage(Known[J]);
+        if not SameText(K.Name, P.Name) or not FileExists(K.Filename) then Continue;
+        if K.Shipped then Shipped := True
+        // A link into the packages folder is one of ours: an update or a second install.
+        else if K.Linked and not PathInside(Store.Root, K.Filename) then Theirs := K;
+      end;
+      Leave := False;
+      if Shipped then
+      begin
+        Log(P.Name + ' ships with this Lazarus. The catalog''s copy is not linked in its place.');
+        Leave := True;
+      end
+      else if Theirs <> nil then
+      begin
+        Item := TJSONObject.Create(['package', P.Name, 'version', Theirs.Version, 'path', Theirs.Filename, 'new_version', P.Version,
+          'new_file', PackageFile(P), 'entry', P.Entry.Name]);
+        try
+          Log('This Lazarus already has ' + P.Name + ' ' + Theirs.Version + ' from ' + Theirs.Filename + '. The catalog''s copy would take the place of that link.');
+          if FPlan <> nil then FPlan.Arrays['replaces_link'].Add(Item.Clone);
+          // A dry run shows what a yes would do.
+          if not (Options.DryRun or Options.ReplaceLinks) then Leave := not (Assigned(OnConfirmReplace) and OnConfirmReplace(Item));
+          if Leave then Log('Left as it is: ' + P.Name + ' stays linked from ' + Theirs.Filename + '. --replace-links would link the catalog''s copy.');
+        finally
+          Item.Free;
+        end;
+      end;
+      if Leave then Stay.Add(P);
+    end;
+    for I := 0 to Stay.Count - 1 do Plan.Packages.Remove(Stay[I]);
+    // An entry none of whose packages is linked now is not fetched.
+    for I := Plan.Entries.Count - 1 downto 0 do
+    begin
+      Used := False;
+      for J := 0 to Plan.Packages.Count - 1 do if TCatalogPackage(Plan.Packages[J]).Entry = TCatalogEntry(Plan.Entries[I]) then Used := True;
+      if not Used then Plan.Entries.Delete(I);
+    end;
+  finally
+    Stay.Free;
   end;
 end;
 
@@ -696,17 +789,22 @@ begin
           ' Nothing was installed. ' + 'Run refresh and install again for a newer release, or see: ' + CommandName + ' versions ' + Entry.Name);
     end;
   end;
+  if Plan.Packages.Count = 0 then
+  begin
+    Log('Nothing to do: every package of the plan stays as it is.');
+    Exit;
+  end;
   Commands := nil;
   Design := TFPList.Create;
   try
+    // The plan, one line for each release.  What happens after it is said in other words.
     for I := 0 to Plan.Entries.Count - 1 do
     begin
       Entry := TCatalogEntry(Plan.Entries[I]);
       Folder := Store.EntryFolder(Entry);
-      Log('Download ' + Entry.ZipURL + ' (' + IntToStr(Entry.Size) + ' bytes)');
-      Log('Verify SHA-256 ' + Entry.SHA256);
-      Log('Unpack single top folder into ' + Folder);
-      Log('Write manifest ' + Folder + PathDelim + ManifestName);
+      if DirectoryExists(Folder) then Log('Use ' + Entry.Name + ' ' + Entry.Tag + ', which is unpacked in ' + Folder)
+      else
+        Log('Download ' + Entry.ZipURL + ' (' + IntToStr(Entry.Size) + ' bytes), check its SHA-256 ' + Entry.SHA256 + ', unpack it into ' + Folder);
       if FPlan <> nil then
         FPlan.Arrays['entries'].Add(TJSONObject.Create(['name', Entry.Name, 'site', Entry.Site, 'key', Entry.Key, 'commit', Entry.Commit,
           'zip', Entry.ZipURL, 'size', Entry.Size, 'sha256', Entry.SHA256, 'folder', Folder, 'downloaded', DirectoryExists(Folder)]));
@@ -798,7 +896,7 @@ begin
   SavedLog := OnLog;
   OnLog := nil;
   FPlan := TJSONObject.Create(['entry', E.Identity, 'entries', TJSONArray.Create, 'packages', TJSONArray.Create, 'commands', TJSONArray.Create,
-    'withdrawn', TJSONArray.Create]);
+    'withdrawn', TJSONArray.Create, 'replaces_link', TJSONArray.Create, 'provider_choices', TJSONArray.Create]);
   try
     try
       if Build <> nil then FPlan.Add('build', Build.ID)
@@ -1488,6 +1586,7 @@ begin
         Plan.Entries.Add(E);
         for J := 0 to E.Packages.Count - 1 do Plan.Packages.Add(E.Packages[J]);
       end;
+      ReviewLinks(Plan, Build, Known, Options);
       ReviewSources(Plan, nil, Options);
       InstallPlanned(Plan, Build, Known, Options);
     finally
@@ -1569,6 +1668,7 @@ begin
       for S in Needs do
         if not Present(Known, S, '', Build = nil) then Log('Note: ' + P.Name + ' requires ' + S + ', which this installation does not have. Install it first.');
     end;
+    ReviewLinks(Plan, Build, Known, Options);
     InstallPlanned(Plan, Build, Known, Options);
     // The same source brought in before with other content: that release steps aside, as in an update.
     if Build = nil then ID := 'fpc'

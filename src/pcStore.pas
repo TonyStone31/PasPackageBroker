@@ -438,7 +438,6 @@ begin
   Stage := Temp + '.stage';
   try
     try
-      Log('Fetch ' + E.ZipURL);
       Status := Fetcher.Fetch(E.ZipURL, '', Stream, E.Size, ETag);
       if Status <> 200 then raise EPkgError.CreateFmt('Archive request failed: HTTP %d', [Status]);
       if Stream.Size <> E.Size then raise EPkgError.Create('Archive size mismatch for ' + E.Name);
@@ -447,8 +446,9 @@ begin
       Stream.Free;
     end;
     if not SameText(HashFile(Temp), E.SHA256) then raise EPkgError.Create('SHA-256 mismatch for ' + E.Name);
-    Log('Verify size and SHA-256, then unpack ' + Result);
     ExtractSafe(Temp, Stage);
+    // The plan named the address, the sum and the folder.  This line says it is done.
+    Log('Got ' + E.Name + ': ' + IntToStr(E.Size) + ' bytes, the SHA-256 is right, unpacked.');
     O := E.ToJSON;
     try
       O.Add('tag', E.Tag);
