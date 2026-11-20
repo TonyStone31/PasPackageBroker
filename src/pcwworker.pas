@@ -37,6 +37,10 @@ type
     Build: TBuild;
     // Filled in by the worker.  The main thread may take the lists.
     Error: string;
+    // Set when the error came from an antivirus that blocked or removed files.
+    Antivirus: TAntivirusHit;
+    // The HTTP status of a failed answer of a site, 0 for none.
+    Status: integer;
     Declined: boolean;
     // An install left nothing to link: every package stayed as it was.
     NothingDone: boolean;
@@ -416,7 +420,11 @@ begin
         else
           ReadPictures(Job, Fetcher);
       except
-        on E: Exception do Job.Error := E.Message;
+        on E: Exception do
+        begin
+          Job.Error := E.Message;
+          if E is EPkgError then Job.Status := EPkgError(E).Status;
+        end;
       end;
       Exit;
     end;
@@ -528,7 +536,11 @@ begin
             ;
         end;
       except
-        on E: Exception do Job.Error := E.Message;
+        on E: Exception do
+        begin
+          Job.Error := E.Message;
+          if E is EPkgError then Job.Antivirus := EPkgError(E).Antivirus;
+        end;
       end;
       Job.NothingDone := Engine.NothingDone;
     finally

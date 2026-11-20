@@ -72,7 +72,7 @@ procedure LPKDefaultFiles(const Filename: string; Files: TStrings);
 
 implementation
 
-uses zipper, XMLRead, DOM, DateUtils, StrUtils;
+uses zipper, XMLRead, DOM, DateUtils, StrUtils, pcStrings;
 
 const
   // The most entries an archive may have.
@@ -120,9 +120,9 @@ end;
 
 function TCappedFile.Write(const Buffer; Count: longint): longint;
 begin
-  if (Count < 0) or (FWritten + Count > FLimit) then raise EPkgError.Create('Expanded ZIP size exceeds declared size');
+  if (Count < 0) or (FWritten + Count > FLimit) then raise EPkgError.Create(rsExpandedZipExceedsDeclared);
   // One count for the whole archive, whatever each entry claims.
-  if FOwner.Written + Count > ExpandedLimit then raise EPkgError.Create('Expanded ZIP exceeds size cap');
+  if FOwner.Written + Count > ExpandedLimit then raise EPkgError.Create(rsExpandedZipExceedsCap);
   Result := inherited Write(Buffer, Count);
   Inc(FWritten, Result);
   Inc(FOwner.Written, Result);
@@ -138,15 +138,15 @@ begin
   Mode := Item.Attributes and $F000;
   // links are left out by the caller; devices and the like refuse the archive
   if not Item.IsLink and (Mode <> 0) and (Mode <> $8000) and (Mode <> $4000) and (Mode <> $A000) then
-    raise EPkgError.Create('ZIP contains a special file: ' + Name);
+    raise EPkgError.CreateFmt(rsZipSpecialFile, [Name]);
   if NoTop then Result := Name
   else
   begin
-    if Copy(Name, 1, Length(Top) + 1) <> Top + '/' then raise EPkgError.Create('ZIP must have a single top folder');
+    if Copy(Name, 1, Length(Top) + 1) <> Top + '/' then raise EPkgError.Create(rsZipSingleTopFolder);
     Result := Copy(Name, Length(Top) + 2, MaxInt);
   end;
   SafeRelative(Result, True);
-  if SameText(Result, ManifestName) then raise EPkgError.Create('ZIP contains reserved manifest name');
+  if SameText(Result, ManifestName) then raise EPkgError.Create(rsZipReservedManifest);
 end;
 
 procedure TSafeExtractor.CreateStream(Sender: TObject; var Stream: TStream; Item: TFullZipFileEntry);
@@ -155,18 +155,18 @@ var
 begin
   // The entry's own header was just read: it has to say what the directory said.
   if (Item.Index < 0) or (Item.Index > High(CentralNames)) or (Item.ArchiveFileName <> CentralNames[Item.Index]) or (Item.Size <> CentralSizes[Item.Index]) then
-    raise EPkgError.Create('ZIP entry differs from the central directory');
+    raise EPkgError.Create(rsZipEntryDiffers);
   Rel := RelativeName(Item);
   Dest := IncludeTrailingPathDelimiter(Root) + Rel;
   if (Rel = '') or Item.IsDirectory then
   begin
-    if not ForceDirectories(Dest) then raise EPkgError.Create('Cannot create ' + Dest);
+    if not ForceDirectories(Dest) then raise EPkgError.CreateFmt(rsCannotCreate, [Dest]);
     Stream := TMemoryStream.Create;
   end
   else
   begin
     CheckNoLinks(Dest);
-    if not ForceDirectories(ExtractFileDir(Dest)) then raise EPkgError.Create('Cannot create folder');
+    if not ForceDirectories(ExtractFileDir(Dest)) then raise EPkgError.Create(rsCannotCreateFolder);
     try
       Stream := TCappedFile.Create(Dest, Item.Size, Self);
     except
@@ -195,7 +195,10 @@ procedure TSafeExtractor.Vanished(const Rel: string);
 var
   X: EVanished;
 begin
-  X := EVanished.Create('A file was taken away while it was written: ' + Rel);
+  // '' when the name of the file is not known.
+  if Rel = '' then X := EVanished.Create(rsArchiveFileTakenAwayWhileWritten)
+  else
+    X := EVanished.CreateFmt(rsFileTakenAwayWhileWritten, [Rel]);
   X.Path := Rel;
   raise X;
 end;
@@ -232,18 +235,17 @@ begin
     begin
       if AntivirusError(Code) then Vanished(Files[I]);
       if not FileExists(Path) then
-        raise EPkgError.Create('A file was gone right after it was unpacked: ' + Printable(Files[I]) + '. An antivirus may have removed it.');
-      raise EPkgError.Create('A file cannot be opened right after it was unpacked: ' + Printable(Files[I]) + ': ' + SysErrorMessage(Code));
+        raise EPkgError.CreateAntivirus(ahGone, Format(rsFileGoneAfterUnpacking, [Printable(Files[I])]));
+      raise EPkgError.CreateFmt(rsFileNotOpenedAfterUnpacking, [Printable(Files[I]), SysErrorMessage(Code)]);
     end;
     try
       Size := FileSeek(H, int64(0), fsFromEnd);
     finally
       FileClose(H);
     end;
-    if Size < 0 then raise EPkgError.Create('The size of an unpacked file cannot be read: ' + Printable(Files[I]));
+    if Size < 0 then raise EPkgError.CreateFmt(rsUnpackedSizeUnreadable, [Printable(Files[I])]);
     if Size <> int64(PtrInt(Files.Objects[I])) then
-      raise EPkgError.Create('An unpacked file has ' + IntToStr(Size) + ' bytes where the archive says ' + IntToStr(int64(PtrInt(Files.Objects[I]))) +
-        ': ' + Printable(Files[I]) + '. The archive may be damaged, or another program changed the file.');
+      raise EPkgError.CreateFmt(rsUnpackedSizeDiffers, [Size, int64(PtrInt(Files.Objects[I])), Printable(Files[I])]);
   end;
 end;
 
@@ -293,7 +295,7 @@ var
   Counter: TZipCounter;
   Declared: int64;
 begin
-  if DirectoryExists(Destination) then raise EPkgError.Create('Extraction folder already exists');
+  if DirectoryExists(Destination) then raise EPkgError.Create(rsExtractionFolderExists);
   CheckNoLinks(Destination);
   Z := TUnZipper.Create;
   Guard := TSafeExtractor.Create;
@@ -310,14 +312,14 @@ begin
     finally
       Counter.Free;
     end;
-    if Declared > ZipEntryLimit then raise EPkgError.Create('The ZIP declares ' + IntToStr(Declared) + ' entries, more than ' + IntToStr(ZipEntryLimit));
+    if Declared > ZipEntryLimit then raise EPkgError.CreateFmt(rsZipDeclaresTooMany, [Declared, ZipEntryLimit]);
     Z.Examine;
-    if (Z.Entries.Count = 0) or (Z.Entries.Count > ZipEntryLimit) then raise EPkgError.Create('Invalid ZIP entry count');
+    if (Z.Entries.Count = 0) or (Z.Entries.Count > ZipEntryLimit) then raise EPkgError.Create(rsInvalidZipEntryCount);
     Name := Z.Entries[0].ArchiveFileName;
     SafeRelative(Name);
     Slash := Pos('/', Name);
     if Slash >= 2 then Guard.Top := Copy(Name, 1, Slash - 1)
-    else if not AnyLayout then raise EPkgError.Create('ZIP has no top folder')
+    else if not AnyLayout then raise EPkgError.Create(rsZipNoTopFolder)
     else
       Guard.NoTop := True;
     // Without one folder that holds everything, the names are kept whole.
@@ -334,20 +336,20 @@ begin
       Guard.CentralSizes[I] := Z.Entries[I].Size;
       Rel := Guard.RelativeName(Z.Entries[I]);
       // Two names that differ only in letter case are one file on Windows and macOS.
-      if Names.Find(FoldCase(ExcludeTrailingPathDelimiter(Rel))) <> nil then raise EPkgError.Create('Duplicate ZIP path: ' + Printable(Rel));
+      if Names.Find(FoldCase(ExcludeTrailingPathDelimiter(Rel))) <> nil then raise EPkgError.CreateFmt(rsDuplicateZipPath, [Printable(Rel)]);
       Names.Add(FoldCase(ExcludeTrailingPathDelimiter(Rel)), '');
       // A link could point anywhere, so none is made, and an install
       // without the file it stands for would be incomplete: refused.
       if Z.Entries[I].IsLink or ((Z.Entries[I].Attributes and $F000) = $A000) then
-        raise EPkgError.Create('The archive holds a link, which is not unpacked: ' + Printable(Z.Entries[I].ArchiveFileName) + '. Nothing was installed.');
+        raise EPkgError.CreateFmt(rsArchiveHoldsLink, [Printable(Z.Entries[I].ArchiveFileName)]);
       Keep.Add(Z.Entries[I].ArchiveFileName);
       if (Z.Entries[I].Size < 0) or (Z.Entries[I].Size > ExpandedLimit - Total) then
-        raise EPkgError.Create('Expanded ZIP exceeds size cap');
+        raise EPkgError.Create(rsExpandedZipExceedsCap);
       Inc(Total, Z.Entries[I].Size);
     end;
     Z.OnCreateStream := @Guard.CreateStream;
     Z.OnDoneStream := @Guard.DoneStream;
-    if not ForceDirectories(Destination) then raise EPkgError.Create('Cannot create extraction folder');
+    if not ForceDirectories(Destination) then raise EPkgError.Create(rsCannotCreateExtractionFolder);
     try
       if Keep.Count > 0 then Z.UnZipFiles(Keep);
       Guard.CheckWritten;
@@ -356,7 +358,7 @@ begin
       begin
         Code := GetLastOSError;
         DeleteTree(Destination);
-        if (X is EStreamError) and AntivirusError(Code) then Guard.Vanished('a file of the archive');
+        if (X is EStreamError) and AntivirusError(Code) then Guard.Vanished('');
         raise;
       end;
     end;
@@ -371,17 +373,18 @@ end;
 
 function UnpackChecked(const ZipFile, Destination: string; AnyLayout: boolean; const What, Expected: string): string;
 
+  // Words is the sentence, with AntivirusName for its first %s.
   procedure Gone(const Words: string);
   begin
     if DirectoryExists(Destination) then DeleteTree(Destination);
-    raise EPkgError.Create(AntivirusName + ' blocked or removed ' + Words + ': it may carry malware. Nothing was installed.' + AntivirusMore);
+    raise EPkgError.CreateAntivirus(ahBlocked, Words + AntivirusMore);
   end;
 
   // Gone without an error that names an antivirus: one may have done it.
   procedure Missing;
   begin
     if DirectoryExists(Destination) then DeleteTree(Destination);
-    raise EPkgError.Create('The archive of ' + What + ' was gone right after it was downloaded. An antivirus may have removed it. Nothing was installed.');
+    raise EPkgError.CreateAntivirus(ahGone, Format(rsArchiveGoneAfterDownload, [What]));
   end;
 
 var
@@ -395,17 +398,20 @@ begin
     on EStreamError do
     begin
       Code := GetLastOSError;
-      if AntivirusError(Code) then Gone('the archive of ' + What + ' right after it was downloaded')
+      if AntivirusError(Code) then Gone(Format(rsBlockedArchiveAfterDownload, [AntivirusName, What]))
       else if not FileExists(ZipFile) then Missing
       else
         raise;
     end;
   end;
-  if (Expected <> '') and not SameText(Result, Expected) then raise EPkgError.Create('SHA-256 mismatch for ' + What);
+  if (Expected <> '') and not SameText(Result, Expected) then raise EPkgError.CreateFmt(rsSHA256MismatchFor, [What]);
   try
     ExtractSafe(ZipFile, Destination, AnyLayout);
   except
-    on X: EVanished do Gone(X.Path + ' from ' + What + ' while unpacking');
+    on X: EVanished do
+      if X.Path = '' then Gone(Format(rsBlockedArchiveFileWhileUnpacking, [AntivirusName, What]))
+      else
+        Gone(Format(rsBlockedFileWhileUnpacking, [AntivirusName, X.Path, What]));
   end;
 end;
 
@@ -420,7 +426,7 @@ var
     From, Into, Name: string;
     Input, Output: TFileStream;
   begin
-    if Depth > 40 then raise EPkgError.Create('Folders nested too deeply in ' + Source);
+    if Depth > 40 then raise EPkgError.CreateFmt(rsFoldersNestedTooDeeply, [Source]);
     From := Source;
     Into := Destination;
     if Rel <> '' then
@@ -428,7 +434,7 @@ var
       From := From + PathDelim + NativePath(Rel);
       Into := Into + PathDelim + NativePath(Rel);
     end;
-    if not ForceDirectories(Into) then raise EPkgError.Create('Cannot create ' + Into);
+    if not ForceDirectories(Into) then raise EPkgError.CreateFmt(rsCannotCreate, [Into]);
     if FindFirst(From + PathDelim + '*', faAnyFile, Rec) <> 0 then Exit;
     try
       repeat
@@ -439,13 +445,13 @@ var
         Name := Rec.Name;
         if Rel <> '' then Name := Rel + '/' + Name;
         SafeRelative(Name);
-        if SameText(Name, ManifestName) then raise EPkgError.Create('The folder holds the reserved manifest name');
+        if SameText(Name, ManifestName) then raise EPkgError.Create(rsFolderHoldsReservedManifest);
         Inc(Count);
-        if Count > ZipEntryLimit then raise EPkgError.Create('Too many files in ' + Source);
+        if Count > ZipEntryLimit then raise EPkgError.CreateFmt(rsTooManyFilesIn, [Source]);
         if Rec.Attr and faDirectory <> 0 then Walk(Name, Depth + 1)
         else
         begin
-          if (Rec.Size < 0) or (Rec.Size > ExpandedLimit - Total) then raise EPkgError.Create('The folder exceeds the size cap');
+          if (Rec.Size < 0) or (Rec.Size > ExpandedLimit - Total) then raise EPkgError.Create(rsFolderExceedsSizeCap);
           Inc(Total, Rec.Size);
           Input := TFileStream.Create(From + PathDelim + Rec.Name, fmOpenRead or fmShareDenyNone);
           try
@@ -466,7 +472,7 @@ var
   end;
 
 begin
-  if DirectoryExists(Destination) then raise EPkgError.Create('Extraction folder already exists');
+  if DirectoryExists(Destination) then raise EPkgError.Create(rsExtractionFolderExists);
   CheckNoLinks(Destination);
   Count := 0;
   Total := 0;
@@ -549,7 +555,7 @@ begin
           Doc.Free;
         end;
         if (P.Name = '') or HasControls(P.Name) or (Pos('/', P.Name) > 0) or (Pos('\', P.Name) > 0) then
-          raise EPkgError.Create('the package has no usable name');
+          raise EPkgError.Create(rsPackageNoUsableName);
         CompareVersions(P.Version, '');
         if Kind = 'runanddesigntime' then P.Kind := 0
         else if Kind = 'designtime' then P.Kind := 1
@@ -597,8 +603,8 @@ begin
   Name := E.Folder;
   if Name = '' then Name := FolderName(E.Name, E.ID);
   SafeComponent(Name);
-  if Length(E.Commit) < 12 then raise EPkgError.Create('Pinned commit must have at least 12 hex digits');
-  for C in E.Commit do if not (C in ['a'..'f', 'A'..'F', '0'..'9']) then raise EPkgError.Create('Invalid pinned commit');
+  if Length(E.Commit) < 12 then raise EPkgError.Create(rsPinnedCommitTooShort);
+  for C in E.Commit do if not (C in ['a'..'f', 'A'..'F', '0'..'9']) then raise EPkgError.Create(rsInvalidPinnedCommit);
   Result := Root + PathDelim + Name + PathDelim + LowerCase(Copy(E.Commit, 1, 12));
 end;
 
@@ -613,23 +619,23 @@ var
 begin
   Result := EntryFolder(E);
   CheckNoLinks(Result);
-  if (E.Size <= 0) or (E.Size > ArchiveLimit) then raise EPkgError.Create('Invalid archive size');
-  if Length(E.SHA256) <> 64 then raise EPkgError.Create('Invalid SHA-256');
-  for C in LowerCase(E.SHA256) do if not (C in ['a'..'f', '0'..'9']) then raise EPkgError.Create('Invalid SHA-256');
+  if (E.Size <= 0) or (E.Size > ArchiveLimit) then raise EPkgError.Create(rsInvalidArchiveSize);
+  if Length(E.SHA256) <> 64 then raise EPkgError.Create(rsInvalidSHA256);
+  for C in LowerCase(E.SHA256) do if not (C in ['a'..'f', '0'..'9']) then raise EPkgError.Create(rsInvalidSHA256);
   if DirectoryExists(Result) then
   begin
     Data := ReadJSON(Result + PathDelim + ManifestName);
     try
-      if not (Data is TJSONObject) then raise EPkgError.Create('Invalid manifest');
+      if not (Data is TJSONObject) then raise EPkgError.Create(rsInvalidManifest);
       O := TJSONObject(Data);
       if (O.Get('site', '') <> E.Site) or (O.Get('key', '') <> E.Key) or (O.Get('commit', '') <> E.Commit) or not SameText(O.Get('sha256', ''), E.SHA256) then
-        raise EPkgError.Create('Existing folder belongs to a different entry or archive: ' + Result);
+        raise EPkgError.CreateFmt(rsFolderOfOtherEntry, [Result]);
     finally
       Data.Free;
     end;
     Exit;
   end;
-  if not ForceDirectories(ExtractFileDir(Result)) then raise EPkgError.Create('Cannot create packages root');
+  if not ForceDirectories(ExtractFileDir(Result)) then raise EPkgError.Create(rsCannotCreatePackagesRoot);
   Stream := NewPrivateFile(ExtractFileDir(Result), '.download-', False, Temp);
   Stage := Temp + '.stage';
   try
@@ -647,24 +653,24 @@ begin
       end;
       if (Problem <> '') and (E.Upstream <> '') and (E.Upstream <> E.ZipURL) then
       begin
-        LogAs(lkWarning, Format('The site''s copy of %s could not be had (%s). Fetching %s from its code host instead.', [E.Name, Problem, E.Upstream]));
+        LogAs(lkWarning, Format(rsSiteCopyFallback, [E.Name, Problem, E.Upstream]));
         Stream.Size := 0;
         Stream.Position := 0;
         Status := Fetcher.Fetch(E.Upstream, '', Stream, E.Size, ETag);
       end
       else if Problem <> '' then
-        if Status = 404 then raise EPkgError.CreateFmt('Archive request failed: HTTP %d', [Status])
+        if Status = 404 then raise EPkgError.CreateFmt(rsArchiveRequestFailed, [Status])
         else
-          raise EPkgError.Create('The archive of ' + E.Name + ' could not be fetched: ' + Problem);
-      if Status <> 200 then raise EPkgError.CreateFmt('Archive request failed: HTTP %d', [Status]);
-      if Stream.Size <> E.Size then raise EPkgError.Create('Archive size mismatch for ' + E.Name);
+          raise EPkgError.CreateFmt(rsArchiveNotFetched, [E.Name, Problem]);
+      if Status <> 200 then raise EPkgError.CreateFmt(rsArchiveRequestFailed, [Status]);
+      if Stream.Size <> E.Size then raise EPkgError.CreateFmt(rsArchiveSizeMismatch, [E.Name]);
     finally
       FileClose(Stream.Handle);
       Stream.Free;
     end;
     UnpackChecked(Temp, Stage, False, Trim(E.Name + ' ' + E.Tag), E.SHA256);
     // The plan named the address, the sum and the folder.  This line says it is done.
-    LogAs(lkSuccess, 'Got ' + E.Name + ': ' + IntToStr(E.Size) + ' bytes, the SHA-256 is right, unpacked.');
+    LogAs(lkSuccess, Format(rsGotArchive, [E.Name, E.Size]));
     O := E.ToJSON;
     try
       O.Add('tag', E.Tag);
@@ -676,7 +682,7 @@ begin
     finally
       O.Free;
     end;
-    if not RenameFile(Stage, Result) then raise EPkgError.Create('Cannot publish package folder: ' + Result);
+    if not RenameFile(Stage, Result) then raise EPkgError.CreateFmt(rsCannotPublishFolder, [Result]);
   finally
     if FileExists(Temp) then DeleteFile(Temp);
     if DirectoryExists(Stage) then DeleteTree(Stage);
@@ -695,12 +701,12 @@ var
   IsAddress: boolean;
 begin
   IsAddress := AnsiStartsText('https://', Source) or AnsiStartsText('http://', Source);
-  if HasControls(Source) then raise EPkgError.Create('Control character in the source');
+  if HasControls(Source) then raise EPkgError.Create(rsControlCharInSource);
   From := Source;
   if not IsAddress then
   begin
     From := ExpandFileName(Source);
-    if not (FileExists(From) or DirectoryExists(From)) then raise EPkgError.Create('No such file or folder: ' + From);
+    if not (FileExists(From) or DirectoryExists(From)) then raise EPkgError.CreateFmt(rsNoSuchFileOrFolder, [From]);
   end;
   Given := Name;
   if Given = '' then
@@ -721,7 +727,7 @@ begin
   if Copy(E.Folder, 1, 6) = 'entry-' then E.Folder := 'unlisted';
   Parent := Root + PathDelim + E.Folder;
   CheckNoLinks(Parent);
-  if not ForceDirectories(Parent) then raise EPkgError.Create('Cannot create packages root');
+  if not ForceDirectories(Parent) then raise EPkgError.Create(rsCannotCreatePackagesRoot);
   Temp := '';
   Stage := NewPrivateFolder(Parent, '.stage-');
   RemoveDir(Stage);
@@ -731,9 +737,9 @@ begin
     begin
       Stream := NewPrivateFile(Parent, '.download-', False, Temp);
       try
-        LogAs(lkCommand, 'Fetch ' + From);
+        LogAs(lkCommand, Format(rsFetchAddress, [From]));
         Status := Fetcher.Fetch(From, '', Stream, ArchiveLimit, ETag);
-        if Status <> 200 then raise EPkgError.CreateFmt('Archive request failed: HTTP %d', [Status]);
+        if Status <> 200 then raise EPkgError.CreateFmt(rsArchiveRequestFailed, [Status]);
         E.Size := Stream.Size;
       finally
         FileClose(Stream.Handle);
@@ -754,9 +760,9 @@ begin
     end;
     // No commit comes with it: the SHA-256 names the release.
     E.Commit := E.SHA256;
-    Log('SHA-256 ' + E.SHA256);
+    Log(Format(rsSHA256Line, [E.SHA256]));
     ReadPackageFiles(Stage, E, Skipped);
-    for S in Skipped do Log('Left out: ' + S);
+    for S in Skipped do Log(Format(rsLeftOut, [S]));
     Result := EntryFolder(E);
     CheckNoLinks(Result);
     if DirectoryExists(Result) then
@@ -765,7 +771,7 @@ begin
       Data := ReadJSON(Result + PathDelim + ManifestName);
       try
         if not (Data is TJSONObject) or (TJSONObject(Data).Get('site', '') <> UnlistedSite) or not SameText(TJSONObject(Data).Get('sha256', ''), E.SHA256) then
-          raise EPkgError.Create('Existing folder belongs to a different entry or archive: ' + Result);
+          raise EPkgError.CreateFmt(rsFolderOfOtherEntry, [Result]);
         E.Key := TJSONObject(Data).Get('key', E.Key);
       finally
         Data.Free;
@@ -785,7 +791,7 @@ begin
     finally
       O.Free;
     end;
-    if not RenameFile(Stage, Result) then raise EPkgError.Create('Cannot publish package folder: ' + Result);
+    if not RenameFile(Stage, Result) then raise EPkgError.CreateFmt(rsCannotPublishFolder, [Result]);
   finally
     Skipped.Free;
     if (Temp <> '') and FileExists(Temp) then DeleteFile(Temp);
@@ -902,12 +908,12 @@ var
     P := StringReplace(P, '$(TargetOS)', '$FPCOS', [rfReplaceAll, rfIgnoreCase]);
     if Pos('$(', P) > 0 then
     begin
-      Notes.Add('Unmapped search path in ' + Filename + ': ' + Printable(Raw));
+      Notes.Add(Format(rsUnmappedSearchPath, [Filename, Printable(Raw)]));
       Exit;
     end;
-    if (Pos(#10, P) > 0) or (Pos(#13, P) > 0) or (Pos('"', P) > 0) then raise EPkgError.Create('Invalid compiler search path');
+    if (Pos(#10, P) > 0) or (Pos(#13, P) > 0) or (Pos('"', P) > 0) then raise EPkgError.Create(rsInvalidCompilerSearchPath);
     Resolved := AbsoluteFrom(P, ExtractFileDir(Filename));
-    if not PathInside(PackageRoot, Resolved) then raise EPkgError.Create('Compiler search path leaves package folder: ' + Printable(Raw));
+    if not PathInside(PackageRoot, Resolved) then raise EPkgError.CreateFmt(rsSearchPathLeavesFolder, [Printable(Raw)]);
     P := Flag + '"' + Resolved + '"';
     if Lines.IndexOf(P) < 0 then Lines.Add(P);
   end;
@@ -952,7 +958,7 @@ var
     Rec: TSearchRec;
     Path: string;
   begin
-    if Depth > 40 then raise EPkgError.Create('Folders nested too deeply in ' + Folder);
+    if Depth > 40 then raise EPkgError.CreateFmt(rsFoldersNestedTooDeeply, [Folder]);
     if FindFirst(IncludeTrailingPathDelimiter(Dir) + '*', faAnyFile, Rec) <> 0 then Exit;
     try
       repeat
@@ -1000,9 +1006,10 @@ var
   Tokens: TStringList;
   T, Prefix, Target: string;
 
-  procedure Refuse(const Why: string);
+// Sentence takes the file and the option.
+  procedure Refuse(const Sentence: string);
   begin
-    raise EPkgError.Create('Refused: ' + Filename + ' has the compiler option ' + Printable(T) + ', which ' + Why + '.');
+    raise EPkgError.CreateFmt(Sentence, [Filename, Printable(T)]);
   end;
 
 begin
@@ -1012,16 +1019,16 @@ begin
     for T in Tokens do
     begin
       if T = '' then Continue;
-      if T[1] = '@' then Refuse('reads more options from a file');
+      if T[1] = '@' then Refuse(rsRefusedOptionReadsFile);
       for Prefix in ['-FD', '-FC', '-FR', '-XP', '-e'] do
-        if Copy(T, 1, Length(Prefix)) = Prefix then Refuse('names the folder or program of a tool the compiler runs');
+        if Copy(T, 1, Length(Prefix)) = Prefix then Refuse(rsRefusedOptionNamesTool);
       for Prefix in ['-o', '-Fe', '-FW'] do
-        if Copy(T, 1, Length(Prefix)) = Prefix then Refuse('names a file the compiler writes');
+        if Copy(T, 1, Length(Prefix)) = Prefix then Refuse(rsRefusedOptionNamesOutput);
       for Prefix in ['-FU', '-FE'] do
         if Copy(T, 1, Length(Prefix)) = Prefix then
         begin
           Target := PackagePath(Copy(T, 4, MaxInt), PackageDir);
-          if (Target = '') or not PathInside(Folder, Target) then Refuse('writes compiled files outside the package folder');
+          if (Target = '') or not PathInside(Folder, Target) then Refuse(rsRefusedOptionWritesOutside);
         end;
     end;
   finally
@@ -1035,10 +1042,10 @@ var
   Options, Other, Item: TDOMNode;
   Text, Moment, Target, Dir: string;
 
-  procedure Add(const Kind, What, Value: string; Consent: boolean);
+// Refused is the sentence for a value with control characters.
+  procedure Add(const Kind, What, Refused, Value: string; Consent: boolean);
   begin
-    if HasControls(Value) then
-      raise EPkgError.Create('Refused: the ' + What + ' in ' + Filename + ' holds control characters: ' + Printable(Value));
+    if HasControls(Value) then raise EPkgError.CreateFmt(Refused, [Filename, Printable(Value)]);
     Items.Add(TJSONObject.Create(['kind', Kind, 'package', PackageName, 'file', Filename, 'what', What, 'text', Value, 'consent', Consent]));
   end;
 
@@ -1055,29 +1062,31 @@ begin
         Text := Trim(XMLValue(Other, 'ExecuteAfter/Command'));
       if Text <> '' then
       begin
-        Add('command', 'build command run ' + Moment + ' compiling', Text, True);
+        if Moment = 'before' then Add('command', 'build command run before compiling', rsRefusedBeforeCommandControls, Text, True)
+        else
+          Add('command', 'build command run after compiling', rsRefusedAfterCommandControls, Text, True);
         Items.Objects[Items.Count - 1].Add('when', Moment);
         Items.Objects[Items.Count - 1].Add('command', Text);
       end;
     end;
     // Lazarus runs this program in place of the compiler.
     Text := Trim(XMLValue(Other, 'CompilerPath'));
-    if (Text <> '') and not SameText(Text, '$(CompPath)') then Add('compiler', 'compiler program', Text, True);
+    if (Text <> '') and not SameText(Text, '$(CompPath)') then Add('compiler', 'compiler program', rsRefusedCompilerControls, Text, True);
     // Build macros are a script that can add any option.
     Text := Trim(XMLValue(Options, 'Conditionals'));
-    if Text <> '' then Add('conditionals', 'build macros', Text, True);
+    if Text <> '' then Add('conditionals', 'build macros', rsRefusedMacrosControls, Text, True);
     Text := Trim(XMLValue(Other, 'CustomOptions'));
     if Text <> '' then
     begin
       if Folder <> '' then CheckOptions(Text, Dir, Folder, Filename);
-      Add('options', 'compiler options', Text, False);
+      Add('options', 'compiler options', rsRefusedOptionsControls, Text, False);
     end;
     Text := Trim(XMLValue(Options, 'SearchPaths/UnitOutputDirectory'));
     if (Text <> '') and (Folder <> '') then
     begin
       Target := PackagePath(Text, Dir);
       if (Target = '') or not PathInside(Folder, Target) then
-        raise EPkgError.Create('Refused: ' + Filename + ' writes compiled files outside the package folder: ' + Printable(Text));
+        raise EPkgError.CreateFmt(rsRefusedOutputOutside, [Filename, Printable(Text)]);
     end;
     // Lazarus opens the file a requirement names when it has no link for it.
     Item := Child(Doc.DocumentElement, 'Package/RequiredPkgs');
@@ -1089,7 +1098,7 @@ begin
       begin
         Target := PackagePath(Text, Dir);
         if (Target = '') or not PathInside(Folder, Target) then
-          raise EPkgError.Create('Refused: ' + Filename + ' requires a package file outside its own folder: ' + Printable(Text));
+          raise EPkgError.CreateFmt(rsRefusedRequiredOutside, [Filename, Printable(Text)]);
       end;
       Item := Item.NextSibling;
     end;
@@ -1154,7 +1163,7 @@ begin
     end;
     for S in Notes do Log(S);
     WriteText(Root + PathDelim + 'fpc-units.cfg', Lines.Text);
-    Log('Add this line to fpc.cfg:');
+    Log(rsAddToFpcCfg);
     Log('#INCLUDE ' + Root + PathDelim + 'fpc-units.cfg');
   finally
     Notes.Free;

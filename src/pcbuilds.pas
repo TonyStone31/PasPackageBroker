@@ -75,7 +75,7 @@ function LPKVersion(Node: TDOMNode): string;
 
 implementation
 
-uses IniFiles, XMLRead, StrUtils, {$ifdef unix}BaseUnix,{$endif} {$ifdef windows}Registry,{$endif} pcIndex;
+uses IniFiles, XMLRead, StrUtils, {$ifdef unix}BaseUnix,{$endif} {$ifdef windows}Registry,{$endif} pcIndex, pcStrings;
 
 function TKnownPackage.ToJSON: TJSONObject;
 begin
@@ -692,7 +692,7 @@ begin
     if Config <> '' then Result.Config := ExpandFileName(Config)
     else
       Result.Config := ConfigOf(Result.Directory + PathDelim + 'lazarus' + ExeSuffix, '', Result.Directory);
-    if not FileExists(Result.Directory + PathDelim + 'lazbuild' + ExeSuffix) then raise EPkgError.Create('No lazbuild in ' + Directory);
+    if not FileExists(Result.Directory + PathDelim + 'lazbuild' + ExeSuffix) then raise EPkgError.CreateFmt(rsNoLazbuildIn, [Directory]);
     BuildDetails(Result);
     AskBuild(Result);
   except
@@ -758,16 +758,16 @@ var
   Settings: TIniFile;
   Root: string;
 begin
-  if not FileExists(IniFile) then raise EPkgError.Create('No such file: ' + IniFile);
+  if not FileExists(IniFile) then raise EPkgError.CreateFmt(rsNoSuchFile, [IniFile]);
   Settings := TIniFile.Create(IniFile);
   try
     Root := Trim(Settings.ReadString('General', 'InstallDirectory', ''));
   finally
     Settings.Free;
   end;
-  if Root = '' then raise EPkgError.Create('No InstallDirectory in ' + IniFile);
+  if Root = '' then raise EPkgError.CreateFmt(rsNoInstallDirectoryIn, [IniFile]);
   Root := IncludeTrailingPathDelimiter(AbsoluteFrom(Root, ExtractFileDir(ExpandFileName(IniFile))));
-  if not DirectoryExists(Root + 'lazarus') then raise EPkgError.Create('No lazarus folder in ' + ExcludeTrailingPathDelimiter(Root));
+  if not DirectoryExists(Root + 'lazarus') then raise EPkgError.CreateFmt(rsNoLazarusFolderIn, [ExcludeTrailingPathDelimiter(Root)]);
   Result := Name;
   if Result = '' then Result := 'Lazarus ' + ExtractFileName(ExcludeTrailingPathDelimiter(Root));
   // The compiler is the one that config folder names, else the fpc folder beside it.

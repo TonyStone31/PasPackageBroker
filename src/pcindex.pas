@@ -213,8 +213,6 @@ const
   // The most a releases or units answer may hold.
   AnswerLimit = 8 * 1024 * 1024;
 
-{ "1 program file", "7 program files". }
-function ProgramCount(N: int64): string;
 { The scans and program files of a release as the index and the releases
   route give them, kept on E.  Missing or odd values count as not known. }
 procedure ReadArchiveFacts(E: TCatalogEntry; Release: TJSONObject);
@@ -269,7 +267,10 @@ function SiteToken(const Site: string): string;
 procedure SetSiteToken(const Site, Token: string);
 function SiteWantsAll(const Site: string): boolean;
 procedure SetSiteWantsAll(const Site: string; Value: boolean);
+{ A package kind in words, for people. }
 function KindName(Kind: integer): string;
+{ The same in fixed English, for JSON output. }
+function KindCode(Kind: integer): string;
 function EnvironmentText(Data: TJSONData): string;
 
 implementation
@@ -278,7 +279,7 @@ implementation
 {$error On Windows, build with FPC 3.3.1 or newer: older compilers have no unit for the Windows TLS and would need OpenSSL DLLs beside the program.}
 {$endif}
 
-uses fphttpclient, pcSign,
+uses fphttpclient, pcSign, pcStrings,
   // HTTPS: on Windows the system's own TLS and certificate store, in a
   // unit that came with FPC 3.3.1, so nothing has to be shipped beside the
   // program.  Elsewhere the system's OpenSSL.
@@ -306,7 +307,7 @@ end;
 
 function TLimitedStream.Write(const Buffer; Count: longint): longint;
 begin
-  if (Count < 0) or (FWritten + Count > FLimit) then raise EPkgError.Create('Download exceeds size cap');
+  if (Count < 0) or (FWritten + Count > FLimit) then raise EPkgError.Create(rsDownloadExceedsSizeCap);
   Result := FDest.Write(Buffer, Count);
   Inc(FWritten, Result);
 end;
@@ -350,7 +351,7 @@ var
 begin
   Headers.Clear;
   if not (AnsiStartsText('https://', URL) or AnsiStartsText('http://', URL)) then
-    raise EPkgError.Create('Only HTTP and HTTPS URLs are supported');
+    raise EPkgError.Create(rsOnlyHttpUrls);
   Client := TFPHTTPClient.Create(nil);
   Bounded := TLimitedStream.Create(Dest, Limit);
   try
@@ -376,7 +377,7 @@ end;
 procedure THTTPFetcher.CheckRedirect(Sender: TObject; const ASrc: string; var ADest: string);
 begin
   if AnsiStartsText('https://', ASrc) and AnsiStartsText('http://', ADest) then
-    raise EPkgError.Create('Refused: the https address sends the request on to an http address, ' + Printable(ADest));
+    raise EPkgError.CreateFmt(rsRefusedHttpsToHttp, [Printable(ADest)]);
 end;
 
 function THTTPFetcher.Post(const URL, Token, Body: string; out Answer: string): integer;
@@ -386,7 +387,7 @@ var
   Bounded: TLimitedStream;
 begin
   if not (AnsiStartsText('https://', URL) or AnsiStartsText('http://', URL)) then
-    raise EPkgError.Create('Only HTTP and HTTPS URLs are supported');
+    raise EPkgError.Create(rsOnlyHttpUrls);
   Client := TFPHTTPClient.Create(nil);
   Request := TStringStream.Create(Body);
   Response := TStringStream.Create('');
@@ -419,7 +420,7 @@ var
   Bounded: TLimitedStream;
 begin
   if not (AnsiStartsText('https://', URL) or AnsiStartsText('http://', URL)) then
-    raise EPkgError.Create('Only HTTP and HTTPS URLs are supported');
+    raise EPkgError.Create(rsOnlyHttpUrls);
   Client := TFPHTTPClient.Create(nil);
   Request := TStringStream.Create(Fields);
   Response := TStringStream.Create('');
@@ -455,7 +456,7 @@ begin
       Result := Result + '%' + IntToHex(Ord(C), 2);
 end;
 
-function KindName(Kind: integer): string;
+function KindCode(Kind: integer): string;
 begin
   case Kind of
     0: Result := 'run and design time';
@@ -463,6 +464,17 @@ begin
     3: Result := 'run time only';
     else
       Result := 'run time';
+  end;
+end;
+
+function KindName(Kind: integer): string;
+begin
+  case Kind of
+    0: Result := rsKindRunAndDesignTime;
+    1: Result := rsKindDesignTime;
+    3: Result := rsKindRunTimeOnly;
+    else
+      Result := rsKindRunTime;
   end;
 end;
 
@@ -567,9 +579,9 @@ end;
 function SiteWarning(const Site: string): string;
 begin
   if SiteIsSecure(Site) then Exit('');
-  if SiteIsPrivate(Site) then Result := Site + ' is not https. Use it for testing only: what it sends and a token sent to it are not protected.'
+  if SiteIsPrivate(Site) then Result := Format(rsPrivateSiteNotHttps, [Site])
   else
-    Result := Site + ' is not https. Anyone on the network between here and the site can change what it offers. ' + 'No token is stored for it and no report is sent to it.';
+    Result := Format(rsPublicSiteNotHttps, [Site]);
 end;
 
 function TokenAllowed(const Site: string): boolean;
@@ -613,7 +625,7 @@ end;
 procedure SetSiteToken(const Site, Token: string);
 begin
   if (Token <> '') and not TokenAllowed(Site) then
-    raise EPkgError.Create('A token is stored only for an https site. ' + Site + ' is not one.');
+    raise EPkgError.CreateFmt(rsTokenOnlyForHttps, [Site]);
   if Token = '' then SetSiteSetting('tokens', Site, nil)
   else
     SetSiteSetting('tokens', Site, TJSONString.Create(Token));
@@ -640,7 +652,7 @@ begin
   while AnsiEndsStr('/', Result) do Delete(Result, Length(Result), 1);
   if not (AnsiStartsText('https://', Result) or AnsiStartsText('http://', Result)) or (Pos(#10, Result) > 0) or (Pos(#13, Result) > 0) or
     (Pos('?', Result) > 0) or (Pos('#', Result) > 0) then
-    raise EUsage.Create('Site must be an HTTP or HTTPS URL without a query or fragment');
+    raise EUsage.Create(rsSiteMustBeHttpUrl);
 end;
 
 function LoadSites: TStringList;
@@ -653,7 +665,7 @@ begin
   try
     Data := ReadJSON(ConfigRoot + PathDelim + 'sites.json');
     try
-      if not (Data is TJSONArray) then raise EPkgError.Create('Invalid site settings');
+      if not (Data is TJSONArray) then raise EPkgError.Create(rsInvalidSiteSettings);
       for I := 0 to Data.Count - 1 do Result.Add(NormalizeSite(Data.Items[I].AsString));
     finally
       Data.Free;
@@ -742,7 +754,7 @@ end;
 procedure SetSiteKey(const Site, Key: string);
 begin
   if Key = '' then SetSiteSetting('keys', Site, nil)
-  else if not IsSiteKey(Key) then raise EUsage.Create('A signing key is the base64 text of 32 bytes. This is not one: ' + Printable(Key))
+  else if not IsSiteKey(Key) then raise EUsage.CreateFmt(rsNotASigningKey, [Printable(Key)])
   else
     SetSiteSetting('keys', Site, TJSONString.Create(CleanKey(Key)));
 end;
@@ -764,13 +776,13 @@ begin
       begin
         Problem := Trim(E.Message);
         while (Problem <> '') and (Problem[Length(Problem)] = ':') do SetLength(Problem, Length(Problem) - 1);
-        Problem := Format('%s could not be asked for its signing key: %s', [Site, WithStop(Problem)]);
+        Problem := Format(rsSigningKeyNotAsked, [Site, WithStop(Problem)]);
         Exit;
       end;
     end;
-    if Status = 404 then Problem := Format('%s serves no signing key, so its index cannot be checked.', [Site])
-    else if Status <> 200 then Problem := Format('%s did not send its signing key: HTTP %d.', [Site, Status])
-    else if not IsSiteKey(Body.DataString) then Problem := Format('What %s sends as its signing key is not one.', [Site])
+    if Status = 404 then Problem := Format(rsNoSigningKeyServed, [Site])
+    else if Status <> 200 then Problem := Format(rsSigningKeyNotSent, [Site, Status])
+    else if not IsSiteKey(Body.DataString) then Problem := Format(rsSigningKeyNotOne, [Site])
     else
       Result := CleanKey(Body.DataString);
   finally
@@ -849,14 +861,7 @@ function TCatalogEntry.Mark: string;
 begin
   if Offered then Result := ''
   else
-    Result := ' (not reviewed)';
-end;
-
-function ProgramCount(N: int64): string;
-begin
-  if N = 1 then Result := '1 program file'
-  else
-    Result := IntToStr(N) + ' program files';
+    Result := ' ' + rsNotReviewedMark;
 end;
 
 { "A", "A and B", "A, B and C". }
@@ -867,19 +872,18 @@ begin
   Result := '';
   for I := 0 to High(Names) do
     if I = 0 then Result := Names[I]
-    else if I = High(Names) then Result := Result + ' and ' + Names[I]
+    else if I = High(Names) then Result := Format(rsNameListPair, [Result, Names[I]])
     else
-      Result := Result + ', ' + Names[I];
+      Result := Format(rsNameListNext, [Result, Names[I]]);
 end;
 
 function TCatalogEntry.ScanText: string;
-const
-  Months: array[1..12] of string = ('Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec');
 var
   Clean, Failed, Found: TStringArray;
   Scan: TArchiveScan;
   Latest, When: TDateTime;
   Words: string;
+  Months: array[1..12] of string;
 
   procedure Add(var Names: TStringArray; const Name: string);
   begin
@@ -902,15 +906,32 @@ begin
     else
       Add(Found, Scan.Scanner);
   Result := '';
-  if Found <> nil then Result := JoinedNames(Found) + ' reported known malware in it.';
+  if Found <> nil then Result := Format(rsScanFoundMalware, [JoinedNames(Found)]);
   if Clean <> nil then
   begin
-    Words := 'Scanned by ' + JoinedNames(Clean);
-    if Latest > 0 then Words := Words + ' on ' + IntToStr(DayOf(Latest)) + ' ' + Months[MonthOf(Latest)] + ' ' + IntToStr(YearOf(Latest));
-    Result := Trim(Result + ' ' + Words + ': no known malware found.');
+    if Latest > 0 then
+    begin
+      Months[1] := rsMonthJan;
+      Months[2] := rsMonthFeb;
+      Months[3] := rsMonthMar;
+      Months[4] := rsMonthApr;
+      Months[5] := rsMonthMay;
+      Months[6] := rsMonthJun;
+      Months[7] := rsMonthJul;
+      Months[8] := rsMonthAug;
+      Months[9] := rsMonthSep;
+      Months[10] := rsMonthOct;
+      Months[11] := rsMonthNov;
+      Months[12] := rsMonthDec;
+      Words := Format(rsScanDate, [DayOf(Latest), Months[MonthOf(Latest)], YearOf(Latest)]);
+      Words := Format(rsScannedCleanOn, [JoinedNames(Clean), Words]);
+    end
+    else
+      Words := Format(rsScannedClean, [JoinedNames(Clean)]);
+    Result := Trim(Result + ' ' + Words);
   end;
-  if Failed <> nil then Result := Trim(Result + ' ' + JoinedNames(Failed) + ' could not scan it fully.');
-  if Result = '' then Result := 'Not scanned yet.';
+  if Failed <> nil then Result := Trim(Result + ' ' + Format(rsScanIncomplete, [JoinedNames(Failed)]));
+  if Result = '' then Result := rsNotScannedYet;
 end;
 
 function TCatalogEntry.ProgramsAllNamed: boolean;
@@ -922,10 +943,14 @@ function TCatalogEntry.ProgramsText: string;
 begin
   Result := '';
   if Programs <= 0 then Exit;
-  Result := 'Contains ' + ProgramCount(Programs);
-  if ProgramsAllNamed then Result := Result + ' (' + string.Join(', ', ProgramFiles) + ')'
-  else if ProgramFiles <> nil then Result := Result + ' (' + ProgramFiles[0] + ', ...)';
-  Result := Result + '.';
+  if ProgramsAllNamed and (ProgramFiles <> nil) then
+    if Programs = 1 then Result := Format(rsContainsOneProgramFileNamed, [ProgramFiles[0]])
+    else
+      Result := Format(rsContainsProgramFilesNamed, [Programs, string.Join(', ', ProgramFiles)])
+  else if (ProgramFiles <> nil) and (Programs > 1) then Result := Format(rsContainsProgramFilesFirst, [Programs, ProgramFiles[0]])
+  else if Programs = 1 then Result := rsContainsOneProgramFile
+  else
+    Result := Format(rsContainsProgramFiles, [Programs]);
 end;
 
 procedure ReadArchiveFacts(E: TCatalogEntry; Release: TJSONObject);
@@ -984,8 +1009,10 @@ begin
     for Outcome in ['built', 'failed'] do
     begin
       N := O.Get(Outcome, 0);
-      if N = 1 then Lines.Add(Outcome + ' on ' + Where + ' (1 report)')
-      else if N > 1 then Lines.Add(Outcome + ' on ' + Where + ' (' + IntToStr(N) + ' reports)');
+      if (Outcome = 'built') and (N = 1) then Lines.Add(Format(rsBuiltOnOneReport, [Where]))
+      else if (Outcome = 'built') and (N > 1) then Lines.Add(Format(rsBuiltOnReports, [Where, N]))
+      else if N = 1 then Lines.Add(Format(rsFailedOnOneReport, [Where]))
+      else if N > 1 then Lines.Add(Format(rsFailedOnReports, [Where, N]));
     end;
   end;
 end;
@@ -1070,14 +1097,14 @@ begin
   Body := TStringStream.Create('');
   try
     Status := Fetcher.Fetch(E.Site + '/api/catalog/' + IntToStr(E.ID) + '/readme', '', Body, ReadmeLimit, ETag);
-    if Status <> 200 then raise EPkgError.CreateFmt('README request failed: HTTP %d', [Status]);
+    if Status <> 200 then raise EPkgError.CreateStatus(Status, Format(rsReadmeRequestFailed, [Status]));
     try
       Data := GetJSON(Body.DataString);
     except
-      on EJSON do raise EPkgError.Create('The site sent a README answer that is not JSON');
-      on EParserError do raise EPkgError.Create('The site sent a README answer that is not JSON');
+      on EJSON do raise EPkgError.Create(rsReadmeNotJSON);
+      on EParserError do raise EPkgError.Create(rsReadmeNotJSON);
     end;
-    if not (Data is TJSONObject) then raise EPkgError.Create('The site sent a README answer that is not a JSON object');
+    if not (Data is TJSONObject) then raise EPkgError.Create(rsReadmeNotJSONObject);
     Result := TReadme.Create;
     FItems.AddObject(E.Identity, Result);
     Result.Markdown := TJSONObject(Data).Get('markdown', '');
@@ -1146,11 +1173,11 @@ begin
   Result := Printable(O.Get(Member, ''));
 end;
 
-// A name that is typed, compared or sent: one with control characters is refused.
-function Plain(O: TJSONObject; const Member, What: string): string;
+// A name that is typed, compared or sent: one with control characters is refused with Refusal.
+function Plain(O: TJSONObject; const Member, Refusal: string): string;
 begin
   Result := O.Get(Member, '');
-  if HasControls(Result) then raise EPkgError.Create('Control character in ' + What);
+  if HasControls(Result) then raise EPkgError.Create(Refusal);
 end;
 
 function IsHex(const S: string; Least, Most: integer): boolean;
@@ -1170,14 +1197,14 @@ var
 begin
   for J := 0 to Packages.Count - 1 do
   begin
-    if not (Packages[J] is TJSONObject) then raise EPkgError.Create('Invalid package');
+    if not (Packages[J] is TJSONObject) then raise EPkgError.Create(rsInvalidPackage);
     PO := TJSONObject(Packages[J]);
     P := TCatalogPackage.Create;
     E.Packages.Add(P);
     P.Entry := E;
     P.Filename := PO.Get('file', '');
     P.Path := PO.Get('path', '');
-    P.Name := Plain(PO, 'name', 'a package name');
+    P.Name := Plain(PO, 'name', rsControlInPackageName);
     P.Version := PO.Get('version', '');
     P.Kind := PO.Get('kind', 2);
     P.Units := PO.Get('units', int64(0));
@@ -1189,12 +1216,12 @@ begin
       if PO.Booleans['home'] then P.Home := phHome
       else
         P.Home := phCopy;
-    if (P.Name = '') or (P.Filename = '') then raise EPkgError.Create('Package needs name and file');
-    if (Pos('/', P.Name) > 0) or (Pos('\', P.Name) > 0) then raise EPkgError.Create('Path separator in a package name');
+    if (P.Name = '') or (P.Filename = '') then raise EPkgError.Create(rsPackageNeedsNameAndFile);
+    if (Pos('/', P.Name) > 0) or (Pos('\', P.Name) > 0) then raise EPkgError.Create(rsPathSeparatorInPackageName);
     SafeRelative(P.Path, True);
     SafeComponent(P.Filename);
-    if ExtractFileExt(LowerCase(P.Filename)) <> '.lpk' then raise EPkgError.Create('Package file must end in .lpk');
-    if (P.Kind < 0) or (P.Kind > 3) then raise EPkgError.Create('Invalid package kind');
+    if ExtractFileExt(LowerCase(P.Filename)) <> '.lpk' then raise EPkgError.Create(rsPackageFileMustBeLpk);
+    if (P.Kind < 0) or (P.Kind > 3) then raise EPkgError.Create(rsInvalidPackageKind);
     CompareVersions(P.Version, '');
     Requires := PO.Get('requires', TJSONArray(nil));
     if Requires <> nil then
@@ -1202,12 +1229,12 @@ begin
       SetLength(P.Requires, Requires.Count);
       for K := 0 to Requires.Count - 1 do
       begin
-        if not (Requires[K] is TJSONObject) then raise EPkgError.Create('Invalid dependency');
+        if not (Requires[K] is TJSONObject) then raise EPkgError.Create(rsInvalidDependency);
         RO := TJSONObject(Requires[K]);
-        P.Requires[K].Name := Plain(RO, 'name', 'a dependency name');
-        if P.Requires[K].Name = '' then raise EPkgError.Create('Dependency needs a name');
+        P.Requires[K].Name := Plain(RO, 'name', rsControlInDependencyName);
+        if P.Requires[K].Name = '' then raise EPkgError.Create(rsDependencyNeedsName);
         if (Pos('/', P.Requires[K].Name) > 0) or (Pos('\', P.Requires[K].Name) > 0) then
-          raise EPkgError.Create('Path separator in a dependency name');
+          raise EPkgError.Create(rsPathSeparatorInDependencyName);
         P.Requires[K].Minimum := RO.Get('min', '');
         CompareVersions(P.Requires[K].Minimum, '');
       end;
@@ -1284,8 +1311,8 @@ var
   begin
     E.Site := NormalizeSite(Site);
     E.ID := O.Get('id', int64(0));
-    E.Key := Plain(O, 'key', 'the key');
-    E.Name := Plain(O, 'name', 'the name');
+    E.Key := Plain(O, 'key', rsControlInKey);
+    E.Name := Plain(O, 'name', rsControlInName);
     E.Title := Shown(O, 'title');
     E.Summary := Shown(O, 'summary');
     E.URL := Shown(O, 'url');
@@ -1302,21 +1329,21 @@ var
     E.Rating := Shown(O, 'rating');
     E.Installs := O.Get('installs', int64(0));
     E.Requests := O.Get('requests', int64(0));
-    if (E.Key = '') or (E.Name = '') then raise EPkgError.Create('Entry needs key and name');
-    if Keys.Find(E.Key) <> nil then raise EPkgError.Create('Duplicate catalog entry: ' + E.Identity);
+    if (E.Key = '') or (E.Name = '') then raise EPkgError.Create(rsEntryNeedsKeyAndName);
+    if Keys.Find(E.Key) <> nil then raise EPkgError.CreateFmt(rsDuplicateCatalogEntry, [E.Identity]);
     L := O.Get('latest', TJSONObject(nil));
     if L = nil then Exit;
-    E.Tag := Plain(L, 'tag', 'the tag');
+    E.Tag := Plain(L, 'tag', rsControlInTag);
     E.Commit := L.Get('commit', '');
     E.Released := Shown(L, 'released');
-    E.ZipURL := Plain(L, 'zip', 'the archive address');
-    E.Upstream := Plain(L, 'upstream', 'the code host''s archive address');
+    E.ZipURL := Plain(L, 'zip', rsControlInArchiveAddress);
+    E.Upstream := Plain(L, 'upstream', rsControlInUpstreamAddress);
     E.Size := L.Get('size', int64(0));
     E.SHA256 := L.Get('sha256', '');
     E.Moved := L.Get('moved', False);
-    if not IsHex(E.Commit, 12, 64) then raise EPkgError.Create('The commit is missing or not hexadecimal');
-    if E.SHA256 = '' then raise EPkgError.Create('The site has no checksum of its archive yet');
-    if not IsHex(E.SHA256, 64, 64) then raise EPkgError.Create('The SHA-256 is malformed');
+    if not IsHex(E.Commit, 12, 64) then raise EPkgError.Create(rsCommitNotHex);
+    if E.SHA256 = '' then raise EPkgError.Create(rsNoArchiveChecksum);
+    if not IsHex(E.SHA256, 64, 64) then raise EPkgError.Create(rsChecksumMalformed);
     if L.Get('results', TJSONArray(nil)) <> nil then E.Results := TJSONArray(L.Arrays['results'].Clone);
     ReadArchiveFacts(E, L);
     Packages := L.Get('packages', TJSONArray(nil));
@@ -1325,7 +1352,7 @@ var
   end;
 
 begin
-  if Length(Text) > IndexLimit then raise EPkgError.Create('Index exceeds size cap');
+  if Length(Text) > IndexLimit then raise EPkgError.Create(rsIndexExceedsSizeCap);
   Root := GetJSON(Text);
   Here := NormalizeSite(Site);
   Temp := TObjectList.Create(True);
@@ -1335,15 +1362,15 @@ begin
   Keys := TFPStringHashTable.Create;
   Folders := TFPStringHashTable.Create;
   try
-    if not (Root is TJSONObject) then raise EPkgError.Create('Index must be a JSON object');
+    if not (Root is TJSONObject) then raise EPkgError.Create(rsIndexNotJSONObject);
     O := TJSONObject(Root);
-    if O.Get('format', 0) > 1 then raise EPkgError.Create('Unsupported catalog format above 1. Upgrade ' + ProductName + '.');
-    if O.Get('format', 0) <> 1 then raise EPkgError.Create('Catalog format must be 1');
+    if O.Get('format', 0) > 1 then raise EPkgError.CreateFmt(rsCatalogFormatTooNew, [ProductName]);
+    if O.Get('format', 0) <> 1 then raise EPkgError.Create(rsCatalogFormatMustBe1);
     Items := O.Get('entries', TJSONArray(nil));
-    if Items = nil then raise EPkgError.Create('Catalog has no entries array');
+    if Items = nil then raise EPkgError.Create(rsCatalogHasNoEntries);
     for I := 0 to Items.Count - 1 do
     begin
-      if not (Items[I] is TJSONObject) then raise EPkgError.Create('Invalid catalog entry');
+      if not (Items[I] is TJSONObject) then raise EPkgError.Create(rsInvalidCatalogEntry);
       E := TCatalogEntry.Create;
       Temp.Add(E);
       // An entry that cannot be used is left out. It does not cost the whole index.
@@ -1442,12 +1469,12 @@ begin
   Body := TStringStream.Create('');
   try
     Status := Fetcher.Fetch(Address, '', Body, AnswerLimit, ETag);
-    if Status <> 200 then raise EPkgError.CreateFmt('The %s request failed: HTTP %d', [What, Status]);
+    if Status <> 200 then raise EPkgError.CreateFmt(rsRouteRequestFailed, [What, Status]);
     try
       Result := GetJSON(Body.DataString);
     except
-      on EJSON do raise EPkgError.Create('The site sent a ' + What + ' answer that is not JSON');
-      on EParserError do raise EPkgError.Create('The site sent a ' + What + ' answer that is not JSON');
+      on EJSON do raise EPkgError.CreateFmt(rsRouteAnswerNotJSON, [What]);
+      on EParserError do raise EPkgError.CreateFmt(rsRouteAnswerNotJSON, [What]);
     end;
   finally
     Body.Free;
@@ -1462,10 +1489,10 @@ var
   Member: string;
   R, Row: TJSONObject;
 begin
-  if E.ID <= 0 then raise EPkgError.Create('The index gives no number for ' + E.Name + ', so its releases cannot be asked for.');
+  if E.ID <= 0 then raise EPkgError.CreateFmt(rsNoNumberForReleases, [E.Name]);
   Data := FetchJSON(E.Site + '/api/catalog/' + IntToStr(E.ID) + '/releases', 'releases', Fetcher);
   try
-    if not (Data is TJSONObject) then raise EPkgError.Create('The site sent a releases answer that is not a JSON object');
+    if not (Data is TJSONObject) then raise EPkgError.Create(rsReleasesNotJSONObject);
     Result := TJSONObject.Create(['offered', TJSONObject(Data).Get('offered', True), 'releases', TJSONArray.Create]);
     List := TJSONObject(Data).Get('releases', TJSONArray(nil));
     if List = nil then Exit;
@@ -1519,10 +1546,10 @@ begin
     Result.Size := Release.Get('size', int64(0));
     Result.SHA256 := Release.Get('sha256', '');
     Result.Moved := Release.Get('moved', False);
-    if not IsHex(Result.Commit, 12, 64) then raise EPkgError.Create('The commit is missing or not hexadecimal');
+    if not IsHex(Result.Commit, 12, 64) then raise EPkgError.Create(rsCommitNotHex);
     if not IsHex(Result.SHA256, 64, 64) or (Result.Size <= 0) or (Result.ZipURL = '') then
-      raise EPkgError.Create('The site has no archive data for release ' + Printable(Result.Tag) + ' of ' + E.Name + ', so it cannot be installed from the catalog.');
-    if HasControls(Result.Tag) or HasControls(Result.ZipURL) then raise EPkgError.Create('Control character in the release');
+      raise EPkgError.CreateFmt(rsNoArchiveDataForRelease, [Printable(Result.Tag), E.Name]);
+    if HasControls(Result.Tag) or HasControls(Result.ZipURL) then raise EPkgError.Create(rsControlInRelease);
     ReadArchiveFacts(Result, Release);
     if Release.Get('packages', TJSONArray(nil)) <> nil then ReadPackages(Result, Release.Arrays['packages']);
   except
@@ -1542,7 +1569,7 @@ begin
   if AllEntries then Address := Address + '&scope=all';
   Data := FetchJSON(Address, 'units', Fetcher);
   try
-    if not (Data is TJSONArray) then raise EPkgError.Create('The site sent a units answer that is not a JSON array');
+    if not (Data is TJSONArray) then raise EPkgError.Create(rsUnitsNotJSONArray);
     Result := TJSONArray.Create;
     for I := 0 to Data.Count - 1 do
     begin
@@ -1591,7 +1618,7 @@ begin
   if not FileExists(CacheFile(Site)) then Exit;
   D := ReadJSON(CacheFile(Site));
   try
-    if not (D is TJSONObject) then raise EPkgError.Create('Invalid cache');
+    if not (D is TJSONObject) then raise EPkgError.Create(rsInvalidCache);
     O := TJSONObject(D);
     Parse(O.Get('body', ''), Site);
   finally
@@ -1616,7 +1643,7 @@ var
   procedure SayIfStale;
   begin
     if IsStale(NormalizeSite(Site)) then
-      Note(lkWarning, Format('The index of %s is stale: its time ran out. The site has not signed a newer one, or something on the way holds it back.', [Site]));
+      Note(lkWarning, Format(rsIndexStale, [Site]));
   end;
 
   { The new index cannot be trusted: the saved copy stays, and the reason is raised. }
@@ -1626,9 +1653,9 @@ var
     begin
       Parse(Saved, Site);
       SayIfStale;
-      raise ESignature.CreateFmt('%s The saved index is used, and nothing new is installed from that site.', [Why]);
+      raise ESignature.CreateFmt(rsSavedIndexUsed, [Why]);
     end;
-    raise ESignature.CreateFmt('%s Nothing from that site is listed.', [Why]);
+    raise ESignature.CreateFmt(rsNothingListedFromSite, [Why]);
   end;
 
 begin
@@ -1656,12 +1683,12 @@ begin
     Status := Fetcher.Fetch(Address, OldETag, S, IndexLimit, NewETag);
     if Status = 304 then
     begin
-      if not (D is TJSONObject) then raise EPkgError.Create('Server returned 304 without a cached index');
+      if not (D is TJSONObject) then raise EPkgError.Create(rsNotModifiedWithoutCache);
       Parse(Saved, Site);
       SayIfStale;
       Exit;
     end;
-    if Status <> 200 then raise EPkgError.CreateFmt('Index request failed: HTTP %d', [Status]);
+    if Status <> 200 then raise EPkgError.CreateFmt(rsIndexRequestFailed, [Status]);
     Body := S.DataString;
     // The header first; a static copy of the site has the signature beside the index.
     Signature := Fetcher.Header('X-Catalog-Signature');
@@ -1682,18 +1709,18 @@ begin
     begin
       // A site added before indexes were signed: its key is kept now.
       Key := FetchSiteKey(Site, Fetcher, Problem);
-      if Key = '' then Note(lkWarning, Problem + ' Its index is used without a check.')
+      if Key = '' then Note(lkWarning, Format(rsIndexUsedUnchecked, [Problem]))
       else if not SignatureMatches(Body, Signature, Key) then
-        Refuse(Format('The index from %s does not carry the signature of the key it serves (%s), so the key is not kept.', [Site, KeyFingerprint(Key)]))
+        Refuse(Format(rsIndexNotSignedByServedKey, [Site, KeyFingerprint(Key)]))
       else
       begin
         SetSiteKey(Site, Key);
-        Note(lkSuccess, Format('Kept the signing key of %s: %s. Every index it sends from now on must be signed with this key.', [Site, KeyFingerprint(Key)]));
+        Note(lkSuccess, Format(rsKeptSigningKey, [Site, KeyFingerprint(Key)]));
       end;
     end
-    else if Signature = '' then Refuse(Format('The signature of the index from %s does not match the key kept for it: the site sent no signature.', [Site]))
+    else if Signature = '' then Refuse(Format(rsIndexSignatureMissing, [Site]))
     else if not SignatureMatches(Body, Signature, Key) then
-      Refuse(Format('The signature of the index from %s does not match the key kept for it (%s).', [Site, KeyFingerprint(Key)]));
+      Refuse(Format(rsIndexSignatureMismatch, [Site, KeyFingerprint(Key)]));
     Verified := Key <> '';
     Parse(Body, Site);
     SayIfStale;
@@ -1817,26 +1844,28 @@ begin
       end;
       if Found.Count > 0 then Break;
     end;
-    if Found.Count = 0 then raise EPkgError.Create('Package not found: ' + Name);
+    if Found.Count = 0 then raise EPkgError.CreateFmt(rsPackageNotFound, [Name]);
     if Found.Count = 1 then Exit(TCatalogEntry(Found[0]));
-    Text := IntToStr(Found.Count) + ' entries answer to ' + Name + ':';
+    Text := Format(rsEntriesAnswerTo, [Found.Count, Name]);
     for I := 0 to Found.Count - 1 do
     begin
       if I = 20 then
       begin
-        Text := Text + LineEnding + '  and ' + IntToStr(Found.Count - 20) + ' more';
+        if Found.Count - 20 = 1 then Text := Text + LineEnding + rsAndOneMoreEntry
+        else
+          Text := Text + LineEnding + Format(rsAndMoreEntries, [Found.Count - 20]);
         Break;
       end;
       E := TCatalogEntry(Found[I]);
-      Review := 'reviewed';
-      if not E.Offered then Review := 'not reviewed';
-      Text := Text + LineEnding + '  ' + E.Name + '  ' + E.Key + '  ' + IntToStr(E.Stars) + ' stars  ' + Review + '  [' + E.Site + ']';
+      if E.Offered then Text := Text + LineEnding + Format(rsAnswerLineReviewed, [E.Name, E.Key, E.Stars, E.Site])
+      else
+        Text := Text + LineEnding + Format(rsAnswerLineNotReviewed, [E.Name, E.Key, E.Stars, E.Site]);
     end;
     // Two sites can use the same key: then the site goes in front of it.
     Review := TCatalogEntry(Found[0]).Key;
     for I := 1 to Found.Count - 1 do
       if TCatalogEntry(Found[I]).Key = Review then Review := TCatalogEntry(Found[0]).Identity;
-    Text := Text + LineEnding + 'Name the one you mean by its key, for example: ' + Review;
+    Text := Text + LineEnding + Format(rsNameTheOneByKey, [Review]);
     Failure := EAmbiguous.Create(Text);
     Failure.Wanted := Name;
     Failure.Candidates := Found;
@@ -1888,7 +1917,7 @@ begin
         if SameText(P.Name, Name) and (CompareVersions(P.Version, Minimum) >= 0) then
         begin
           if (Result <> nil) and (Result.Entry.Identity <> P.Entry.Identity) then
-            raise EPkgError.Create('Ambiguous dependency across entries: ' + Name);
+            raise EPkgError.CreateFmt(rsAmbiguousDependency, [Name]);
           Result := P;
         end;
       end;

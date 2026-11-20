@@ -12,6 +12,7 @@ uses
   {$ENDIF}
   Interfaces,
   Forms,
+  LCLTranslator,
   pcCommon,
   pcwWorker,
   pcwSites,
@@ -25,6 +26,8 @@ uses
   {$R paspackagebroker.res}
 
 begin
+  // A translation: languages/paspackagebroker.<language>.po beside the program.
+  SetDefaultLang('', 'languages', 'paspackagebroker');
   RequireDerivedFormResource := True;
   Application.Scaled := True;
   Application.Title := ProductName;

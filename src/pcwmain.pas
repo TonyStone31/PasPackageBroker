@@ -308,7 +308,7 @@ implementation
 
 uses
   {$IFDEF LCLGTK3}LazGObject2, LazGLib2, LazGdk3, LazGtk3, gtk3widgets,{$ENDIF} LCLIntf, Clipbrd, Math, StrUtils, jsonparser, pcPortfolio, pcwSites, pcwAddBuild, pcwReport, pcwFrom, pcwLook, pcwPortfolio, pcwAbout, pcwSendLog,
-  InterfaceBase, LCLPlatformDef, LazUTF8;
+  InterfaceBase, LCLPlatformDef, LazUTF8, pcwStrings;
 
   {$R *.lfm}
 
@@ -343,19 +343,20 @@ begin
 end;
 
 { A color between A and B: 0 gives A, 1 gives B. }
-function Plural(N: int64; const One, Many: string): string;
+{ One when N is 1, else Many, each formatted with Args. }
+function Counted(N: int64; const One, Many: string; const Args: array of const): string;
 begin
-  if N = 1 then Result := '1 ' + One
+  if N = 1 then Result := Format(One, Args)
   else
-    Result := IntToStr(N) + ' ' + Many;
+    Result := Format(Many, Args);
 end;
 
 function BuildHint(B: TBuild): string;
 begin
-  Result := 'Found: ' + B.Source;
-  if B.Directory <> '' then Result := Result + LineEnding + 'Lazarus folder: ' + B.Directory + LineEnding + 'Config folder: ' + B.Config;
-  if B.Compiler <> '' then Result := Result + LineEnding + 'Compiler: ' + B.Compiler;
-  if (B.Directory = '') and (B.CompilerConfig <> '') then Result := Result + LineEnding + 'Reads: ' + B.CompilerConfig;
+  Result := Format(rswHintFound, [B.Source]);
+  if B.Directory <> '' then Result := Result + LineEnding + Format(rswHintLazarusFolder, [B.Directory]) + LineEnding + Format(rswHintConfigFolder, [B.Config]);
+  if B.Compiler <> '' then Result := Result + LineEnding + Format(rswHintCompiler, [B.Compiler]);
+  if (B.Directory = '') and (B.CompilerConfig <> '') then Result := Result + LineEnding + Format(rswHintReads, [B.CompilerConfig]);
 end;
 
 { How many setups the latest release was reported to build on, and on
@@ -385,23 +386,22 @@ end;
 
 function ReleaseText(E: TCatalogEntry): string;
 begin
-  if E.Tag <> '' then Result := 'Release ' + E.Tag
+  if E.Tag <> '' then Result := Format(rswReleaseTag, [E.Tag])
   else
-    Result := 'Release without a tag';
+    Result := rswReleaseWithoutTag;
   if E.Released <> '' then Result := Result + Dot + Copy(E.Released, 1, 10);
-  if E.Commit <> '' then Result := Result + Dot + 'commit ' + Copy(E.Commit, 1, 12);
+  if E.Commit <> '' then Result := Result + Dot + Format(rswReleaseCommit, [Copy(E.Commit, 1, 12)]);
 end;
 
 { "★ 4.5 from 12 members · 226 stars on its code host · 3 find it interesting" }
 function RatingText(E: TCatalogEntry): string;
 begin
-  if E.Rating <> '' then Result := Star + ' ' + E.Rating + ' from ' + Plural(E.Ratings, 'member', 'members')
+  if E.Rating <> '' then Result := Counted(E.Ratings, rswRatingFromOne, rswRatingFromMany, [Star, E.Rating, E.Ratings])
   else
-    Result := 'Not rated yet';
-  if E.Stars > 0 then Result := Result + Dot + Plural(E.Stars, 'star', 'stars') + ' on its code host';
-  if E.Interest = 1 then Result := Result + Dot + '1 finds it interesting'
-  else if E.Interest > 1 then Result := Result + Dot + IntToStr(E.Interest) + ' find it interesting';
-  if E.Installs > 0 then Result := Result + Dot + Plural(E.Installs, 'install', 'installs') + ' in the last 30 days';
+    Result := rswNotRatedYet;
+  if E.Stars > 0 then Result := Result + Dot + Counted(E.Stars, rswOneStarOnHost, rswStarsOnHost, [E.Stars]);
+  if E.Interest > 0 then Result := Result + Dot + Counted(E.Interest, rswOneFindsInteresting, rswFindInteresting, [E.Interest]);
+  if E.Installs > 0 then Result := Result + Dot + Counted(E.Installs, rswOneInstallLast30, rswInstallsLast30, [E.Installs]);
 end;
 
 function RatingValue(E: TCatalogEntry): double;
@@ -458,12 +458,9 @@ begin
     if Links <> '' then Links := Links + ', ';
     Links := Links + Notes.Names[I];
   end;
-  if IDE <> '' then Result := IDE + ' is in the IDE of ' + Target + ', so its files stay. In that Lazarus: 1. Package, ' +
-      'Install/Uninstall Packages... 2. Select ' + IDE + ' in the list "Install" and press "Uninstall selection". 3. Press "Rebuild IDE" ' +
-      '("Save and rebuild IDE" in older versions). 4. Package, Package Links..., tick ' + Links + ', press "Delete selected". 5. Press "Remove again" here.'
+  if IDE <> '' then Result := Format(rswRetainedInIDE, [IDE, Target, Links])
   else
-    Result := Target + ' still links ' + Links + ', so its files stay. In that Lazarus: Package, Package Links..., tick ' + Links +
-      ', press "Delete selected". Then press "Remove again" here.';
+    Result := Format(rswRetainedLinked, [Target, Links]);
 end;
 
 { How many lines Text takes when wrapped at spaces into Width. }
@@ -550,10 +547,10 @@ end;
 
 function SizeText(Bytes: int64): string;
 begin
-  if Bytes >= 1024 * 1024 then Result := FormatFloat('0.0', Bytes / (1024 * 1024)) + ' MB'
-  else if Bytes >= 1024 then Result := IntToStr((Bytes + 512) div 1024) + ' KB'
+  if Bytes >= 1024 * 1024 then Result := Format(rswSizeMB, [FormatFloat('0.0', Bytes / (1024 * 1024))])
+  else if Bytes >= 1024 then Result := Format(rswSizeKB, [(Bytes + 512) div 1024])
   else
-    Result := IntToStr(Bytes) + ' bytes';
+    Result := Format(rswSizeBytes, [Bytes]);
 end;
 
 { A README names some pictures and links from the root of the site that
@@ -600,7 +597,7 @@ begin
       Body := '';
       SetLength(Body, Stream.Size);
       if Stream.Size > 0 then Stream.ReadBuffer(Body[1], Stream.Size);
-      VersionLabel.Caption := 'Version ' + Trim(Body);
+      VersionLabel.Caption := Format(rswVersion, [Trim(Body)]);
     finally
       Stream.Free;
     end;
@@ -674,12 +671,12 @@ begin
   LoadCatalog;
   ShowInstalled;
   BuildMenu;
-  AddLog('Looking for Lazarus builds and compilers.');
+  AddLog(rswLookingForBuilds);
   Start(NewJob(jkRescan));
   // A site whose catalog was never read, or whose copy is gone, is read now.
   if (FSiteCount > 0) and (FCatalog.Entries.Count = 0) then
   begin
-    AddLogAs(lkStep, 'Read the catalog.');
+    AddLogAs(lkStep, rswStepReadCatalog);
     Start(NewJob(jkRefresh));
   end;
   if FTiming then AddLog('Timing: window ready ' + IntToStr(GetTickCount64 - Created) + ' ms after it was created');
@@ -785,8 +782,8 @@ begin
     CanClose := False;
     if FClosing then Exit;
     FClosing := True;
-    AddLog('The window closes when the current step ends.');
-    Ask('A step is still running and cannot be stopped halfway. The window closes when it ends.', mtInformation, [mrCancel, 'Keep open'], 'closing');
+    AddLog(rswClosesWhenStepEnds);
+    Ask(rswStepStillRunning, mtInformation, [mrCancel, rswKeepOpen], 'closing');
     UpdateControls;
     Exit;
   end;
@@ -805,7 +802,7 @@ begin
     end;
     Geometry.WriteString('ListWidth', IntToStr(MulDiv(ListPanel.Width, 96, Font.PixelsPerInch)));
   except
-    on E: Exception do AddLogAs(lkError, 'Error: ' + E.Message);
+    on E: Exception do AddLogAs(lkError, Format(rswErrorLine, [E.Message]));
   end;
 end;
 
@@ -975,7 +972,7 @@ begin
   if Bar <> NoticeBar then
   begin
     // Said in the log as well, and the first answer takes the keys.
-    if Kind <> mtError then AddLogAs(lkWarning, Message + ' (asked in place of the buttons)');
+    if Kind <> mtError then AddLogAs(lkWarning, Format(rswAskedInPlace, [Message]));
     FFocusWanted := Bar;
     Application.QueueAsyncCall(@FocusAnswer, PtrInt(Bar));
   end;
@@ -1155,7 +1152,7 @@ begin
   try
     Geometry.WriteString('ToldGone', FGoneKeys);
   except
-    on E: Exception do AddLogAs(lkError, 'Error: ' + E.Message);
+    on E: Exception do AddLogAs(lkError, Format(rswErrorLine, [E.Message]));
   end;
   QueueNoticeChanged;
   // The sites dialog is opened after this returns, so the notice can go first.
@@ -1178,7 +1175,7 @@ begin
   begin
     Job := NewJob(jkUpdate);
     Job.Entry := FAuditEntry;
-    AddLogAs(lkStep, 'Update the withdrawn package to the release its site offers now.');
+    AddLogAs(lkStep, rswStepUpdateWithdrawn);
     Start(Job);
   end
   else if (Key = 'rollback') and (Answer = mrYes) and not Busy then
@@ -1186,7 +1183,7 @@ begin
     Job := NewJobFor(jkRollback, FRemoveAsk);
     Job.Entry := FRemoveAsk.Entry;
     Job.Title := FRemoveAsk.Title;
-    AddLogAs(lkStep, 'Roll ' + Job.Title + ' back in ' + Job.Target + '.');
+    AddLogAs(lkStep, Format(rswStepRollBack, [Job.Title, Job.Target]));
     Start(Job);
   end
   else if Key = 'count' then
@@ -1197,24 +1194,24 @@ begin
       Job := NewJob(jkCount);
       Job.Entry := FCountEntry;
       Start(Job);
-      NoticeToast.Show('Installs are counted from now on. Change it under Sites.');
+      NoticeToast.Show(rswInstallsCountedNow);
     end
     else if Answer = mrNo then SetCountMode('off');
   except
-    on E: Exception do AddLogAs(lkError, 'Error: ' + E.Message);
+    on E: Exception do AddLogAs(lkError, Format(rswErrorLine, [E.Message]));
   end
   else if (Key = 'include') and (Answer = mrYes) then
   begin
     Clipboard.AsText := '#INCLUDE ' + DataRoot + PathDelim + 'fpc-units.cfg';
-    NoticeToast.Show('The line is on the clipboard.');
+    NoticeToast.Show(rswLineOnClipboard);
   end
   else if (Key = 'failed') and (Answer = mrOk) then SendLog(FFailSite, FFailNote)
   else if (Key = 'failed') and (Answer = mrIgnore) then
   try
     SetOfferSendLog(False);
-    NoticeToast.Show('The log is no longer offered after a failure. Turn it on again under Sites.');
+    NoticeToast.Show(rswLogNoLongerOffered);
   except
-    on E: Exception do AddLogAs(lkError, 'Error: ' + E.Message);
+    on E: Exception do AddLogAs(lkError, Format(rswErrorLine, [E.Message]));
   end
   else if ((Key = 'failed') and (Answer = mrYes)) or ((Key = 'reports') and (Answer = mrNo)) then
   begin
@@ -1231,8 +1228,7 @@ begin
       O := FProviderAsk.Question.Arrays['candidates'].Objects[Answer - ProviderAnswer];
       // Kept for the installation the question came from: an update asks for each in turn.
       SaveProviderFor(FProviderAsk.Installation, FProviderAsk.Question.Get('package', ''), O.Get('identity', ''));
-      AddLogAs(lkStep, 'Take ' + FProviderAsk.Question.Get('package', '') + ' from ' + Printable(O.Get('name', '')) + ' (' +
-        Printable(O.Get('key', '')) + ') in ' + FProviderAsk.Target + ', from now on.');
+      AddLogAs(lkStep, Format(rswStepTakeFrom, [FProviderAsk.Question.Get('package', ''), Printable(O.Get('name', '')), Printable(O.Get('key', '')), FProviderAsk.Target]));
       if (SelectedBuild <> nil) and (ChoicesKey(SelectedBuild) = FProviderAsk.Installation) and (FSavedProviders <> nil) then
         FSavedProviders.Values[FProviderAsk.Question.Get('package', '')] := O.Get('identity', '');
       Job := NewJobFor(FProviderAsk.Kind, FProviderAsk);
@@ -1242,10 +1238,10 @@ begin
       Job.Options := FProviderAsk.Options;
       Start(Job);
     except
-      on E: Exception do AddLogAs(lkError, 'Error: ' + E.Message);
+      on E: Exception do AddLogAs(lkError, Format(rswErrorLine, [E.Message]));
     end
     else
-      AddLogAs(lkWarning, 'Canceled: no project was chosen for ' + FProviderAsk.Question.Get('package', '') + '. Nothing was fetched or linked.');
+      AddLogAs(lkWarning, Format(rswCanceledNoProject, [FProviderAsk.Question.Get('package', '')]));
   end
   else if Key = 'closing' then
   begin
@@ -1259,24 +1255,49 @@ end;
   dialog that shows the text. }
 procedure TPcwMainForm.OfferLog(Job: TPcwJob);
 var
-  What, Tagged: string;
+  Note, Question, Tagged: string;
   Sites: TStringList;
   E: TCatalogEntry;
   I: integer;
 begin
-  AddLogAs(lkError, 'Error: ' + Job.Error);
+  AddLogAs(lkError, Format(rswErrorLine, [Job.Error]));
+  // Both take the title, the installation, then the release (note) or the error (question).
+  Note := rswFailNoteInstall;
+  Question := rswFailAskInstall;
   case Job.Kind of
     jkInstall:
-      if Job.Options.InstallIDE then What := 'install of ' + Job.Title + ' into the IDE of ' + Job.Target
-      else if Job.Options.Compile then What := 'install and compile of ' + Job.Title + ' in ' + Job.Target
-      else
-        What := 'install of ' + Job.Title + ' into ' + Job.Target;
-    jkUpdate: What := 'update in ' + Job.Target;
-    jkRemove: What := 'removal of ' + Job.Title + ' from ' + Job.Target;
-    jkRollback: What := 'rollback of ' + Job.Title + ' in ' + Job.Target;
-    jkPortfolioInstall: What := 'install of what ' + Job.Title + ' lists into ' + Job.Target;
+      if Job.Options.InstallIDE then
+      begin
+        Note := rswFailNoteInstallIDE;
+        Question := rswFailAskInstallIDE;
+      end
+      else if Job.Options.Compile then
+      begin
+        Note := rswFailNoteInstallCompile;
+        Question := rswFailAskInstallCompile;
+      end;
+    jkUpdate:
+    begin
+      Note := rswFailNoteUpdate;
+      Question := rswFailAskUpdate;
+    end;
+    jkRemove:
+    begin
+      Note := rswFailNoteRemove;
+      Question := rswFailAskRemove;
+    end;
+    jkRollback:
+    begin
+      Note := rswFailNoteRollback;
+      Question := rswFailAskRollback;
+    end;
+    jkPortfolioInstall:
+    begin
+      Note := rswFailNotePortfolio;
+      Question := rswFailAskPortfolio;
+    end;
     else
-      What := 'install of ' + Job.Title + ' into ' + Job.Target;
+      ;
   end;
   // The site the package came from, else the first one.
   FFailSite := '';
@@ -1301,30 +1322,31 @@ begin
     Break;
   end;
   // Files an antivirus took away: the site may want to hide the project.
-  if Pos('it may carry malware', Job.Error) > 0 then FFailNote := 'Antivirus removed files from ' + Job.Title + Tagged
-  else if Pos('An antivirus may have removed', Job.Error) > 0 then FFailNote := 'Files of ' + Job.Title + Tagged + ' were gone after unpacking'
+  if Job.Antivirus = ahBlocked then FFailNote := Format(rswFailNoteBlocked, [Job.Title, Tagged])
+  else if Job.Antivirus = ahGone then FFailNote := Format(rswFailNoteGone, [Job.Title, Tagged])
   else
-    FFailNote := What + Tagged + ' failed: ' + FirstLine(Job.Error);
-  FFailNote[1] := UpCase(FFailNote[1]);
+    FFailNote := Format(Note, [Job.Title, Job.Target, Tagged, FirstLine(Job.Error)]);
   FFailBar := SideBar(Job.Kind);
-  Ask('The ' + What + ' failed: ' + WithStop(FirstLine(Job.Error)) + ' Send the log to ' + SiteHost(FFailSite) + ' so it can be looked at?', mtError,
-    [mrOk, 'Send log...', mrYes, 'Show log', mrNo, 'Not now', mrIgnore, 'Don''t ask again'], 'failed');
+  Ask(Format(Question, [Job.Title, Job.Target, WithStop(FirstLine(Job.Error)), SiteHost(FFailSite)]), mtError,
+    [mrOk, rswSendLogButton, mrYes, rswShowLog, mrNo, rswNotNow, mrIgnore, rswDontAskAgain], 'failed');
 end;
 
 { One project that carries a required package, as the question and the
   About page name it. }
 function TPcwMainForm.ProviderLine(O: TJSONObject): string;
 begin
-  Result := Printable(O.Get('name', '')) + ' (' + Printable(O.Get('key', '')) + '), ' + Plural(O.Get('stars', int64(0)), 'star', 'stars');
-  if O.Get('tested', '') = 'works' then Result := Result + ', builds with this installation'
-  else if O.Get('tested', '') = 'fails' then Result := Result + ', fails with this installation'
+  // A list of what is known of the project, each item a phrase of its own.
+  Result := Printable(O.Get('name', '')) + ' (' + Printable(O.Get('key', '')) + '), ' + Counted(O.Get('stars', int64(0)), rswOneStar, rswStars, [O.Get('stars', int64(0))]);
+  if O.Get('tested', '') = 'works' then Result := Result + ', ' + rswItemBuildsHere
+  else if O.Get('tested', '') = 'fails' then Result := Result + ', ' + rswItemFailsHere
   else
-    Result := Result + ', not tested with it';
-  if O.Get('named', False) then Result := Result + ', named for the package'
+    Result := Result + ', ' + rswItemNotTestedHere;
+  if O.Get('named', False) then Result := Result + ', ' + rswItemNamedForPackage
   else
-    Result := Result + ', carries a copy';
-  if O.Get('application', False) then Result := Result + ', an application';
-  if O.Get('programs', int64(0)) > 0 then Result := Result + ', contains ' + ProgramCount(O.Get('programs', int64(0)));
+    Result := Result + ', ' + rswItemCarriesCopy;
+  if O.Get('application', False) then Result := Result + ', ' + rswItemApplication;
+  if O.Get('programs', int64(0)) > 0 then Result := Result + ', ' + Counted(O.Get('programs', int64(0)), rswItemContainsOneProgram,
+      rswItemContainsPrograms, [O.Get('programs', int64(0))]);
 end;
 
 { Only projects the site has not reviewed carry a package the step needs:
@@ -1356,14 +1378,12 @@ begin
   Candidates := FProviderAsk.Question.Arrays['candidates'];
   Shown := Min(Candidates.Count, ProviderButtons);
   if FProviderAsk.Question.Get('application', False) then
-    Words := 'Only applications carry ' + Printable(FProviderAsk.Question.Get('package', '')) + ', which ' + Printable(FProviderAsk.Question.Get('entry', '')) +
-      ' needs. Their package files are mostly copies of other projects''.'
+    Words := Format(rswProviderOnlyApps, [Printable(FProviderAsk.Question.Get('package', '')), Printable(FProviderAsk.Question.Get('entry', ''))])
   else
-    Words := 'Only projects the site has not reviewed carry ' + Printable(FProviderAsk.Question.Get('package', '')) + ', which ' +
-      Printable(FProviderAsk.Question.Get('entry', '')) + ' needs.';
-  Words := Words + ' Which one should ' + FProviderAsk.Target + ' take it from? ' + 'The choice is kept for that installation.';
+    Words := Format(rswProviderOnlyUnreviewed, [Printable(FProviderAsk.Question.Get('package', '')), Printable(FProviderAsk.Question.Get('entry', ''))]);
+  Words := Words + ' ' + Format(rswProviderWhichOne, [FProviderAsk.Target]);
   for I := 0 to Shown - 1 do Words := Words + LineEnding + IntToStr(I + 1) + '. ' + ProviderLine(Candidates.Objects[I]);
-  if Candidates.Count > Shown then Words := Words + LineEnding + Plural(Candidates.Count - Shown, 'more project carries', 'more projects carry') + ' it, listed in the log.';
+  if Candidates.Count > Shown then Words := Words + LineEnding + Counted(Candidates.Count - Shown, rswProviderOneMore, rswProviderMore, [Candidates.Count - Shown]);
   // The whole list goes to the log when the question cannot hold it.
   if Candidates.Count > Shown then
     for I := 0 to Candidates.Count - 1 do AddLogAs(lkInfo, '  ' + IntToStr(I + 1) + '. ' + ProviderLine(Candidates.Objects[I]));
@@ -1371,14 +1391,14 @@ begin
   SetLength(Buttons, 2 * (Shown + 1));
   for I := 0 to Shown - 1 do
   begin
-    Captions[I] := 'Take ' + IntToStr(I + 1) + ': ' + Printable(Candidates.Objects[I].Get('name', ''));
+    Captions[I] := Format(rswTakeNumbered, [I + 1, Printable(Candidates.Objects[I].Get('name', ''))]);
     if UTF8Length(Captions[I]) > 40 then Captions[I] := UTF8Copy(Captions[I], 1, 39) + '…';
     Buttons[2 * I].VType := vtInteger;
     Buttons[2 * I].VInteger := ProviderAnswer + I;
     Buttons[2 * I + 1].VType := vtAnsiString;
     Buttons[2 * I + 1].VAnsiString := Pointer(Captions[I]);
   end;
-  Captions[Shown] := 'Cancel';
+  Captions[Shown] := rswCancel;
   Buttons[2 * Shown].VType := vtInteger;
   Buttons[2 * Shown].VInteger := mrCancel;
   Buttons[2 * Shown + 1].VType := vtAnsiString;
@@ -1408,7 +1428,7 @@ begin
   try
     if Sites.Count = 0 then
     begin
-      Tell('Add a catalog site first: the log is sent to one.', mtInformation, 'help');
+      Tell(rswAddSiteForLog, mtInformation, 'help');
       Exit;
     end;
     Chosen := Site;
@@ -1426,7 +1446,7 @@ begin
   Job.Name := System;
   Job.Title := Words;
   Job.Text := Body;
-  AddLogAs(lkStep, 'Send the log to ' + Chosen + '.');
+  AddLogAs(lkStep, Format(rswStepSendLog, [Chosen]));
   Start(Job);
 end;
 
@@ -1437,9 +1457,9 @@ end;
 
 procedure TPcwMainForm.ReportError(const Message: string; Bar: TInfoBar);
 begin
-  AddLogAs(lkError, 'Error: ' + Message);
+  AddLogAs(lkError, Format(rswErrorLine, [Message]));
   FFailBar := Bar;
-  Ask(FirstLine(Message), mtError, [mrYes, 'Show log'], 'failed');
+  Ask(FirstLine(Message), mtError, [mrYes, rswShowLog], 'failed');
 end;
 
 function TPcwMainForm.NewJob(Kind: TPcwJobKind): TPcwJob;
@@ -1481,7 +1501,7 @@ begin
       Dropped := True;
     end;
   if not Dropped then Exit;
-  AddLogAs(lkWarning, 'The question that was waiting was withdrawn: ' + Why + '. Press the button again to ask it anew.');
+  AddLogAs(lkWarning, Why);
   QueueNoticeChanged;
 end;
 
@@ -1489,7 +1509,7 @@ procedure TPcwMainForm.Start(Job: TPcwJob);
 begin
   if not Job.Light then
   begin
-    DropQuestions('another step started');
+    DropQuestions(rswQuestionWithdrawnStep);
     if Job.Kind in [jkInstall, jkUpdate, jkInstallRelease, jkRollback, jkInstallFrom, jkPortfolioInstall] then FMoving := True;
     Inc(FPending);
     HideNotice('failed');
@@ -1513,7 +1533,7 @@ begin
     N := FReadmeAsked.IndexOf(Job.Entry);
     if N >= 0 then FReadmeAsked.Delete(N);
     // The site answers 404 for an entry it has no README of.
-    if Pos('HTTP 404', Job.Error) > 0 then
+    if Job.Status = 404 then
     begin
       Job.Error := '';
       Job.Markdown := '';
@@ -1527,14 +1547,14 @@ begin
       FReadmes.AddObject(Job.Entry, R);
     end
     else
-      AddLogAs(lkError, 'Error: ' + Job.Error);
+      AddLogAs(lkError, Format(rswErrorLine, [Job.Error]));
     if (FSelected <> nil) and (FSelected.Identity = Job.Entry) then
       if Job.Error = '' then ShowReadme
       else
       begin
         ReadmePage.Visible := False;
         ReadmeNote.Visible := True;
-        ReadmeNote.Caption := 'The README could not be read: ' + FirstLine(Job.Error);
+        ReadmeNote.Caption := Format(rswReadmeNotRead, [FirstLine(Job.Error)]);
       end;
     Exit;
   end;
@@ -1565,7 +1585,7 @@ begin
     if Job.Ref = FUnitsAsked then FUnitsAsked := '';
     FUnitHits.Clear;
     FUnitsFor := Job.Ref;
-    if Job.Error <> '' then AddLogAs(lkError, 'Error: ' + Job.Error)
+    if Job.Error <> '' then AddLogAs(lkError, Format(rswErrorLine, [Job.Error]))
     else
       for I := 0 to Job.Data.Count - 1 do
       begin
@@ -1616,9 +1636,9 @@ begin
         if (TBuild(FBuilds[I]).Source = SourceByHand) and ((Job.Name = '') or (TBuild(FBuilds[I]).Name = Job.Name)) then
           FWantedBuild := TBuild(FBuilds[I]).ID;
     ShowBuilds;
-    if FBuilds.Count = 0 then AddLog('No Lazarus build or compiler was found.')
+    if FBuilds.Count = 0 then AddLog(rswNoBuildFound)
     else
-      AddLog('Found ' + Plural(FBuilds.Count, 'installation', 'installations') + '.');
+      AddLog(Counted(FBuilds.Count, rswFoundOneInstallation, rswFoundInstallations, [FBuilds.Count]));
   end
   else
   begin
@@ -1660,9 +1680,9 @@ begin
   if Job.Error <> '' then
   begin
     if Job.Declined and (Job.DeclinedWhat = 'provider') and (Job.Question <> nil) then AskProvider(Job)
-    else if Job.Declined and (Job.DeclinedWhat = 'packages') then AddLogAs(lkWarning, 'Canceled: no package file was chosen. Nothing was linked.')
-    else if Job.Declined and (Job.DeclinedWhat = 'sources') then AddLogAs(lkWarning, 'Canceled: the entries listed were not allowed. Nothing was fetched.')
-    else if Job.Declined then AddLogAs(lkWarning, 'Canceled: the build commands were not allowed. Nothing was linked or compiled.')
+    else if Job.Declined and (Job.DeclinedWhat = 'packages') then AddLogAs(lkWarning, rswCanceledNoPackageFile)
+    else if Job.Declined and (Job.DeclinedWhat = 'sources') then AddLogAs(lkWarning, rswCanceledEntries)
+    else if Job.Declined then AddLogAs(lkWarning, rswCanceledCommands)
     else if (Job.Kind in [jkInstall, jkUpdate, jkRemove, jkInstallRelease, jkRollback, jkInstallFrom, jkPortfolioInstall]) and OfferSendLog then
       OfferLog(Job)
     else
@@ -1674,96 +1694,94 @@ begin
       begin
         // Entries the engine could not use, by reason, then the count of the rest.
         LogSkipped;
-        AddLogAs(lkSuccess, 'The catalog lists ' + Plural(FCatalog.Installable, 'package', 'packages') + '.');
-        if FCatalog.Skipped.Count = 0 then NoticeToast.Show('The catalog lists ' + Plural(FCatalog.Installable, 'package', 'packages') + '.')
+        AddLogAs(lkSuccess, Counted(FCatalog.Installable, rswCatalogListsOne, rswCatalogLists, [FCatalog.Installable]));
+        if FCatalog.Skipped.Count = 0 then NoticeToast.Show(Counted(FCatalog.Installable, rswCatalogListsOne, rswCatalogLists, [FCatalog.Installable]))
         else
-          NoticeToast.Show('The catalog lists ' + Plural(FCatalog.Installable, 'package', 'packages') + '. ' + IntToStr(FCatalog.Skipped.Count) + ' left out, see the log.');
+          NoticeToast.Show(Counted(FCatalog.Installable, rswCatalogListsOneSkipped, rswCatalogListsSkipped, [FCatalog.Installable, FCatalog.Skipped.Count]));
       end;
       jkInstall:
       begin
-        AddLogAs(lkSuccess, 'Done.');
-        if Job.NothingDone then NoticeToast.Show('Nothing was installed: ' + Job.Target + ' keeps what it has.')
+        AddLogAs(lkSuccess, rswDone);
+        if Job.NothingDone then NoticeToast.Show(Format(rswNothingInstalledKeeps, [Job.Target]))
         else if (Job.Build <> nil) and (Job.Build.Directory = '') then
         begin
-          NoticeToast.Show(Job.Title + ' added to the compiler paths of ' + Job.Target);
+          NoticeToast.Show(Format(rswAddedToCompilerPaths, [Job.Title, Job.Target]));
           // The compiler reads the paths once this line is in its fpc.cfg.
           if not FIncludeTold then
           begin
             FIncludeTold := True;
-            Ask('Your compiler reads these paths once its fpc.cfg has this line: #INCLUDE ' + DataRoot + PathDelim + 'fpc-units.cfg',
-              mtInformation, [mrYes, 'Copy the line'], 'include');
+            Ask(Format(rswCompilerIncludeLine, ['#INCLUDE ' + DataRoot + PathDelim + 'fpc-units.cfg']), mtInformation, [mrYes, rswCopyTheLine], 'include');
           end;
         end
-        else if Job.Options.InstallIDE then NoticeToast.Show(Job.Title + ' installed into the IDE of ' + Job.Target)
-        else if Job.Options.Compile then NoticeToast.Show(Job.Title + ' installed into ' + Job.Target + ' and compiled')
+        else if Job.Options.InstallIDE then NoticeToast.Show(Format(rswInstalledIntoIDE, [Job.Title, Job.Target]))
+        else if Job.Options.Compile then NoticeToast.Show(Format(rswInstalledAndCompiled, [Job.Title, Job.Target]))
         else
-          NoticeToast.Show(Job.Title + ' installed into ' + Job.Target);
+          NoticeToast.Show(Format(rswPackageInstalledInto, [Job.Title, Job.Target]));
       end;
       jkUpdate:
       begin
-        AddLogAs(lkSuccess, 'Done.');
-        NoticeToast.Show('Newer releases installed.');
+        AddLogAs(lkSuccess, rswDone);
+        NoticeToast.Show(rswNewerReleasesInstalled);
       end;
       jkRemove:
         if Job.Notes.Count = 0 then
         begin
-          AddLogAs(lkSuccess, 'Done.');
-          NoticeToast.Show(Job.Title + ' removed from ' + Job.Target);
+          AddLogAs(lkSuccess, rswDone);
+          NoticeToast.Show(Format(rswRemovedFrom, [Job.Title, Job.Target]));
         end
         else
-          AddLogAs(lkWarning, 'Lazarus still holds ' + Job.Notes.Names[0] + ': its files stay.');
+          AddLogAs(lkWarning, Format(rswLazarusStillHolds, [Job.Notes.Names[0]]));
       jkReport:
         if Job.Left = 0 then
         begin
-          AddLogAs(lkSuccess, 'Done.');
-          NoticeToast.Show('Build reports sent.');
+          AddLogAs(lkSuccess, rswDone);
+          NoticeToast.Show(rswReportsSent);
         end
         else
         begin
-          AddLogAs(lkWarning, Plural(Job.Left, 'report was', 'reports were') + ' not sent and kept for later.');
-          Ask(Plural(Job.Left, 'report was', 'reports were') + ' not sent and kept for later. Sending needs your API token for the site, set under Sites.',
-            mtWarning, [mrYes, 'Sites...', mrNo, 'Show log'], 'reports');
+          AddLogAs(lkWarning, Counted(Job.Left, rswOneReportKept, rswReportsKept, [Job.Left]));
+          Ask(Counted(Job.Left, rswOneReportKeptToken, rswReportsKeptToken, [Job.Left]), mtWarning, [mrYes, rswSitesButton, mrNo, rswShowLog], 'reports');
         end;
-      jkAddBuild, jkAddIni: if SelectedBuild <> nil then NoticeToast.Show('Added ' + SelectedBuild.Name + '.');
+      jkAddBuild, jkAddIni: if SelectedBuild <> nil then NoticeToast.Show(Format(rswAddedBuild, [SelectedBuild.Name]));
       jkInstallRelease:
       begin
-        AddLogAs(lkSuccess, 'Done.');
-        NoticeToast.Show(Job.Title + ' installed into ' + Job.Target);
+        AddLogAs(lkSuccess, rswDone);
+        NoticeToast.Show(Format(rswPackageInstalledInto, [Job.Title, Job.Target]));
       end;
       jkInstallFrom:
       begin
-        AddLogAs(lkSuccess, 'Done.');
-        NoticeToast.Show(Job.Title + ' installed into ' + Job.Target + '. It is marked unlisted.');
+        AddLogAs(lkSuccess, rswDone);
+        NoticeToast.Show(Format(rswInstalledUnlisted, [Job.Title, Job.Target]));
       end;
       jkHold:
-        if Job.Flag then NoticeToast.Show(Job.Title + ' is held. Update all skips it.')
+        if Job.Flag then NoticeToast.Show(Format(rswIsHeld, [Job.Title]))
         else
-          NoticeToast.Show(Job.Title + ' is no longer held.');
+          NoticeToast.Show(Format(rswNoLongerHeld, [Job.Title]));
       jkRollback:
       begin
-        AddLogAs(lkSuccess, 'Done.');
-        NoticeToast.Show(Job.Title + ' rolled back in ' + Job.Target);
+        AddLogAs(lkSuccess, rswDone);
+        NoticeToast.Show(Format(rswRolledBack, [Job.Title, Job.Target]));
       end;
-      jkPortfolioAdd: NoticeToast.Show(Job.Title + ' added to ' + ExtractFileName(Job.Ref));
+      jkPortfolioAdd: NoticeToast.Show(Format(rswAddedToPortfolio, [Job.Title, ExtractFileName(Job.Ref)]));
       jkPortfolioCheck: PortfolioChecked(Job);
       jkPortfolioInstall:
       begin
-        AddLogAs(lkSuccess, 'Done.');
-        NoticeToast.Show('What ' + Job.Title + ' lists is installed in ' + Job.Target);
+        AddLogAs(lkSuccess, rswDone);
+        NoticeToast.Show(Format(rswPortfolioInstalled, [Job.Title, Job.Target]));
       end;
       jkPortfolioSave: PortfolioRead(Job);
       jkClean:
         if Job.Flag then CleanFound(TJSONObject(Job.Data))
         else
         begin
-          AddLogAs(lkSuccess, 'Done.');
-          NoticeToast.Show('Cleaned up: ' + SizeText(TJSONObject(Job.Data).Get('bytes', int64(0))) + ' freed');
+          AddLogAs(lkSuccess, rswDone);
+          NoticeToast.Show(Format(rswCleanedUp, [SizeText(TJSONObject(Job.Data).Get('bytes', int64(0)))]));
         end;
       jkDoctor: DoctorFound(TJSONArray(Job.Data));
       jkSendLog:
       begin
-        AddLogAs(lkSuccess, 'The site saved the log.');
-        NoticeToast.Show('Log sent, thank you.');
+        AddLogAs(lkSuccess, rswSiteSavedLog);
+        NoticeToast.Show(rswLogSentThanks);
       end;
       else
         ;
@@ -1773,7 +1791,7 @@ begin
   begin
     FCountAsked := True;
     FCountEntry := Job.Entry;
-    Ask('Count this install for the package''s popularity? Nothing about you is sent or kept.', mtConfirmation, [mrYes, 'Yes, count installs', mrNo, 'No'], 'count');
+    Ask(rswAskCountInstall, mtConfirmation, [mrYes, rswYesCountInstalls, mrNo, rswNo], 'count');
   end;
   ShowAudit;
   // Lazarus still links the package: its lazbuild cannot take a link away.
@@ -1784,14 +1802,14 @@ begin
     FreeAndNil(FRemoveAsk.Build);
     FRemoveAsk.Build := CopyBuild(Job.Build);
     FRemoveAsk.Target := Job.Target;
-    Ask(RetainedText(Job.Notes, Job.Target), mtWarning, [mrRetry, 'Remove again', mrCancel, 'Close'], 'retained');
+    Ask(RetainedText(Job.Notes, Job.Target), mtWarning, [mrRetry, rswRemoveAgain, mrCancel, rswClose], 'retained');
   end;
   // Newer releases are announced once per count.
   if (FOutdated <> nil) and (FOutdated.Count <> FToldUpdates) and not Busy then
   begin
     FToldUpdates := FOutdated.Count;
     NoticeBar.Hide('updates');
-    if FOutdated.Count > 0 then Ask(Plural(FOutdated.Count, 'package', 'packages') + ' can be updated.', mtInformation, [mrYes, 'Update all'], 'updates');
+    if FOutdated.Count > 0 then Ask(Counted(FOutdated.Count, rswOnePackageUpdatable, rswPackagesUpdatable, [FOutdated.Count]), mtInformation, [mrYes, rswUpdateAll], 'updates');
     QueueNoticeChanged;
   end;
   // An installation chosen in the portfolio dialog was read: now the portfolio is compared with it.
@@ -1812,7 +1830,7 @@ var
   I: integer;
   O: TJSONObject;
 begin
-  Body := 'Compiling runs what these package files name:' + LineEnding;
+  Body := rswCompilingRuns + LineEnding;
   // What needs permission first, then the options that are only shown.
   for I := 0 to Commands.Count - 1 do
   begin
@@ -1824,12 +1842,11 @@ begin
   begin
     O := Commands.Objects[I];
     if O.Get('consent', False) then Continue;
-    Body := Body + LineEnding + Printable(O.Get('package', '')) + ', ' + O.Get('what', '') + ' (shown, not asked about):' + LineEnding +
-      '    ' + Printable(O.Get('text', '')) + LineEnding;
+    Body := Body + LineEnding + Format(rswCommandShownOnly, [Printable(O.Get('package', '')), O.Get('what', '')]) + LineEnding + '    ' +
+      Printable(O.Get('text', '')) + LineEnding;
   end;
-  Body := Body + LineEnding + 'A build command and a compiler program run with your rights. Build macros can add any compiler option. ' +
-    'Allow them only if you trust these packages.';
-  Result := QuestionDlg('Run what the package files name?', Body, mtWarning, [mrYes, 'Run them and compile', mrCancel, 'Cancel', 'IsDefault'], 0) = mrYes;
+  Body := Body + LineEnding + rswCommandsRunWithRights;
+  Result := QuestionDlg(rswRunCommandsTitle, Body, mtWarning, [mrYes, rswRunThemAndCompile, mrCancel, rswCancel, 'IsDefault'], 0) = mrYes;
 end;
 
 { Called by the worker, on the main thread, for a package that the
@@ -1839,11 +1856,10 @@ function TPcwMainForm.ConfirmReplace(Item: TJSONObject): boolean;
 var
   Body: string;
 begin
-  Body := TargetText(SelectedBuild) + ' already links ' + Printable(Item.Get('package', '')) + ' ' + Printable(Item.Get('version', '')) +
-    ' from a folder of your own:' + LineEnding + '    ' + Printable(Item.Get('path', '')) + LineEnding + LineEnding + 'Link the catalog''s ' +
-    Printable(Item.Get('package', '')) + ' ' + Printable(Item.Get('new_version', '')) + ' (from ' + Printable(Item.Get('entry', '')) +
-    ') instead?' + LineEnding + LineEnding + '"Keep mine" leaves your link as it is, and the rest of this install uses your copy.';
-  Result := QuestionDlg('Replace a package of your own?', Body, mtConfirmation, [mrYes, 'Use the catalog''s copy', mrCancel, 'Keep mine', 'IsDefault'], 0) = mrYes;
+  Body := Format(rswAlreadyLinksOwn, [TargetText(SelectedBuild), Printable(Item.Get('package', '')), Printable(Item.Get('version', ''))]) +
+    LineEnding + '    ' + Printable(Item.Get('path', '')) + LineEnding + LineEnding + Format(rswLinkCatalogInstead,
+    [Printable(Item.Get('package', '')), Printable(Item.Get('new_version', '')), Printable(Item.Get('entry', ''))]) + LineEnding + LineEnding + rswKeepMineMeans;
+  Result := QuestionDlg(rswReplaceOwnTitle, Body, mtConfirmation, [mrYes, rswUseCatalogCopy, mrCancel, rswKeepMine, 'IsDefault'], 0) = mrYes;
 end;
 
 { Called by the worker, on the main thread, before anything is fetched
@@ -1854,15 +1870,15 @@ var
   I: integer;
   O: TJSONObject;
 begin
-  Body := 'This install also fetches:' + LineEnding;
+  Body := rswInstallAlsoFetches + LineEnding;
   for I := 0 to Items.Count - 1 do
   begin
     O := Items.Objects[I];
-    Body := Body + LineEnding + Printable(O.Get('name', '')) + ': ' + O.Get('reason', '') + LineEnding + '    ' + Printable(O.Get('key', '')) +
-      ' on ' + Printable(SiteHost(O.Get('site', ''))) + LineEnding;
+    Body := Body + LineEnding + Printable(O.Get('name', '')) + ': ' + O.Get('reason', '') + LineEnding + '    ' + Format(rswKeyOnSite,
+      [Printable(O.Get('key', '')), Printable(SiteHost(O.Get('site', '')))]) + LineEnding;
   end;
-  Body := Body + LineEnding + 'Fetch them only if you trust where they come from.';
-  Result := QuestionDlg('Also fetch these?', Body, mtWarning, [mrYes, 'Fetch and install', mrCancel, 'Cancel', 'IsDefault'], 0) = mrYes;
+  Body := Body + LineEnding + rswFetchOnlyIfTrusted;
+  Result := QuestionDlg(rswAlsoFetchTitle, Body, mtWarning, [mrYes, rswFetchAndInstall, mrCancel, rswCancel, 'IsDefault'], 0) = mrYes;
 end;
 
 { Reads the cached index of every site into the window's own catalog. }
@@ -1887,7 +1903,7 @@ begin
     try
       FCatalog.LoadCache(S);
     except
-      on E: Exception do AddLogAs(lkError, 'Error: ' + S + ': ' + E.Message);
+      on E: Exception do AddLogAs(lkError, Format(rswErrorOfSite, [S, E.Message]));
     end;
   finally
     Sites.Free;
@@ -2051,18 +2067,18 @@ begin
   AddSiteButton.Visible := FSiteCount = 0;
   AnotherSiteButton.Visible := FSiteCount = 0;
   AddSiteButton.Default := AddSiteButton.Visible and EmptyPanel.Visible;
-  AddSiteButton.Caption := 'Add the ' + SiteHost(DefaultSite) + ' catalog';
+  AddSiteButton.Caption := Format(rswAddTheCatalog, [SiteHost(DefaultSite)]);
   // The broker offers a first step.  With a site and nothing read, the shelf is empty.
   OfferImage.Visible := FSiteCount = 0;
   EmptyImage.Visible := FSiteCount > 0;
   // Only reviewed packages asked for, and the site has reviewed none yet.
   ShowAllButton.Visible := (FSiteCount > 0) and not UnreviewedCheck.Checked;
   ShowAllButton.Default := ShowAllButton.Visible and EmptyPanel.Visible;
-  if FSiteCount = 0 then EmptyLabel.Caption := 'Add a catalog site to see the packages it lists.'
+  if FSiteCount = 0 then EmptyLabel.Caption := rswAddSiteToSee
   else if not UnreviewedCheck.Checked then
-    EmptyLabel.Caption := 'The site has not reviewed any package yet.'
+    EmptyLabel.Caption := rswSiteReviewedNone
   else
-    EmptyLabel.Caption := 'The catalog has not been read yet. Refresh reads it again.';
+    EmptyLabel.Caption := rswCatalogNotRead;
   ListEmptyLabel.Visible := FShown.Count = 0;
   ListEmptyImage.Visible := FShown.Count = 0;
   // One picture at a time: with an empty list the other side stays blank.
@@ -2070,28 +2086,26 @@ begin
   CatalogList.Visible := FShown.Count > 0;
   if UnitsCheck.Checked and (Trim(SearchEdit.Text) <> '') and (FUnitsFor <> Trim(SearchEdit.Text)) then
   begin
-    ListEmptyLabel.Caption := 'Asking the sites which packages have this unit.';
+    ListEmptyLabel.Caption := rswAskingUnits;
     AskUnits;
   end
-  else if UnitsCheck.Checked and (Trim(SearchEdit.Text) <> '') then ListEmptyLabel.Caption :=
-      'No listed package has a unit of that name. Unit names are matched as the site knows them.'
+  else if UnitsCheck.Checked and (Trim(SearchEdit.Text) <> '') then ListEmptyLabel.Caption := rswNoUnitOfThatName
   else if not UnreviewedCheck.Checked and (OfferedCount = 0) then
-    ListEmptyLabel.Caption := 'This site has not reviewed any package yet, so the list is empty. ' +
-      'Check "Show packages not reviewed yet" below to list every package it has read and tested.'
-  else if FCategory <> '' then ListEmptyLabel.Caption := 'No package of the category ' + FCategory + ' is left by the choices above. Choose "All categories" to see the others.'
+    ListEmptyLabel.Caption := rswListEmptyNoneReviewed
+  else if FCategory <> '' then ListEmptyLabel.Caption := Format(rswNoneInCategory, [FCategory])
   else if (Trim(SearchEdit.Text) <> '') and (TestedCombo.ItemIndex <> FilterAll) then
-    ListEmptyLabel.Caption := 'No package in this view matches the search. Choose "All" above to search every package.'
-  else if Trim(SearchEdit.Text) <> '' then ListEmptyLabel.Caption := 'No package matches the search.'
-  else if TestedCombo.ItemIndex <> FilterAll then ListEmptyLabel.Caption := 'No package in this view. Choose "All" above.'
+    ListEmptyLabel.Caption := rswNoneInViewMatches
+  else if Trim(SearchEdit.Text) <> '' then ListEmptyLabel.Caption := rswNoneMatches
+  else if TestedCombo.ItemIndex <> FilterAll then ListEmptyLabel.Caption := rswNoneInView
   else
-    ListEmptyLabel.Caption := 'Every package here is waiting for review. Check the box below to list them.';
+    ListEmptyLabel.Caption := rswAllWaitingReview;
   N := 0;
   for I := 0 to FCatalog.Entries.Count - 1 do
     if (TCatalogEntry(FCatalog.Entries[I]).Offered or UnreviewedCheck.Checked) and (TCatalogEntry(FCatalog.Entries[I]).Packages.Count > 0) and
       Listed(TCatalogEntry(FCatalog.Entries[I])) then Inc(N);
-  if FShown.Count = N then CountLabel.Caption := Plural(N, 'package', 'packages')
+  if FShown.Count = N then CountLabel.Caption := Counted(N, rswOnePackage, rswPackages, [N])
   else
-    CountLabel.Caption := IntToStr(FShown.Count) + ' of ' + IntToStr(N);
+    CountLabel.Caption := Format(rswShownOf, [FShown.Count, N]);
   ShowDetail;
   // GTK3 shows every child of a panel that is shown, and a hidden tab
   // control is not kept out of that.  It is hidden once more.
@@ -2147,7 +2161,7 @@ begin
     B := TBuild(FBuilds[I]);
     with Add('', @TargetItemClick) do
     begin
-      if B.Directory = '' then Caption := TargetText(B) + ', compiler only'
+      if B.Directory = '' then Caption := Format(rswMenuCompilerOnly, [TargetText(B)])
       else if (B.Name <> TargetText(B)) and (B.Name <> 'Lazarus ' + B.Version) then Caption := TargetText(B) + Dot + B.Name
       else
         Caption := TargetText(B);
@@ -2157,12 +2171,12 @@ begin
     end;
   end;
   if FBuilds.Count > 0 then Add('-', nil);
-  Add('Add a Lazarus build...', @AddBuildClick);
-  Add('Add from an fpcupdeluxe.ini...', @AddIniClick);
-  Add('Rescan this computer', @RescanClick);
-  Add('Manage installations...', @ManageClick);
+  Add(rswMenuAddBuild, @AddBuildClick);
+  Add(rswMenuAddIni, @AddIniClick);
+  Add(rswMenuRescan, @RescanClick);
+  Add(rswMenuManage, @ManageClick);
   Add('-', nil);
-  Add('Install from a file, folder or address...', @FromClick);
+  Add(rswMenuInstallFrom, @FromClick);
 end;
 
 { The chosen installation changed: what it holds is read again. }
@@ -2172,7 +2186,7 @@ var
   Job: TPcwJob;
 begin
   B := SelectedBuild;
-  DropQuestions('another installation was chosen');
+  DropQuestions(rswQuestionWithdrawnBuild);
   FWidgetset := '';
   if (B <> nil) and (B.Directory <> '') then FWidgetset := B.DefaultWidgetset;
   FreeAndNil(FSavedProviders);
@@ -2182,7 +2196,7 @@ begin
     else
       FSavedProviders := SavedProviders(B);
   except
-    on E: Exception do AddLogAs(lkError, 'Error: ' + E.Message);
+    on E: Exception do AddLogAs(lkError, Format(rswErrorLine, [E.Message]));
   end;
   FreeAndNil(FKnown);
   FreeAndNil(FInstalled);
@@ -2199,7 +2213,7 @@ begin
     try
       Geometry.WriteString('Installation', B.ID);
     except
-      on E: Exception do AddLogAs(lkError, 'Error: ' + E.Message);
+      on E: Exception do AddLogAs(lkError, Format(rswErrorLine, [E.Message]));
     end;
     Job := NewJob(jkState);
     Job.Ask := FAskChosen;
@@ -2230,7 +2244,7 @@ end;
 procedure TPcwMainForm.RescanClick(Sender: TObject);
 begin
   if Busy then Exit;
-  AddLogAs(lkStep, 'Looking for Lazarus builds and compilers.');
+  AddLogAs(lkStep, rswLookingForBuilds);
   Start(NewJob(jkRescan));
 end;
 
@@ -2244,7 +2258,7 @@ begin
   Job.Directory := Directory;
   Job.Config := Config;
   Job.Name := BuildName;
-  AddLogAs(lkStep, 'Add the build in ' + Directory + '.');
+  AddLogAs(lkStep, Format(rswStepAddBuildIn, [Directory]));
   Start(Job);
 end;
 
@@ -2257,7 +2271,7 @@ begin
   if not IniDialog.Execute then Exit;
   Job := NewJob(jkAddIni);
   Job.Directory := IniDialog.FileName;
-  AddLogAs(lkStep, 'Add the build that ' + IniDialog.FileName + ' names.');
+  AddLogAs(lkStep, Format(rswStepAddBuildIni, [IniDialog.FileName]));
   Start(Job);
 end;
 
@@ -2269,8 +2283,8 @@ begin
   B := TBuild(Sender);
   if Busy or (B = nil) or (B.Source <> SourceByHand) then Exit;
   try
-    if not RemoveBuildByHand(B.Name) then raise EPkgError.Create('No build added by hand has the name ' + B.Name);
-    AddLog('Removed "' + B.Name + '" from the list. Its folders are kept.');
+    if not RemoveBuildByHand(B.Name) then raise EPkgError.CreateFmt(rswNoBuildByHandNamed, [B.Name]);
+    AddLog(Format(rswRemovedBuildFromList, [B.Name]));
   except
     on E: Exception do ReportError(E.Message);
   end;
@@ -2301,7 +2315,7 @@ begin
   begin
     if CheckSetup then
     begin
-      AddLogAs(lkStep, 'Check the setup.');
+      AddLogAs(lkStep, rswStepCheckSetup);
       Start(NewJob(jkDoctor));
     end;
     Exit;
@@ -2359,7 +2373,7 @@ begin
         UnlockState;
       end;
     except
-      on E: Exception do AddLogAs(lkError, 'Error: ' + E.Message);
+      on E: Exception do AddLogAs(lkError, Format(rswErrorLine, [E.Message]));
     end;
   finally
     Sites.Free;
@@ -2388,10 +2402,10 @@ begin
       Exit;
     end;
   end;
-  AddLog('Added the catalog site ' + DefaultSite + '.');
+  AddLog(Format(rswAddedDefaultSite, [DefaultSite]));
   LoadCatalog;
   // Read it after the step that runs now, if one does.
-  AddLogAs(lkStep, 'Read the catalog.');
+  AddLogAs(lkStep, rswStepReadCatalog);
   Start(NewJob(jkRefresh));
 end;
 
@@ -2403,7 +2417,7 @@ begin
     SitesClick(nil);
     Exit;
   end;
-  AddLogAs(lkStep, 'Read the catalog.');
+  AddLogAs(lkStep, rswStepReadCatalog);
   Start(NewJob(jkRefresh));
 end;
 
@@ -2460,7 +2474,7 @@ begin
     try
       CategoryCombo.Items.Clear;
       FCategoryItems.Clear;
-      CategoryCombo.Items.Add('All categories');
+      CategoryCombo.Items.Add(rswAllCategories);
       FCategoryItems.Add('');
       CategoryCombo.ItemIndex := 0;
       for I := 0 to Names.Count - 1 do
@@ -2526,9 +2540,9 @@ begin
     try
       SaveProviderFor(ChoicesKey(SelectedBuild), Category, '');
       if FSavedProviders <> nil then FSavedProviders.Values[Category] := '';
-      AddLogAs(lkStep, 'The project chosen for ' + Category + ' in ' + TargetText(SelectedBuild) + ' is forgotten. The next install asks again.');
+      AddLogAs(lkStep, Format(rswChoiceForgotten, [Category, TargetText(SelectedBuild)]));
     except
-      on E: Exception do AddLogAs(lkError, 'Error: ' + E.Message);
+      on E: Exception do AddLogAs(lkError, Format(rswErrorLine, [E.Message]));
     end;
     LayoutAbout;
     DetailPaint.Invalidate;
@@ -2574,7 +2588,7 @@ begin
   Apple.Caption := #$EF#$A3#$BF;
   Bar.Items.Add(Apple);
   Item := TMenuItem.Create(Self);
-  Item.Caption := 'About ' + ProductName;
+  Item.Caption := Format(rswMenuAbout, [ProductName]);
   Item.OnClick := @AboutClick;
   Apple.Add(Item);
   Menu := Bar;
@@ -2684,7 +2698,7 @@ begin
   // The rating at the right of the first line, or the stars on the code
   // host while the list is sorted by them.
   Words := '';
-  if (SortCombo.ItemIndex = 2) and (E.Stars > 0) then Words := Plural(E.Stars, 'star', 'stars')
+  if (SortCombo.ItemIndex = 2) and (E.Stars > 0) then Words := Counted(E.Stars, rswOneStar, rswStars, [E.Stars])
   else if E.Rating <> '' then Words := Star + ' ' + E.Rating;
   if Words <> '' then
   begin
@@ -2708,7 +2722,7 @@ begin
   if FSharedNames.IndexOfName(E.Identity) >= 0 then
   begin
     if Words <> '' then Words := Words + Dot;
-    Words := Words + 'by ' + FSharedNames.Values[E.Identity];
+    Words := Words + Format(rswByOwner, [FSharedNames.Values[E.Identity]]);
   end;
   // With several sites the row says which one the entry is from.
   if FSiteCount > 1 then
@@ -2720,7 +2734,7 @@ begin
   Inc(Y, H + Scale96ToFont(2));
   Right := ARect.Right - Pad;
   // Found by a unit: the row names it instead of the summary.
-  if UnitsCheck.Checked and (FUnitHits.IndexOfName(E.Identity) >= 0) then C.TextOut(X, Y, Fit(C, 'has unit ' + FUnitHits.Values[E.Identity], Right - X))
+  if UnitsCheck.Checked and (FUnitHits.IndexOfName(E.Identity) >= 0) then C.TextOut(X, Y, Fit(C, Format(rswHasUnit, [FUnitHits.Values[E.Identity]]), Right - X))
   else
     C.TextOut(X, Y, Fit(C, E.Summary, Right - X));
   Inc(Y, C.TextHeight('Ag') + Scale96ToFont(7));
@@ -2728,39 +2742,39 @@ begin
   H := C.TextHeight('Ag') + Scale96ToFont(4);
   // The badges about the package itself keep their room at the end: the
   // others get what is left, the build counts in short forms when needed.
-  Wide := 'contains programs';
+  Wide := rswPillContainsPrograms;
   Tail := 0;
-  if not E.Offered then Inc(Tail, C.TextWidth('not reviewed') + Scale96ToFont(22));
+  if not E.Offered then Inc(Tail, C.TextWidth(rswPillNotReviewed) + Scale96ToFont(22));
   if E.Programs > 0 then
   begin
-    if X + Tail + C.TextWidth(Wide) + Scale96ToFont(22) > Right + Scale96ToFont(6) then Wide := 'programs';
+    if X + Tail + C.TextWidth(Wide) + Scale96ToFont(22) > Right + Scale96ToFont(6) then Wide := rswPillPrograms;
     Inc(Tail, C.TextWidth(Wide) + Scale96ToFont(22));
   end;
   Dec(Right, Tail);
   // Withdrawn comes first: the latest release, or the one that is installed.
   if FCatalog.IsWithdrawn(E.Site, E.Key, E.Commit, Words, Words) or ((InstalledRowOf(E) <> nil) and InstalledRowOf(E).Get('withdrawn', False)) then
-    Pill('withdrawn', RedBase);
+    Pill(rswPillWithdrawn, RedBase);
   if SelectedBuild <> nil then
   begin
     Info := TestedWith(E, SelectedBuild, FWidgetset);
     case Info.State of
-      tsWorks: Pill('works with yours', GreenBase);
-      tsFails: Pill('fails with yours', RedBase);
+      tsWorks: Pill(rswPillWorksWithYours, GreenBase);
+      tsFails: Pill(rswPillFailsWithYours, RedBase);
       else
-        Pill('not tested with yours', GrayBase);
+        Pill(rswPillNotTested, GrayBase);
     end;
   end;
   CountSetups(E, Built, Failed);
   Words := '';
-  if Built > 0 then Words := 'builds on ' + Plural(Built, 'setup', 'setups');
+  if Built > 0 then Words := Counted(Built, rswPillBuildsOnOneSetup, rswPillBuildsOnSetups, [Built]);
   W := 0;
   if Built > 0 then Inc(W, C.TextWidth(Words) + Scale96ToFont(22));
-  if Failed > 0 then Inc(W, C.TextWidth('fails on ' + IntToStr(Failed)) + Scale96ToFont(22));
-  if X + W > Right + Scale96ToFont(6) then Words := 'builds on ' + IntToStr(Built);
+  if Failed > 0 then Inc(W, C.TextWidth(Format(rswPillFailsOn, [Failed])) + Scale96ToFont(22));
+  if X + W > Right + Scale96ToFont(6) then Words := Format(rswPillBuildsOn, [Built]);
   if Built > 0 then Pill(Words, GreenBase);
-  if Failed > 0 then Pill('fails on ' + IntToStr(Failed), RedBase);
+  if Failed > 0 then Pill(Format(rswPillFailsOn, [Failed]), RedBase);
   Inc(Right, Tail);
-  if not E.Offered then Pill('not reviewed', GrayBase);
+  if not E.Offered then Pill(rswPillNotReviewed, GrayBase);
   if E.Programs > 0 then Pill(Wide, GrayBase);
   C.Brush.Style := bsSolid;
 end;
@@ -3002,10 +3016,12 @@ var
   var
     R: TRequirement;
     Needs, Note, Kind, Why: string;
+    Decided: TDecidedBy;
     Dep: TCatalogPackage;
     Theirs: TKnownPackage;
     K, Right, Others: integer;
-    Asked: boolean;
+    Asked, Comes: boolean;
+    Own: string;
   begin
     Result := ATop + Pad;
     X := M + Pad;
@@ -3026,80 +3042,86 @@ var
       Inc(Result, LH);
     end;
     Note := WithoutAddresses(P.Author);
-    if Note <> '' then Inc(Result, Wrapped(X, Result, Right - X, 1, 'By ' + Note, Muted));
+    if Note <> '' then Inc(Result, Wrapped(X, Result, Right - X, 1, Format(rswByAuthor, [Note]), Muted));
     Note := WithoutAddresses(P.Description);
     if Note <> '' then Inc(Result, Wrapped(X, Result, Right - X, 3, Note, Fore));
     // A copy of a package another project is the home of.
     if P.Home = phCopy then
       if P.HomeKey <> '' then
-        Inc(Result, Wrapped(X, Result, Right - X, 2, 'A copy. The site names ' + P.HomeKey +
-          ' the home of this package: other packages that need it get it from there.', Muted))
+        Inc(Result, Wrapped(X, Result, Right - X, 2, Format(rswCopyHomeNamed, [P.HomeKey]), Muted))
       else
-        Inc(Result, Wrapped(X, Result, Right - X, 2, 'A copy of a package another project is the home of.', Muted));
+        Inc(Result, Wrapped(X, Result, Right - X, 2, rswCopyOfHomePackage, Muted));
     Inc(Result, Scale96ToFont(4));
     if Length(P.Requires) = 0 then
     begin
-      Put(X, Result, 'Requires nothing else.', Muted);
+      Put(X, Result, rswRequiresNothing, Muted);
       Inc(Result, LH);
     end
     else
     begin
-      Put(X, Result, 'Requires', Muted);
+      Put(X, Result, rswRequires, Muted);
       Inc(Result, LH);
     end;
     for R in P.Requires do
     begin
       Needs := R.Name;
-      if R.Minimum <> '' then Needs := Needs + ' ' + R.Minimum + ' or newer';
+      if R.Minimum <> '' then Needs := Format(rswReqOrNewer, [R.Name, R.Minimum]);
       if FKnown = nil then Inc(Result, Marked(X, Result, '·', Muted, Needs, ''))
       else
         case RequirementState(FCatalog, FKnown, R, CompilerOnly, E.Site) of
           rsPresent:
           begin
             // One the user linked from a folder of their own is used as it is.
-            Note := 'in ' + TargetText(B);
+            Own := '';
             for K := 0 to FKnown.Count - 1 do
             begin
               Theirs := TKnownPackage(FKnown[K]);
-              if SameText(Theirs.Name, R.Name) and Theirs.Linked and not Theirs.Shipped and not Theirs.Managed then
-                Note := Note + ', from your own folder ' + ExtractFileDir(Theirs.Filename);
+              if SameText(Theirs.Name, R.Name) and Theirs.Linked and not Theirs.Shipped and not Theirs.Managed then Own := ExtractFileDir(Theirs.Filename);
             end;
+            if Own <> '' then Note := Format(rswReqInOwnFolder, [TargetText(B), Own])
+            else
+              Note := Format(rswReqIn, [TargetText(B)]);
             Inc(Result, Marked(X, Result, CheckMark, Mix(clWindowText, GreenBase, 0.75), Needs, Note));
           end;
           rsCatalog:
           begin
-            Note := 'will be fetched from the catalog';
+            Note := rswReqFromCatalog;
             // A package of this project comes with it.  Of the projects
             // that carry a copy, the one an install would take is named.
             Dep := nil;
+            Comes := False;
             for K := 0 to E.Packages.Count - 1 do
-              if SameText(TCatalogPackage(E.Packages[K]).Name, R.Name) then Note := 'comes with this project';
-            if Note <> 'comes with this project' then Dep := ChooseProvider(FCatalog, R.Name, R.Minimum, E.Site, B, FWidgetset, nil, Others, Why, FSavedProviders);
+              if SameText(TCatalogPackage(E.Packages[K]).Name, R.Name) then Comes := True;
+            if Comes then Note := rswReqComesWithProject
+            else
+              Dep := ChooseProvider(FCatalog, R.Name, R.Minimum, E.Site, B, FWidgetset, nil, Others, Why, Decided, FSavedProviders);
             if Dep <> nil then
             begin
-              Note := 'will be fetched with ' + Dep.Entry.Name;
-              if Others > 0 then Note := Note + ' (' + OthersText(Others) + ')';
-              if Why = 'you chose it before' then Note := Note + ', as you chose'
-              else if Why = 'the site names it the package''s home' then Note := Note + ', its home'
-              else if Pos('the index here does not have it', Why) > 0 then Note := Note + ', a copy: its home is not in the index, so an install asks which project to take'
-              else if Dep.Entry.IsApplication then Note := Note + ', an application: an install asks which project to take'
-              else if not Dep.Entry.Offered then Note := Note + ', not reviewed yet: an install asks which project to take';
-              if Dep.Entry.Site <> E.Site then Note := Note + ', from another site';
+              // The project, then what is known of the choice, as a list.
+              if Others = 0 then Note := Format(rswReqFetchedWith, [Dep.Entry.Name])
+              else
+                Note := Counted(Others, rswReqFetchedWithOneOther, rswReqFetchedWithOthers, [Dep.Entry.Name, Others]);
+              if Decided = dbSaved then Note := Note + ', ' + rswReqAsYouChose
+              else if Decided = dbHome then Note := Note + ', ' + rswReqItsHome
+              else if Decided = dbHomeMissing then Note := Note + ', ' + rswReqHomeMissing
+              else if Dep.Entry.IsApplication then Note := Note + ', ' + rswReqApplicationAsks
+              else if not Dep.Entry.Offered then Note := Note + ', ' + rswReqNotReviewedAsks;
+              if Dep.Entry.Site <> E.Site then Note := Note + ', ' + rswReqFromOtherSite;
             end;
             Inc(Result, Marked(X, Result, FetchMark, Mix(clWindowText, clHighlight, 0.75), Needs, Note));
             // A choice kept from before can be taken back: the next install asks again.
-            if (Dep <> nil) and (Why = 'you chose it before') then
+            if (Dep <> nil) and (Decided = dbSaved) then
             begin
-              Put(X + Scale96ToFont(22), Result, 'Ask again', LinkColor);
+              Put(X + Scale96ToFont(22), Result, rswAskAgain, LinkColor);
               SetLength(FForgetRects, Length(FForgetRects) + 1);
-              FForgetRects[High(FForgetRects)] := Rect(X + Scale96ToFont(22), Result, X + Scale96ToFont(22) + Wide('Ask again'), Result + LH - Scale96ToFont(4));
+              FForgetRects[High(FForgetRects)] := Rect(X + Scale96ToFont(22), Result, X + Scale96ToFont(22) + Wide(rswAskAgain), Result + LH - Scale96ToFont(4));
               SetLength(FForgetNames, Length(FForgetNames) + 1);
               FForgetNames[High(FForgetNames)] := R.Name;
               Inc(Result, LH);
             end;
           end;
           else
-            Inc(Result, Marked(X, Result, CrossMark, Mix(clWindowText, RedBase, 0.75), Needs, 'missing: not in the catalog'));
+            Inc(Result, Marked(X, Result, CrossMark, Mix(clWindowText, RedBase, 0.75), Needs, rswReqMissing));
         end;
     end;
     // What the package file itself asks for, once its archive is unpacked.
@@ -3118,8 +3140,7 @@ var
           begin
             Inc(Result, Scale96ToFont(4));
             Put(X, Result, WarnMark, Mix(clWindowText, AmberBase, 0.8));
-            Inc(Result, Wrapped(X + Scale96ToFont(22), Result, Right - X - Scale96ToFont(22), 2,
-              'Its package file names what runs at compile time. You are shown it again and asked first.', Fore));
+            Inc(Result, Wrapped(X + Scale96ToFont(22), Result, Right - X - Scale96ToFont(22), 2, rswPackageFileRunsCommands, Fore));
           end;
           Asked := True;
           Inc(Result, Wrapped(X + Scale96ToFont(22), Result, Right - X - Scale96ToFont(22), 2, O.Get('what', '') + ': ' + Printable(O.Get('text', '')), Muted));
@@ -3134,7 +3155,7 @@ var
       if Note <> '' then
       begin
         Put(X, Result, WarnMark, Muted);
-        Inc(Result, Wrapped(X + Scale96ToFont(22), Result, Right - X - Scale96ToFont(22), 2, 'Its package file sets compiler options of its own: ' + Note, Muted));
+        Inc(Result, Wrapped(X + Scale96ToFont(22), Result, Right - X - Scale96ToFont(22), 2, Format(rswPackageFileSetsOptions, [Note]), Muted));
       end;
     end;
     Inc(Result, Pad - Scale96ToFont(4));
@@ -3167,49 +3188,50 @@ begin
   // The state for the chosen installation, in plain words.
   if B = nil then
   begin
-    X := M + Pill(M, Y, 'no installation chosen', GrayBase) + Gap;
-    Inc(Y, Wrapped(X, Y, W - M - X, 2, 'Choose where to install to see whether it builds with yours.', Fore));
+    X := M + Pill(M, Y, rswPillNoInstallation, GrayBase) + Gap;
+    Inc(Y, Wrapped(X, Y, W - M - X, 2, rswChooseWhereToInstall, Fore));
   end
   else
   begin
-    if CompilerOnly and (B.CompilerVersion <> '') then Yours := 'your FPC ' + B.CompilerVersion
-    else if CompilerOnly then Yours := 'your compiler'
-    else if B.Version = '' then Yours := 'your ' + B.Name
-    else if B.CompilerVersion = '' then Yours := 'your Lazarus ' + B.Version
+    // The installation as a name, for the sentences below.
+    if CompilerOnly and (B.CompilerVersion <> '') then Yours := Format(rswYourFPC, [B.CompilerVersion])
+    else if CompilerOnly then Yours := rswYourCompiler
+    else if B.Version = '' then Yours := Format(rswYourNamed, [B.Name])
+    else if B.CompilerVersion = '' then Yours := Format(rswYourLazarus, [B.Version])
     else
-      Yours := 'your Lazarus ' + B.Version + ' and FPC ' + B.CompilerVersion;
+      Yours := Format(rswYourLazarusFPC, [B.Version, B.CompilerVersion]);
     Info := TestedWith(E, B, FWidgetset);
     case Info.State of
       tsWorks:
       begin
-        X := M + Pill(M, Y, 'works with yours', GreenBase) + Gap;
-        Words := 'Builds with ' + Yours + Dot + Plural(Info.Built, 'report', 'reports');
-        if Info.Failed > 0 then Words := Words + Dot + IntToStr(Info.Failed) + ' failed';
-        if Info.Loose then Words := Words + Dot + 'counted by major.minor';
+        X := M + Pill(M, Y, rswPillWorksWithYours, GreenBase) + Gap;
+        Words := Format(rswBuildsWithYours, [Yours]) + Dot + Counted(Info.Built, rswOneReport, rswReports, [Info.Built]);
+        if Info.Failed > 0 then Words := Words + Dot + Format(rswNFailed, [Info.Failed]);
+        if Info.Loose then Words := Words + Dot + rswCountedByMajorMinor;
       end;
       tsFails:
       begin
-        X := M + Pill(M, Y, 'fails with yours', RedBase) + Gap;
-        Words := 'Fails with ' + Yours + ': see Tested with';
+        X := M + Pill(M, Y, rswPillFailsWithYours, RedBase) + Gap;
+        Words := Format(rswFailsWithYours, [Yours]);
       end;
       else
       begin
-        X := M + Pill(M, Y, 'not tested with yours', GrayBase) + Gap;
-        Words := 'Not tested with ' + Yours + ' yet';
+        X := M + Pill(M, Y, rswPillNotTested, GrayBase) + Gap;
+        Words := Format(rswNotTestedWithYours, [Yours]);
       end;
     end;
     Inc(Y, Wrapped(X, Y, W - M - X, 2, Words, Fore));
   end;
   if E.IsApplication then
   begin
-    X := M + Pill(M, Y, 'application', GrayBase) + Gap;
-    Inc(Y, Wrapped(X, Y, W - M - X, 2, 'The site counts this project as an application. Its package files are mostly copies of other projects''.', Fore));
+    X := M + Pill(M, Y, rswPillApplication, GrayBase) + Gap;
+    Inc(Y, Wrapped(X, Y, W - M - X, 2, rswCountedAsApplication, Fore));
   end;
   if not E.Offered then
   begin
-    X := M + Pill(M, Y, 'not reviewed', GrayBase) + Gap;
-    Words := 'The site lists this package and has not looked at it yet.';
-    if E.Requests > 0 then Words := Words + ' ' + Plural(E.Requests, 'member asked', 'members asked') + ' for this to be offered.';
+    X := M + Pill(M, Y, rswPillNotReviewed, GrayBase) + Gap;
+    Words := rswSiteHasNotLooked;
+    if E.Requests > 0 then Words := Words + ' ' + Counted(E.Requests, rswOneMemberAsked, rswMembersAsked, [E.Requests]);
     Inc(Y, Wrapped(X, Y, W - M - X, 2, Words, Fore));
   end;
   // What virus scanners said of the archive, and the programs it holds.
@@ -3225,9 +3247,9 @@ begin
   else if Words <> '' then
   begin
     // The whole list opens under the line.
-    if FProgramsOpen then Link := 'Hide the list'
+    if FProgramsOpen then Link := rswHideTheList
     else
-      Link := 'Show the list';
+      Link := rswShowTheList;
     if Wide(Words) + Gap + Wide(Link) <= W - 2 * M then
     begin
       Put(M, Y, Words, Muted);
@@ -3250,8 +3272,7 @@ begin
       end;
       if E.Programs > Length(E.ProgramFiles) then
       begin
-        Put(M + Scale96ToFont(16), Y, Fit(C, 'and ' + IntToStr(E.Programs - Length(E.ProgramFiles)) + ' more the site does not name',
-          W - 2 * M - Scale96ToFont(16)), Muted);
+        Put(M + Scale96ToFont(16), Y, Fit(C, Format(rswMoreNotNamed, [E.Programs - Length(E.ProgramFiles)]), W - 2 * M - Scale96ToFont(16)), Muted);
         Inc(Y, C.TextHeight('Ag') + Scale96ToFont(3));
       end;
       Inc(Y, Scale96ToFont(6));
@@ -3265,9 +3286,7 @@ begin
   if J > 0 then
   begin
     C.Font.Height := -Scale96ToFont(11);
-    if J = 1 then Words := '1 other project has the same name.'
-    else
-      Words := IntToStr(J) + ' other projects have the same name.';
+    Words := Counted(J, rswOneOtherSameName, rswOthersSameName, [J]);
     if Draw then
     begin
       C.Font.Color := Muted;
@@ -3279,28 +3298,27 @@ begin
   // A release the site took back, in the site's own words.
   if FCatalog.IsWithdrawn(E.Site, E.Key, E.Commit, Words, Yours) then
   begin
-    X := M + Pill(M, Y, 'withdrawn', RedBase) + Gap;
-    if Words <> '' then Words := 'The site withdrew this release: ' + Words
+    X := M + Pill(M, Y, rswPillWithdrawn, RedBase) + Gap;
+    if Words <> '' then Words := Format(rswSiteWithdrewRelease, [Words])
     else
-      Words := 'The site withdrew this release. It cannot be installed.';
+      Words := rswSiteWithdrewReleaseCannot;
     Inc(Y, Wrapped(X, Y, W - M - X, 3, Words, Fore));
   end
   else if (InstalledRowOf(E) <> nil) and InstalledRowOf(E).Get('withdrawn', False) then
   begin
-    X := M + Pill(M, Y, 'withdrawn', RedBase) + Gap;
-    Words := 'The release you have installed was withdrawn by the site';
-    if InstalledRowOf(E).Get('withdrawn_note', '') <> '' then Words := Words + ': ' + InstalledRowOf(E).Get('withdrawn_note', '')
+    X := M + Pill(M, Y, rswPillWithdrawn, RedBase) + Gap;
+    if InstalledRowOf(E).Get('withdrawn_note', '') <> '' then Words := Format(rswInstalledWithdrawnNote, [InstalledRowOf(E).Get('withdrawn_note', '')])
     else
-      Words := Words + '.';
+      Words := rswInstalledWithdrawn;
     Inc(Y, Wrapped(X, Y, W - M - X, 3, Words, Fore));
   end;
   if (FInstalled <> nil) and (B <> nil) then
     for I := 0 to FInstalled.Count - 1 do
       if (FInstalled.Objects[I].Get('site', '') = E.Site) and (FInstalled.Objects[I].Get('key', '') = E.Key) then
       begin
-        if FInstalled.Objects[I].Get('commit', '') = E.Commit then Words := 'this release'
+        if FInstalled.Objects[I].Get('commit', '') = E.Commit then Words := ''
         else
-          Words := 'an earlier release, commit ' + Copy(FInstalled.Objects[I].Get('commit', ''), 1, 12);
+          Words := Copy(FInstalled.Objects[I].Get('commit', ''), 1, 12);
         if FInstalledPicture <> nil then
         begin
           // A card with the picture of the installed state, and the words beside it.
@@ -3318,15 +3336,20 @@ begin
             C.Brush.Style := bsClear;
           end;
           Inc(X, MulDiv(J, FInstalledPicture.Width, Max(1, FInstalledPicture.Height)) + Scale96ToFont(14));
-          Put(X, Y + CardBottom div 2 - LH + Scale96ToFont(2), Fit(C, 'Installed in ' + TargetText(B), W - M - X - Scale96ToFont(8)), Fore, True);
-          Words[1] := UpCase(Words[1]);
+          Put(X, Y + CardBottom div 2 - LH + Scale96ToFont(2), Fit(C, Format(rswInstalledIn, [TargetText(B)]), W - M - X - Scale96ToFont(8)), Fore, True);
+          if Words = '' then Words := rswCardThisRelease
+          else
+            Words := Format(rswCardEarlierRelease, [Words]);
           Put(X, Y + CardBottom div 2 + Scale96ToFont(2), Fit(C, Words, W - M - X - Scale96ToFont(8)), Muted);
           Inc(Y, CardBottom + Scale96ToFont(8));
         end
         else
         begin
-          X := M + Pill(M, Y, 'installed', GreenBase) + Gap;
-          Inc(Y, Wrapped(X, Y, W - M - X, 2, 'Installed in ' + TargetText(B) + Dot + Words, Fore));
+          X := M + Pill(M, Y, rswPillInstalled, GreenBase) + Gap;
+          if Words = '' then Words := Format(rswInstalledInThisRelease, [TargetText(B)])
+          else
+            Words := Format(rswInstalledInEarlierRelease, [TargetText(B), Words]);
+          Inc(Y, Wrapped(X, Y, W - M - X, 2, Words, Fore));
         end;
         Break;
       end;
@@ -3337,8 +3360,8 @@ begin
       O := FPlan.Arrays['needs_confirmation'].Objects[I];
       if not O.Get('dependency', False) then Continue;
       Put(M, Y, WarnMark, Mix(clWindowText, AmberBase, 0.8));
-      Inc(Y, Wrapped(M + Scale96ToFont(22), Y, W - 2 * M - Scale96ToFont(22), 2, 'Installing also fetches ' + Printable(O.Get('name', '')) +
-        ', which is ' + O.Get('reason', '') + '. You are asked first.', Fore));
+      Inc(Y, Wrapped(M + Scale96ToFont(22), Y, W - 2 * M - Scale96ToFont(22), 2, Format(rswInstallingAlsoFetches,
+        [Printable(O.Get('name', '')), O.Get('reason', '')]), Fore));
     end;
   // A package this installation already links from a folder of the user's own.
   if Planned and (FPlan.Get('replaces_link', TJSONArray(nil)) <> nil) then
@@ -3346,9 +3369,8 @@ begin
     begin
       O := FPlan.Arrays['replaces_link'].Objects[I];
       Put(M, Y, WarnMark, Mix(clWindowText, AmberBase, 0.8));
-      Inc(Y, Wrapped(M + Scale96ToFont(22), Y, W - 2 * M - Scale96ToFont(22), 3, TargetText(B) + ' already links ' + Printable(O.Get('package', '')) +
-        ' ' + Printable(O.Get('version', '')) + ' from a folder of your own: ' + Printable(O.Get('path', '')) +
-        '. An install asks first whether the catalog''s copy takes its place.', Fore));
+      Inc(Y, Wrapped(M + Scale96ToFont(22), Y, W - 2 * M - Scale96ToFont(22), 3, Format(rswPlanReplacesLink, [TargetText(B),
+        Printable(O.Get('package', '')), Printable(O.Get('version', '')), Printable(O.Get('path', ''))]), Fore));
     end;
   // Where each required package from the catalog comes from, and whether that project is reviewed.
   if Planned and (FPlan.Get('provider_choices', TJSONArray(nil)) <> nil) then
@@ -3359,22 +3381,25 @@ begin
       begin
         // Only copies the site has not looked at carry it: the install asks which.
         Put(M, Y, WarnMark, Mix(clWindowText, AmberBase, 0.8));
-        Words := Printable(O.Get('package', '')) + ' is carried only by projects the site has not reviewed (' + IntToStr(O.Get('others', 0) + 1) +
-          '). An install asks which one to take, with ' + Printable(O.Get('name', '')) + ' first, and keeps the answer for ' + TargetText(B) + '.';
+        Words := Format(rswPlanOnlyUnreviewed, [Printable(O.Get('package', '')), O.Get('others', 0) + 1, Printable(O.Get('name', '')), TargetText(B)]);
         Inc(Y, Wrapped(M + Scale96ToFont(22), Y, W - 2 * M - Scale96ToFont(22), 3, Words, Fore));
         Continue;
       end;
       Put(M, Y, FetchMark, Mix(clWindowText, clHighlight, 0.75));
-      Words := Printable(O.Get('package', '')) + ' comes from ' + Printable(O.Get('name', ''));
-      if O.Get('reviewed', False) then Words := Words + ', reviewed'
+      // Reviewed or not, then how it was chosen: one sentence for each pair.
+      if O.Get('reviewed', False) then
+        if O.Get('how', '') = 'saved' then Words := rswComesFromReviewedChosen
+        else if O.Get('how', '') = 'you' then Words := rswComesFromReviewedNamed
+        else if O.Get('others', 0) > 0 then Words := rswComesFromReviewedBecause
+        else
+          Words := rswComesFromReviewed
+      else if O.Get('how', '') = 'saved' then Words := rswComesFromUnreviewedChosen
+      else if O.Get('how', '') = 'you' then Words := rswComesFromUnreviewedNamed
+      else if O.Get('others', 0) > 0 then Words := rswComesFromUnreviewedBecause
       else
-        Words := Words + ', not reviewed yet';
-      if O.Get('how', '') = 'saved' then Words := Words + ', as you chose before.'
-      else if O.Get('how', '') = 'you' then Words := Words + ', as you named it.'
-      else if O.Get('others', 0) > 0 then Words := Words + ', because ' + O.Get('reason', '') + '.'
-      else
-        Words := Words + '.';
-      if O.Get('others', 0) > 0 then Words := Words + ' ' + OthersText(O.Get('others', 0)) + '.';
+        Words := rswComesFromUnreviewed;
+      Words := Format(Words, [Printable(O.Get('package', '')), Printable(O.Get('name', '')), O.Get('reason', '')]);
+      if O.Get('others', 0) > 0 then Words := Words + ' ' + Counted(O.Get('others', 0), rswOneOtherCarriesCopy, rswOthersCarryCopy, [O.Get('others', 0)]);
       Inc(Y, Wrapped(M + Scale96ToFont(22), Y, W - 2 * M - Scale96ToFont(22), 2, Words, Fore));
     end;
   Inc(Y, Scale96ToFont(6));
@@ -3385,28 +3410,28 @@ begin
   end;
   Inc(Y, Scale96ToFont(10));
   // The facts of the release.
-  ValueX := M + Max(Max(Wide('Download'), Wide('Release')), Wide('Categories')) + Scale96ToFont(18);
+  ValueX := M + Max(Max(Wide(rswFactDownload), Wide(rswFactRelease)), Wide(rswFactCategories)) + Scale96ToFont(18);
   Words := E.Tag;
-  if Words = '' then Words := 'no tag';
+  if Words = '' then Words := rswNoTag;
   if E.Released <> '' then Words := Words + Dot + Copy(E.Released, 1, 10);
-  if E.Commit <> '' then Words := Words + Dot + 'commit ' + Copy(E.Commit, 1, 12);
+  if E.Commit <> '' then Words := Words + Dot + Format(rswReleaseCommit, [Copy(E.Commit, 1, 12)]);
   FVersionsRow := Y;
   if VersionsButton.Visible then
   begin
     // The link to the other releases stands at the right of this line.
-    Put(M, Y, 'Release', Muted);
+    Put(M, Y, rswFactRelease, Muted);
     Inc(Y, Max(Wrapped(ValueX, Y, W - M - ValueX - VersionsButton.Width - Scale96ToFont(10), 2, Words, Fore), VersionsButton.Height - Scale96ToFont(2)));
   end
   else
-    Fact('Release', Words);
-  if E.ZipURL <> '' then Fact('Download', SizeText(E.Size) + Dot + 'checksum verified on download');
-  Fact('License', WithoutAddresses(E.License));
+    Fact(rswFactRelease, Words);
+  if E.ZipURL <> '' then Fact(rswFactDownload, SizeText(E.Size) + Dot + rswChecksumVerified);
+  Fact(rswFactLicense, WithoutAddresses(E.License));
   // The categories as links: a click narrows the list to one.
   if Length(E.CategoryNames) > 0 then
   begin
-    if Length(E.CategoryNames) = 1 then Put(M, Y, 'Category', Muted)
+    if Length(E.CategoryNames) = 1 then Put(M, Y, rswFactCategory, Muted)
     else
-      Put(M, Y, 'Categories', Muted);
+      Put(M, Y, rswFactCategories, Muted);
     X := ValueX;
     for Category in E.CategoryNames do
     begin
@@ -3427,7 +3452,7 @@ begin
     end;
     Inc(Y, LH);
   end;
-  if FSiteCount > 1 then Fact('Site', SiteHost(E.Site));
+  if FSiteCount > 1 then Fact(rswFactSite, SiteHost(E.Site));
   // The rating with the two links at its right, or under it when the page is narrow.
   FLinkRow := Y;
   ButtonsWide := 0;
@@ -3437,7 +3462,7 @@ begin
   Inc(ButtonsWide, AddPortfolioButton.Width + Scale96ToFont(8));
   Words := RatingText(E);
   FLinksBelow := (ButtonsWide > 0) and (ValueX + Wide(Words) + Scale96ToFont(12) + ButtonsWide > W - M);
-  Put(M, Y + (PageButton.Height - LH) div 2 + Scale96ToFont(3), 'Rating', Muted);
+  Put(M, Y + (PageButton.Height - LH) div 2 + Scale96ToFont(3), rswFactRating, Muted);
   if FLinksBelow then
   begin
     Inc(Y, Wrapped(ValueX, Y + (PageButton.Height - LH) div 2 + Scale96ToFont(3), W - M - ValueX, 2, Words, Fore));
@@ -3455,16 +3480,14 @@ begin
   // One card per package file.
   if E.Packages.Count = 0 then
   begin
-    Put(M, Y, 'Packages', Fore, True);
+    Put(M, Y, rswHeadPackages, Fore, True);
     Inc(Y, LH);
-    Put(M, Y, 'This entry has no package file to install.', Muted);
+    Put(M, Y, rswNoPackageFile, Muted);
     Inc(Y, LH);
   end
   else
   begin
-    if E.Packages.Count = 1 then Put(M, Y, 'Package', Fore, True)
-    else
-      Put(M, Y, IntToStr(E.Packages.Count) + ' packages', Fore, True);
+    Put(M, Y, Counted(E.Packages.Count, rswHeadPackage, rswPackages, [E.Packages.Count]), Fore, True);
     Inc(Y, LH + Scale96ToFont(2));
   end;
   for J := 0 to E.Packages.Count - 1 do
@@ -3486,7 +3509,7 @@ begin
     Y := Card(CardTop) + Scale96ToFont(10);
   end;
   if Planned and (E.Packages.Count > 0) and not FPlan.Get('build_commands_checked', False) and (B <> nil) and (B.Directory <> '') then
-    Inc(Y, Wrapped(M, Y, W - 2 * M, 2, 'Package files are read for build commands after the download, before anything is compiled.', Muted));
+    Inc(Y, Wrapped(M, Y, W - 2 * M, 2, rswPackageFilesReadLater, Muted));
   Result := Y + Scale96ToFont(6);
 end;
 
@@ -3757,11 +3780,11 @@ begin
   TestedEmpty.Visible := False;
   TestedEmptyImage.Visible := False;
   if B = nil then TestedLegend.Caption := ''
-  else if Marked = 0 then TestedLegend.Caption := 'No report matches ' + TargetText(B) + ' yet.'
+  else if Marked = 0 then TestedLegend.Caption := Format(rswNoReportMatches, [TargetText(B)])
   else if Info.Loose then
-    TestedLegend.Caption := 'No report has exactly ' + TargetText(B) + '. Rows in bold have the same major and minor versions.'
+    TestedLegend.Caption := Format(rswNoReportExactly, [TargetText(B)])
   else
-    TestedLegend.Caption := 'Rows in bold match ' + TargetText(B) + '.';
+    TestedLegend.Caption := Format(rswRowsInBoldMatch, [TargetText(B)]);
   TestedGrid.Invalidate;
 end;
 
@@ -3792,7 +3815,7 @@ begin
   begin
     ReadmePage.Visible := False;
     ReadmeNote.Visible := True;
-    ReadmeNote.Caption := 'Reading the README.';
+    ReadmeNote.Caption := rswReadingReadme;
     ReadmeSource.Caption := '';
     if FReadmeAsked.IndexOf(E.Identity) >= 0 then Exit;
     FReadmeAsked.Add(E.Identity);
@@ -3809,7 +3832,7 @@ begin
   begin
     ReadmePage.Visible := False;
     ReadmeNote.Visible := True;
-    ReadmeNote.Caption := 'The site has no README for this package.';
+    ReadmeNote.Caption := rswNoReadme;
     ReadmeSource.Caption := '';
     Exit;
   end;
@@ -3820,10 +3843,10 @@ begin
   if Pos('?', Words) > 0 then Words := Copy(Words, 1, Pos('?', Words) - 1);
   while (Words <> '') and (Words[Length(Words)] = '/') do Delete(Words, Length(Words), 1);
   Words := Copy(Words, LastDelimiter('/', Words) + 1, MaxInt);
-  if Words <> '' then ReadmeSource.Caption := 'The site''s copy of ' + Words + ' from the project''s repository'
+  if Words <> '' then ReadmeSource.Caption := Format(rswReadmeCopyOf, [Words])
   else
-    ReadmeSource.Caption := 'The site''s copy of the project''s README';
-  ReadmeSource.Hint := 'Where the site read this README: ' + R.Address;
+    ReadmeSource.Caption := rswReadmeCopy;
+  ReadmeSource.Hint := Format(rswReadmeWhere, [R.Address]);
   ReadmePage.LoadMarkdown(SiteRooted(R.Markdown, E.Site), R.Address);
 end;
 
@@ -3845,7 +3868,7 @@ begin
   end;
   Address := LowerCase(Copy(Link.URL, 1, 8));
   if (Copy(Address, 1, 8) <> 'https://') and (Copy(Address, 1, 7) <> 'http://') then Exit;
-  if not OpenURL(Link.URL) then AddLogAs(lkWarning, 'Could not open a browser. The link is ' + Link.URL);
+  if not OpenURL(Link.URL) then AddLogAs(lkWarning, Format(rswNoBrowserLink, [Link.URL]));
 end;
 
 { A picture is fetched over https, or from the entry's own catalog site
@@ -3909,7 +3932,7 @@ begin
   if FSelected = nil then Exit;
   Address := FSelected.Page;
   if Address = '' then Address := FSelected.URL;
-  if not OpenURL(Address) then AddLogAs(lkWarning, 'Could not open a browser. The page is at ' + Address);
+  if not OpenURL(Address) then AddLogAs(lkWarning, Format(rswNoBrowserPageAt, [Address]));
 end;
 
 { One small rounded badge in a list row.  X moves past it.  A badge that
@@ -3973,10 +3996,10 @@ begin
         Newer := OutdatedRow(Row);
         if Newer = nil then Continue;
         if (Newer.Get('installed_tag', '') <> '') and (Newer.Get('latest_tag', '') <> '') then
-          Line := Newer.Get('name', '') + ': ' + Newer.Get('installed_tag', '') + ' is installed, ' + Newer.Get('latest_tag', '') + ' is available.'
+          Line := Format(rswOutdatedTags, [Newer.Get('name', ''), Newer.Get('installed_tag', ''), Newer.Get('latest_tag', '')])
         else
-          Line := Newer.Get('name', '') + ': a newer release is available.';
-        if Newer.Get('held', False) then Line := Line + ' It is held, so Update all skips it.';
+          Line := Format(rswOutdatedNewer, [Newer.Get('name', '')]);
+        if Newer.Get('held', False) then Line := Line + ' ' + rswOutdatedHeld;
         if Pos(Line, Body) = 0 then
         begin
           if Body <> '' then Body := Body + LineEnding;
@@ -3993,13 +4016,13 @@ begin
   OutdatedLabel.Visible := Body <> '';
   InstalledEmpty.Visible := InstalledList.Count = 0;
   InstalledList.Visible := InstalledList.Count > 0;
-  if B = nil then InstalledEmptyLabel.Caption := 'Choose an installation above to see what is installed there.'
-  else if FInstalled = nil then InstalledEmptyLabel.Caption := 'Reading what is installed in ' + TargetText(B) + '.'
+  if B = nil then InstalledEmptyLabel.Caption := rswChooseInstallationAbove
+  else if FInstalled = nil then InstalledEmptyLabel.Caption := Format(rswReadingInstalled, [TargetText(B)])
   else
-    InstalledEmptyLabel.Caption := 'Nothing installed from here in ' + TargetText(B) + ' yet. Pick a package on the Catalog tab, or install from a portfolio below.';
-  if (FInstalled = nil) or (FInstalled.Count = 0) then InstalledTab.Caption := 'Installed'
+    InstalledEmptyLabel.Caption := Format(rswNothingInstalledYet, [TargetText(B)]);
+  if (FInstalled = nil) or (FInstalled.Count = 0) then InstalledTab.Caption := rswTabInstalled
   else
-    InstalledTab.Caption := 'Installed (' + IntToStr(FInstalled.Count) + ')';
+    InstalledTab.Caption := Format(rswTabInstalledCount, [FInstalled.Count]);
   InstalledList.Invalidate;
 end;
 
@@ -4064,18 +4087,18 @@ begin
   Inc(Y, C.TextHeight('Ag') + Scale96ToFont(7));
   C.Font.Height := -Scale96ToFont(11);
   H := C.TextHeight('Ag') + Scale96ToFont(4);
-  if Row.Get('withdrawn', False) then RowPill(C, X, Y, H, Right, 'withdrawn', RedBase, Selected);
-  if Row.Get('removed', False) then RowPill(C, X, Y, H, Right, 'no longer on the site', RedBase, Selected);
-  if Row.Get('held', False) then RowPill(C, X, Y, H, Right, 'held', AmberBase, Selected);
+  if Row.Get('withdrawn', False) then RowPill(C, X, Y, H, Right, rswPillWithdrawn, RedBase, Selected);
+  if Row.Get('removed', False) then RowPill(C, X, Y, H, Right, rswPillNoLongerOnSite, RedBase, Selected);
+  if Row.Get('held', False) then RowPill(C, X, Y, H, Right, rswPillHeld, AmberBase, Selected);
   // Remove waits until it is taken out of the IDE in Lazarus.
-  if InIDE(Row.Get('name', '')) then RowPill(C, X, Y, H, Right, 'in the IDE', clHighlight, Selected);
-  if Row.Get('unlisted', False) then RowPill(C, X, Y, H, Right, 'unlisted', GrayBase, Selected);
+  if InIDE(Row.Get('name', '')) then RowPill(C, X, Y, H, Right, rswPillInIDE, clHighlight, Selected);
+  if Row.Get('unlisted', False) then RowPill(C, X, Y, H, Right, rswPillUnlisted, GrayBase, Selected);
   Newer := OutdatedRow(Row);
   if Newer <> nil then
-    if Newer.Get('latest_tag', '') <> '' then RowPill(C, X, Y, H, Right, Newer.Get('latest_tag', '') + ' available', GreenBase, Selected)
+    if Newer.Get('latest_tag', '') <> '' then RowPill(C, X, Y, H, Right, Format(rswPillTagAvailable, [Newer.Get('latest_tag', '')]), GreenBase, Selected)
     else
-      RowPill(C, X, Y, H, Right, 'newer release available', GreenBase, Selected);
-  if Row.Get('rollback_tag', '') <> '' then RowPill(C, X, Y, H, Right, 'can roll back to ' + Row.Get('rollback_tag', ''), GrayBase, Selected);
+      RowPill(C, X, Y, H, Right, rswPillNewerAvailable, GreenBase, Selected);
+  if Row.Get('rollback_tag', '') <> '' then RowPill(C, X, Y, H, Right, Format(rswPillCanRollBack, [Row.Get('rollback_tag', '')]), GrayBase, Selected);
   C.Brush.Style := bsSolid;
 end;
 
@@ -4115,11 +4138,11 @@ begin
   // The names once; a later refresh with the same list says only how many.
   if FCatalog.Skipped.Text = FSkippedTold then
   begin
-    AddLog('Left out ' + Plural(FCatalog.Skipped.Count, 'entry', 'entries') + ' that cannot be installed from here, as before.');
+    AddLog(Counted(FCatalog.Skipped.Count, rswLeftOutOneAsBefore, rswLeftOutAsBefore, [FCatalog.Skipped.Count]));
     Exit;
   end;
   FSkippedTold := FCatalog.Skipped.Text;
-  AddLog('Left out ' + Plural(FCatalog.Skipped.Count, 'entry', 'entries') + ' that cannot be installed from here:');
+  AddLog(Counted(FCatalog.Skipped.Count, rswLeftOutOne, rswLeftOut, [FCatalog.Skipped.Count]));
   Reasons := TStringList.Create;
   Reasons.OwnsObjects := True;
   try
@@ -4142,8 +4165,8 @@ begin
         if Line <> '' then Line := Line + ', ';
         Line := Line + Names[N];
       end;
-      if Names.Count > Named then Line := Line + ' and ' + IntToStr(Names.Count - Named) + ' more';
-      AddLog('  ' + Reasons[I] + ' (' + IntToStr(Names.Count) + '): ' + Line + '.');
+      if Names.Count > Named then Line := Format(rswNamesAndMore, [Line, Names.Count - Named]);
+      AddLog('  ' + Format(rswSkippedReasonLine, [Reasons[I], Names.Count, Line]));
     end;
   finally
     Reasons.Free;
@@ -4198,17 +4221,16 @@ begin
   if Withdrawn > 0 then
   begin
     if (Note <> '') and (Note[Length(Note)] <> '.') then Note := Note + '.';
-    Names := Plural(Withdrawn, 'installed package was', 'installed packages were') + ' withdrawn by the site: ' + Names + '. ' + Note;
-    if CanUpdate then Ask(Trim(Names), mtWarning, [mrYes, 'Show', mrNo, 'Update'], 'withdrawn')
+    Names := Counted(Withdrawn, rswOneInstalledWithdrawn, rswInstalledWithdrawnMany, [Withdrawn, Names, Note]);
+    if CanUpdate then Ask(Trim(Names), mtWarning, [mrYes, rswShow, mrNo, rswUpdate], 'withdrawn')
     else
-      Ask(Trim(Names), mtWarning, [mrYes, 'Show'], 'withdrawn');
+      Ask(Trim(Names), mtWarning, [mrYes, rswShow], 'withdrawn');
   end;
   // A withdrawn release is told at every start.  That a package left its
   // site is told until the notice was answered or closed once.
   FGoneKeys := GoneKeys;
   if (Gone > 0) and (GoneKeys <> Geometry.ReadString('ToldGone', '')) then
-    Ask(Plural(Gone, 'installed package is', 'installed packages are') + ' no longer offered by the site: ' + GoneNames + '. What you have keeps working.',
-      mtInformation, [mrYes, 'Show'], 'gone');
+    Ask(Counted(Gone, rswOneInstalledGone, rswInstalledGoneMany, [Gone, GoneNames]), mtInformation, [mrYes, rswShow], 'gone');
   QueueNoticeChanged;
 end;
 
@@ -4235,8 +4257,8 @@ begin
   FRemoveAsk.Entry := Row.Get('site', '') + '|' + Row.Get('key', '');
   FRemoveAsk.Title := Row.Get('entry', '');
   Capture(FRemoveAsk, SelectedBuild);
-  Ask('Roll ' + FRemoveAsk.Title + ' back to ' + Row.Get('rollback_tag', '') + ' in ' + TargetText(SelectedBuild) + '?', mtConfirmation,
-    [mrYes, 'Roll back', mrCancel, 'Cancel'], 'rollback');
+  Ask(Format(rswAskRollBack, [FRemoveAsk.Title, Row.Get('rollback_tag', ''), TargetText(SelectedBuild)]), mtConfirmation,
+    [mrYes, rswRollBack, mrCancel, rswCancel], 'rollback');
 end;
 
 procedure TPcwMainForm.CleanClick(Sender: TObject);
@@ -4246,7 +4268,7 @@ begin
   if Busy then Exit;
   Job := NewJob(jkClean);
   Job.Flag := True;
-  AddLogAs(lkStep, 'Look for what a clean up would remove.');
+  AddLogAs(lkStep, rswStepLookCleanUp);
   Start(Job);
 end;
 
@@ -4261,21 +4283,21 @@ begin
   Items := Data.Get('items', TJSONArray(nil));
   if (Items = nil) or (Items.Count = 0) then
   begin
-    NoticeToast.Show('Nothing to clean up.');
+    NoticeToast.Show(rswNothingToCleanUp);
     Exit;
   end;
   Lines := TStringList.Create;
   try
     for I := 0 to Items.Count - 1 do
       Lines.Add(Items.Objects[I].Get('kind', '') + #9 + SizeText(Items.Objects[I].Get('bytes', int64(0))) + #9 + Items.Objects[I].Get('path', ''));
-    if not ShowReport(Self, 'Clean up', 'Nothing uses these any more. Releases kept for a rollback and anything a Lazarus build still links to are not in the list.',
-      ['What', 'Size', 'Where'], Lines, 'Removing them frees ' + SizeText(Data.Get('bytes', int64(0))) + '.', 'Remove', False, Chosen) then Exit;
+    if not ShowReport(Self, rswCleanUpTitle, rswCleanUpText, [rswColumnWhat, rswColumnSize, rswColumnWhere], Lines,
+      Format(rswRemovingFrees, [SizeText(Data.Get('bytes', int64(0)))]), rswRemove, False, Chosen) then Exit;
   finally
     Lines.Free;
   end;
   Job := NewJob(jkClean);
   Job.Flag := False;
-  AddLogAs(lkStep, 'Clean up.');
+  AddLogAs(lkStep, rswStepCleanUp);
   Start(Job);
 end;
 
@@ -4319,7 +4341,7 @@ begin
   try
     Geometry.WriteString('PortfolioFile', Filename);
   except
-    on E: Exception do AddLogAs(lkError, 'Error: ' + E.Message);
+    on E: Exception do AddLogAs(lkError, Format(rswErrorLine, [E.Message]));
   end;
 end;
 
@@ -4330,12 +4352,12 @@ var
   Filename: string;
 begin
   if Busy or (FSelected = nil) then Exit;
-  if not AskPortfolioFile(True, 'Add ' + FSelected.Name + ' to this portfolio file', Filename) then Exit;
+  if not AskPortfolioFile(True, Format(rswAddToPortfolioFile, [FSelected.Name]), Filename) then Exit;
   Job := NewJob(jkPortfolioAdd);
   Job.Entry := FSelected.Identity;
   Job.Title := FSelected.Name;
   Job.Ref := Filename;
-  AddLogAs(lkStep, 'Add ' + FSelected.Name + ' to the portfolio ' + ExtractFileName(Filename) + '.');
+  AddLogAs(lkStep, Format(rswStepAddToPortfolio, [FSelected.Name, ExtractFileName(Filename)]));
   Start(Job);
 end;
 
@@ -4343,7 +4365,7 @@ end;
 procedure TPcwMainForm.SavePortfolioClick(Sender: TObject);
 begin
   if Busy or (SelectedBuild = nil) then Exit;
-  AddLogAs(lkStep, 'Read what is installed in ' + TargetText(SelectedBuild) + ', for a portfolio.');
+  AddLogAs(lkStep, Format(rswStepReadForPortfolio, [TargetText(SelectedBuild)]));
   Start(NewJob(jkPortfolioSave));
 end;
 
@@ -4366,20 +4388,20 @@ begin
     except
       on E: Exception do
       begin
-        ReportError('The portfolio could not be read back: ' + E.Message);
+        ReportError(Format(rswPortfolioNotReadBack, [E.Message]));
         Exit;
       end;
     end;
     for I := 0 to Job.Notes.Count - 1 do Rows.Add(TJSONObject.Create(['name', Job.Notes[I], 'tag', '', 'commit', '', 'left', True]));
     Note := '';
     if Job.Notes.Count > 0 then
-      Note := 'A package from a file, folder or address has no catalog that could hand out the same version again, so a portfolio cannot list it.';
+      Note := rswPortfolioCannotList;
     if not ShowPortfolioSave(Self, Job.Target, Note, Rows) then Exit;
-    if not AskPortfolioFile(True, 'Save the portfolio of ' + Job.Target, Filename) then Exit;
+    if not AskPortfolioFile(True, Format(rswSavePortfolioOf, [Job.Target]), Filename) then Exit;
     try
       WriteText(Filename, Job.Text);
-      AddLogAs(lkSuccess, 'Portfolio of ' + Job.Target + ' written to ' + Filename);
-      NoticeToast.Show('Portfolio saved to ' + ExtractFileName(Filename));
+      AddLogAs(lkSuccess, Format(rswPortfolioWritten, [Job.Target, Filename]));
+      NoticeToast.Show(Format(rswPortfolioSavedTo, [ExtractFileName(Filename)]));
     except
       on E: Exception do ReportError(E.Message);
     end;
@@ -4397,10 +4419,10 @@ begin
   if Busy then Exit;
   if SelectedBuild = nil then
   begin
-    Tell('Choose a Lazarus build or compiler first. A portfolio is installed into one of them.', mtInformation, 'help');
+    Tell(rswChooseBuildForPortfolio, mtInformation, 'help');
     Exit;
   end;
-  if not AskPortfolioFile(False, 'Choose the portfolio file to install from', Filename) then Exit;
+  if not AskPortfolioFile(False, rswChoosePortfolioFile, Filename) then Exit;
   CheckPortfolio(Filename);
 end;
 
@@ -4410,7 +4432,7 @@ var
 begin
   Job := NewJob(jkPortfolioCheck);
   Job.Ref := Filename;
-  AddLogAs(lkStep, 'See how ' + ExtractFileName(Filename) + ' stands with ' + TargetText(SelectedBuild) + '.');
+  AddLogAs(lkStep, Format(rswStepSeePortfolio, [ExtractFileName(Filename), TargetText(SelectedBuild)]));
   Start(Job);
 end;
 
@@ -4437,16 +4459,14 @@ begin
   end;
   if Withdrawn > 0 then
     // One withdrawn release stops the whole install, so it is not offered.
-    Note := Plural(Withdrawn, 'version in the file was', 'versions in the file were') +
-      ' withdrawn by the site. Nothing is installed while the file names a withdrawn version: put another version of that package in the file first.'
-  else if Fetch = 0 then Note := 'Everything the portfolio lists is installed there already.'
+    Note := Counted(Withdrawn, rswPortfolioOneWithdrawn, rswPortfolioWithdrawn, [Withdrawn])
+  else if Fetch = 0 then Note := rswPortfolioAllInstalled
   else
-    Note := Plural(Fetch, 'package', 'packages') +
-      ' will be installed, with the same questions as any install. "Not tested" means nobody has reported a build with these versions yet.';
+    Note := Counted(Fetch, rswPortfolioOneToInstall, rswPortfolioToInstall, [Fetch]);
   Targets := TStringList.Create;
   try
     for I := 0 to FBuilds.Count - 1 do
-      if TBuild(FBuilds[I]).Directory = '' then Targets.Add(TargetText(TBuild(FBuilds[I])) + ', compiler only')
+      if TBuild(FBuilds[I]).Directory = '' then Targets.Add(Format(rswMenuCompilerOnly, [TargetText(TBuild(FBuilds[I]))]))
       else
         Targets.Add(TargetText(TBuild(FBuilds[I])));
     Answer := ShowPortfolioPlan(Self, Job.Ref, Job.Target, PortfolioSummary(Rows, Job.Target), Note, Rows, (Withdrawn = 0) and (Fetch > 0), Targets, FCurrent, Chosen);
@@ -4467,7 +4487,7 @@ begin
   Follow := NewJob(jkPortfolioInstall);
   Follow.Ref := Job.Ref;
   Follow.Title := ExtractFileName(Job.Ref);
-  AddLogAs(lkStep, 'Install what ' + Follow.Title + ' lists into ' + Follow.Target + '.');
+  AddLogAs(lkStep, Format(rswStepInstallPortfolio, [Follow.Title, Follow.Target]));
   Start(Follow);
 end;
 
@@ -4485,30 +4505,30 @@ begin
     for I := 0 to Rows.Count - 1 do
     begin
       O := Rows.Objects[I];
-      if O.Get('state', '') = 'ok' then Mark := CheckMark + ' ok'
+      if O.Get('state', '') = 'ok' then Mark := CheckMark + ' ' + rswStateOk
       else if O.Get('state', '') = 'warning' then
       begin
-        Mark := WarnMark + ' warning';
+        Mark := WarnMark + ' ' + rswStateWarning;
         Inc(Problems);
       end
       else
       begin
-        Mark := CrossMark + ' problem';
+        Mark := CrossMark + ' ' + rswStateProblem;
         Inc(Problems);
       end;
       Note := Printable(O.Get('text', ''));
       if O.Get('advice', '') <> '' then Note := Note + ' ' + Printable(O.Get('advice', ''));
       Lines.Add(Mark + #9 + O.Get('area', '') + #9 + Printable(O.Get('subject', '')) + #9 + Note);
     end;
-    if Problems = 0 then Note := 'Everything looked at is in order.'
+    if Problems = 0 then Note := rswSetupInOrder
     else
-      Note := Plural(Problems, 'line needs', 'lines need') + ' a look.';
+      Note := Counted(Problems, rswOneLineNeedsLook, rswLinesNeedLook, [Problems]);
     // The courier with a thumb up when all is well, with the wrench when something needs a look.
     if Problems = 0 then Mark := 'PCWCOURIERINSTALLED'
     else
       Mark := 'PCWCOURIERBUILDING';
-    ShowReport(Self, 'Check setup', 'What this program found when it looked at its own folders, its catalog sites and your Lazarus and FPC installations.',
-      ['State', 'Area', 'What', 'Finding'], Lines, Note, '', False, Chosen, nil, Mark);
+    ShowReport(Self, rswCheckSetupTitle, rswCheckSetupText, [rswColumnState, rswColumnArea, rswColumnWhat, rswColumnFinding], Lines, Note, '', False,
+      Chosen, nil, Mark);
   finally
     Lines.Free;
   end;
@@ -4544,24 +4564,25 @@ begin
       O := Rows.Objects[I];
       if O.Get('withdrawn', False) then
       begin
-        Words := 'withdrawn';
-        if O.Get('withdrawn_note', '') <> '' then Words := Words + ': ' + Printable(O.Get('withdrawn_note', ''));
+        if O.Get('withdrawn_note', '') <> '' then Words := Format(rswStateWithdrawnNote, [Printable(O.Get('withdrawn_note', ''))])
+        else
+          Words := rswPillWithdrawn;
       end
-      else if O.Get('installable', False) then Words := 'installable'
+      else if O.Get('installable', False) then Words := rswStateInstallable
       else
-        Words := 'not installable: the site has no archive for it';
-      if O.Get('latest', False) then Words := Words + Dot + 'the latest';
-      if O.Get('installed', False) then Words := Words + Dot + 'on your disk';
+        Words := rswStateNotInstallable;
+      if O.Get('latest', False) then Words := Words + Dot + rswStateLatest;
+      if O.Get('installed', False) then Words := Words + Dot + rswStateOnDisk;
       Named := O.Get('tag', '');
-      if Named = '' then Named := 'no tag';
+      if Named = '' then Named := rswNoTag;
       Lines.Add(Printable(Named) + #9 + Copy(O.Get('released', ''), 1, 10) + #9 + Copy(O.Get('commit', ''), 1, 12) + #9 + Words);
     end;
-    Words := 'It is installed into ' + Job.Target + ' with the same questions as any install.';
+    Words := Format(rswReleaseInstalledInto, [Job.Target]);
     if (SelectedBuild = nil) or Busy then Named := ''
     else
-      Named := 'Install this release';
-    if not ShowReport(Self, 'Versions of ' + Job.Title, 'The releases of ' + Job.Title + ' its site knows, newest first.',
-      ['Tag', 'Date', 'Commit', 'State'], Lines, Words, Named, True, Chosen) then Exit;
+      Named := rswInstallThisRelease;
+    if not ShowReport(Self, Format(rswVersionsOf, [Job.Title]), Format(rswReleasesOf, [Job.Title]), [rswColumnTag, rswColumnDate, rswColumnCommit, rswColumnState],
+      Lines, Words, Named, True, Chosen) then Exit;
   finally
     Lines.Free;
   end;
@@ -4573,7 +4594,7 @@ begin
   Named := Rows.Objects[Chosen].Get('tag', '');
   if Named = '' then Named := Copy(Follow.Ref, 1, 12);
   Follow.Title := Job.Title + ' ' + Named;
-  AddLogAs(lkStep, 'Install ' + Follow.Title + ' into ' + Follow.Target + '.');
+  AddLogAs(lkStep, Format(rswStepInstallInto, [Follow.Title, Follow.Target]));
   Start(Follow);
 end;
 
@@ -4585,7 +4606,7 @@ begin
   if Busy then Exit;
   if SelectedBuild = nil then
   begin
-    Tell('Choose where to install first.', mtInformation, 'help');
+    Tell(rswChooseWhereFirst, mtInformation, 'help');
     Exit;
   end;
   if not AskSource(Self, TargetText(SelectedBuild), Source) then Exit;
@@ -4594,7 +4615,7 @@ begin
   Job.Title := ExtractFileName(ExcludeTrailingPathDelimiter(Source));
   // The dialog said that no catalog has checked it.
   Job.Options.AllowUnlisted := True;
-  AddLogAs(lkStep, 'Install from ' + Source + ' into ' + TargetText(SelectedBuild) + '. No catalog has checked it.');
+  AddLogAs(lkStep, Format(rswStepInstallFromSource, [Source, TargetText(SelectedBuild)]));
   Start(Job);
 end;
 
@@ -4607,8 +4628,8 @@ var
 begin
   Wanted := TStringList.Create;
   try
-    Result := ShowReport(Self, 'Package files found', 'This source holds several package files. Tick the ones to install.', ['Package file'],
-      Names, 'No catalog has checked them.', 'Install these', False, Chosen, Wanted) and (Wanted.Count > 0);
+    Result := ShowReport(Self, rswPackageFilesFound, rswSeveralPackageFiles, [rswColumnPackageFile], Names, rswNoCatalogChecked, rswInstallThese,
+      False, Chosen, Wanted) and (Wanted.Count > 0);
     if Result then Names.Assign(Wanted);
   finally
     Wanted.Free;
@@ -4631,9 +4652,9 @@ end;
 
 procedure TPcwMainForm.UnitsChange(Sender: TObject);
 begin
-  if UnitsCheck.Checked then SearchEdit.TextHint := 'A unit name, such as BGRABitmap'
+  if UnitsCheck.Checked then SearchEdit.TextHint := rswUnitSearchHint
   else
-    SearchEdit.TextHint := 'Search packages';
+    SearchEdit.TextHint := rswSearchPackages;
   if not FUpdating then ApplyFilter;
 end;
 
@@ -4657,19 +4678,17 @@ begin
   AddSiteButton.Enabled := True;
   AnotherSiteButton.Enabled := Idle;
   RefreshButton.Enabled := Idle;
-  if B = nil then Words := 'Choose where to install...'
-  else if Lazarus then Words := 'Install into ' + TargetText(B)
+  if B = nil then Words := rswChooseWhereToInstallButton
+  else if Lazarus then Words := Format(rswInstallInto, [TargetText(B)])
   else
-    Words := 'Add to compiler paths of ' + TargetText(B);
+    Words := Format(rswAddToCompilerPathsButton, [TargetText(B)]);
   if PrimaryButton.Caption <> Words then
   begin
     PrimaryButton.Caption := Words;
-    if B = nil then PrimaryButton.Hint := 'Choose the Lazarus build or compiler that packages install into.'
-    else if Lazarus then PrimaryButton.Hint :=
-        'Install: download the package and tell this Lazarus where it is, with its own lazbuild. Nothing is compiled yet. Lazarus compiles it when one of your projects uses it.' +
-        LineEnding + BuildHint(B)
+    if B = nil then PrimaryButton.Hint := rswHintChooseTarget
+    else if Lazarus then PrimaryButton.Hint := rswHintInstall + LineEnding + BuildHint(B)
     else
-      PrimaryButton.Hint := 'Download the package and write its unit paths to this program''s own fpc-units.cfg. Your fpc.cfg is not changed.' + LineEnding + BuildHint(B);
+      PrimaryButton.Hint := rswHintCompilerPaths + LineEnding + BuildHint(B);
     CompileButton.Visible := (B = nil) or Lazarus;
     IDEButton.Visible := (B = nil) or Lazarus;
     LayoutDetail;
@@ -4678,15 +4697,14 @@ begin
   // the buttons says why.
   if Lazarus and (E <> nil) and Design then
   begin
-    Words := E.Name + ' has parts for the form designer: "Install into the IDE..." puts them on the component palette and rebuilds the IDE. ' +
-      'The other two buttons only let your projects use its units.';
+    Words := Format(rswHasDesignParts, [E.Name]);
     IDEButton.Font.Style := [fsBold];
     PrimaryButton.Font.Style := [];
   end
   else
   begin
     if Lazarus and (E <> nil) and (E.Packages.Count > 0) then
-      Words := E.Name + ' has nothing for the form designer. "' + PrimaryButton.Caption + '" is all it needs: your projects can use its units then.'
+      Words := Format(rswHasNoDesignParts, [E.Name, PrimaryButton.Caption])
     else
       Words := '';
     IDEButton.Font.Style := [];
@@ -4704,30 +4722,27 @@ begin
   TargetButton.Enabled := Idle and not DetailAsk.Visible;
   CompileButton.Enabled := CanInstall and Lazarus;
   IDEButton.Enabled := CanInstall and Lazarus and Design;
-  CompileButton.Hint := 'Install and compile: the same as Install, then this Lazarus compiles the package now, to show whether it builds ' +
-    'with yours. Pick it to check a package before you use it. The result is kept as a build report you can send.';
-  if (E <> nil) and Lazarus and not Design then IDEButton.Hint :=
-      'This package has nothing for the form designer, so there is nothing to put into the IDE. "Install" is all it needs.'
+  CompileButton.Hint := rswHintCompile;
+  if (E <> nil) and Lazarus and not Design then IDEButton.Hint := rswHintNoIDEParts
   else
-    IDEButton.Hint := 'Install into the IDE: for packages with components for the form designer. Adds them to this Lazarus and ' +
-      'rebuilds its IDE, which takes minutes, so they show on the component palette. You are asked first.';
+    IDEButton.Hint := rswHintIDE;
   // The heading names the installation the tab shows.  The button beside it switches.
   if B = nil then
   begin
-    InstalledLabel.Caption := 'Installed packages';
-    Words := 'Choose an installation...';
+    InstalledLabel.Caption := rswInstalledPackages;
+    Words := rswChooseInstallationButton;
     InstalledTarget.Width := Scale96ToFont(210);
   end
   else
   begin
-    InstalledLabel.Caption := 'Installed in ' + TargetText(B);
-    Words := 'Change  ' + Arrow;
+    InstalledLabel.Caption := Format(rswInstalledIn, [TargetText(B)]);
+    Words := Format(rswChangeButton, [Arrow]);
     InstalledTarget.Width := Scale96ToFont(110);
   end;
   InstalledTarget.Caption := Words;
-  if B <> nil then InstalledTarget.Hint := 'Each Lazarus and each FPC on this computer keeps its own packages. This switches to another one.' + LineEnding + BuildHint(B)
+  if B <> nil then InstalledTarget.Hint := rswHintSwitchInstallation + LineEnding + BuildHint(B)
   else
-    InstalledTarget.Hint := 'Choose the Lazarus build or compiler whose packages to show.';
+    InstalledTarget.Hint := rswHintChooseShown;
   InstalledTarget.Enabled := Idle;
   // A question stands in place of the Installed tab's buttons until answered.
   if InstalledAsk.Visible then Idle := False;
@@ -4735,21 +4750,21 @@ begin
   UpdateAllButton.Enabled := Idle and (FOutdated <> nil) and (FOutdated.Count > 0);
   RemoveButton.Enabled := Idle and (SelectedRow <> nil);
   HoldButton.Enabled := Idle and (SelectedRow <> nil) and not SelectedRow.Get('unlisted', False);
-  if (SelectedRow <> nil) and SelectedRow.Get('held', False) then HoldButton.Caption := 'Release hold'
+  if (SelectedRow <> nil) and SelectedRow.Get('held', False) then HoldButton.Caption := rswReleaseHold
   else
-    HoldButton.Caption := 'Hold';
+    HoldButton.Caption := rswHold;
   RollbackButton.Enabled := Idle and (SelectedRow <> nil) and (SelectedRow.Get('rollback_tag', '') <> '');
-  if RollbackButton.Enabled then RollbackButton.Hint := 'Link ' + SelectedRow.Get('rollback_tag', '') + ' again, the release an update replaced.'
+  if RollbackButton.Enabled then RollbackButton.Hint := Format(rswHintRollbackTag, [SelectedRow.Get('rollback_tag', '')])
   else
-    RollbackButton.Hint := 'Link the release an update replaced again. Enabled when that release is still on disk.';
+    RollbackButton.Hint := rswHintRollback;
   CleanButton.Enabled := Idle;
   SavePortfolioButton.Enabled := Idle and (SelectedBuild <> nil);
   InstallPortfolioButton.Enabled := Idle and (SelectedBuild <> nil);
   AddPortfolioButton.Enabled := Idle;
   ReportButton.Enabled := Idle and (FUnsent > 0);
-  if FUnsent > 0 then ReportButton.Caption := 'Send build reports (' + IntToStr(FUnsent) + ')'
+  if FUnsent > 0 then ReportButton.Caption := Format(rswSendReportsCount, [FUnsent])
   else
-    ReportButton.Caption := 'Send build reports';
+    ReportButton.Caption := rswSendReports;
   Progress.Visible := Busy;
   if Busy then Progress.Style := pbstMarquee
   else
@@ -4788,7 +4803,7 @@ end;
 function ContainsText(E: TCatalogEntry): string;
 begin
   Result := '';
-  if E.Programs > 0 then Result := ' It contains ' + ProgramCount(E.Programs) + '.';
+  if E.Programs > 0 then Result := ' ' + Counted(E.Programs, rswContainsOneProgram, rswContainsPrograms, [E.Programs]);
 end;
 
 { Confirm asks first in the notice bar, as does an entry the site has not
@@ -4804,11 +4819,10 @@ begin
   if (E = nil) or (B = nil) or Busy then Exit;
   if IDE then
   begin
-    Body := 'This adds the design-time packages of ' + E.Name + ' to ' + TargetText(B) + ' and rebuilds that IDE.' + LineEnding + LineEnding;
-    if not E.Offered then Body := Body + 'The site has not reviewed ' + E.Name + ' yet.' + ContainsText(E) + LineEnding + LineEnding;
-    Body := Body + 'Lazarus folder: ' + B.Directory + LineEnding + 'Config folder: ' + B.Config + LineEnding + LineEnding +
-      'The rebuild can take several minutes. Close that IDE first.';
-    if QuestionDlg('Rebuild the Lazarus IDE?', Body, mtWarning, [mrYes, 'Rebuild the IDE', mrCancel, 'Cancel', 'IsDefault'], 0) <> mrYes then Exit;
+    Body := Format(rswAddsDesignPackages, [E.Name, TargetText(B)]) + LineEnding + LineEnding;
+    if not E.Offered then Body := Body + Format(rswSiteNotReviewedYet, [E.Name]) + ContainsText(E) + LineEnding + LineEnding;
+    Body := Body + Format(rswHintLazarusFolder, [B.Directory]) + LineEnding + Format(rswHintConfigFolder, [B.Config]) + LineEnding + LineEnding + rswRebuildTakesMinutes;
+    if QuestionDlg(rswRebuildIDETitle, Body, mtWarning, [mrYes, rswRebuildTheIDE, mrCancel, rswCancel, 'IsDefault'], 0) <> mrYes then Exit;
     Capture(FInstallAsk, B);
     RunInstall(E.Identity, E.Name, False, True, FInstallAsk);
     Exit;
@@ -4819,10 +4833,10 @@ begin
     FInstallAsk.Entry := E.Identity;
     FInstallAsk.Title := E.Name;
     FInstallAsk.Compile := Compile;
-    if not E.Offered then Ask('The site has not reviewed ' + E.Name + ' yet.' + ContainsText(E) + ' Install it into ' + TargetText(B) + ' anyway?', mtWarning,
-        [mrYes, 'Install', mrCancel, 'Cancel'], 'install')
+    if not E.Offered then Ask(Format(rswSiteNotReviewedYet, [E.Name]) + ContainsText(E) + ' ' + Format(rswInstallAnyway, [TargetText(B)]), mtWarning,
+        [mrYes, rswInstall, mrCancel, rswCancel], 'install')
     else
-      Ask('Install ' + E.Name + ' into ' + TargetText(B) + '?', mtConfirmation, [mrYes, 'Install', mrCancel, 'Cancel'], 'install');
+      Ask(Format(rswAskInstall, [E.Name, TargetText(B)]), mtConfirmation, [mrYes, rswInstall, mrCancel, rswCancel], 'install');
     Exit;
   end;
   RunInstall(E.Identity, E.Name, Compile, False, FInstallAsk);
@@ -4842,11 +4856,11 @@ begin
   Job.Options.InstallIDE := IDE;
   // An entry the site has not reviewed was asked about before this point.
   Job.Options.WantedAsked := True;
-  if B.Directory = '' then AddLogAs(lkStep, 'Add ' + Title + ' to the compiler paths of ' + TargetText(B) + '.')
-  else if IDE then AddLogAs(lkStep, 'Install ' + Title + ' into the IDE of ' + TargetText(B) + '.')
-  else if Compile then AddLogAs(lkStep, 'Install and compile ' + Title + ' in ' + TargetText(B) + '.')
+  if B.Directory = '' then AddLogAs(lkStep, Format(rswStepAddToCompilerPaths, [Title, TargetText(B)]))
+  else if IDE then AddLogAs(lkStep, Format(rswStepInstallIntoIDE, [Title, TargetText(B)]))
+  else if Compile then AddLogAs(lkStep, Format(rswStepInstallCompile, [Title, TargetText(B)]))
   else
-    AddLogAs(lkStep, 'Install ' + Title + ' into ' + TargetText(B) + '.');
+    AddLogAs(lkStep, Format(rswStepInstallInto, [Title, TargetText(B)]));
   Start(Job);
 end;
 
@@ -4860,14 +4874,14 @@ begin
   Job := NewJob(jkUpdate);
   Job.Entry := Row.Get('site', '') + '|' + Row.Get('key', '');
   Job.Title := Row.Get('name', '');
-  AddLogAs(lkStep, 'Update ' + Row.Get('name', '') + '.');
+  AddLogAs(lkStep, Format(rswStepUpdate, [Row.Get('name', '')]));
   Start(Job);
 end;
 
 procedure TPcwMainForm.UpdateAllClick(Sender: TObject);
 begin
   if Busy then Exit;
-  AddLogAs(lkStep, 'Update every package that has a newer release.');
+  AddLogAs(lkStep, rswStepUpdateAll);
   Start(NewJob(jkUpdate));
 end;
 
@@ -4882,7 +4896,7 @@ begin
   FRemoveAsk.Entry := Row.Get('site', '') + '|' + Row.Get('key', '');
   FRemoveAsk.Title := Row.Get('entry', '');
   Capture(FRemoveAsk, B);
-  Ask('Remove ' + FRemoveAsk.Title + ' from ' + TargetText(B) + '?', mtConfirmation, [mrYes, 'Remove', mrCancel, 'Cancel'], 'remove');
+  Ask(Format(rswAskRemove, [FRemoveAsk.Title, TargetText(B)]), mtConfirmation, [mrYes, rswRemove, mrCancel, rswCancel], 'remove');
 end;
 
 procedure TPcwMainForm.RunRemove(const Entry, Title: string; const Asked: TPcwAsk);
@@ -4893,14 +4907,14 @@ begin
   Job := NewJobFor(jkRemove, Asked);
   Job.Entry := Entry;
   Job.Title := Title;
-  AddLogAs(lkStep, 'Remove ' + Title + ' from ' + Asked.Target + '.');
+  AddLogAs(lkStep, Format(rswStepRemove, [Title, Asked.Target]));
   Start(Job);
 end;
 
 procedure TPcwMainForm.ReportClick(Sender: TObject);
 begin
   if Busy then Exit;
-  AddLogAs(lkStep, 'Send build reports.');
+  AddLogAs(lkStep, rswStepSendReports);
   Start(NewJob(jkReport));
 end;
 

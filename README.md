@@ -802,6 +802,19 @@ copy is fetched first. When it answers 404 or cannot be reached, the
 archive comes from the code host, and the log says so. The size and the
 SHA-256 are checked the same way either way.
 
+## Translations
+
+The text of the engine, the command line and the window is in resource
+strings (`src/pcstrings.pas`, `src/pcwstrings.pas`), and
+`languages/paspackagebroker.pot` is the template for translations, with the
+text of the forms as well. `./make-pot.sh` makes it again after a change.
+The window reads `languages/paspackagebroker.<language>.po` beside the
+program. The command line reads `languages/ppb.<language>.mo` beside it
+(made from a `.po` file with `msgfmt`), the language taken from
+`LANGUAGE`, `LC_ALL`, `LC_MESSAGES` or `LANG`. No translation ships yet.
+The lists in three drop-down boxes of the window and the file type names of
+its file dialogs are not translated yet.
+
 ## Reporting a result
 
 Nothing is sent unless you ask. After `--compile` or `--install-ide`
@@ -899,6 +912,9 @@ Text from a site, an archive or a program that ran is printed with its
 control characters shown as codes such as `\x1B`, on the command line and
 in the window's log.
 
+The signature check was tried against an index signed with OpenSSL's
+Ed25519 as well as with CryptoLib4Pascal's.
+
 Linux builds and offline behavior are checked, including a real package
 link and compile using an isolated Lazarus configuration. On Windows 11 the
 command line and the window were built with FPC 3.3.1 and Lazarus trunk and
@@ -918,6 +934,7 @@ public site was not tried. On Windows the settings file with the tokens is
 protected by the permissions of your profile folder only. Windows at 150%
 scaling, sending a report to a live site and a full IDE rebuild have not
 been tested.
+FPC 3.2.4 on macOS builds the command line with the signature check.
 The window was checked on Linux with GTK3 at normal and 150% text size, in
 a light and a dark theme, against a catalog site on a local network.
 

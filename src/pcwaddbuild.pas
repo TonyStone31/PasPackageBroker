@@ -28,7 +28,10 @@ function AskBuild(Owner: TComponent; out Directory, Config, BuildName: string): 
 
 implementation
 
-{$R *.lfm}
+uses
+  pcwStrings;
+
+  {$R *.lfm}
 
 function AskBuild(Owner: TComponent; out Directory, Config, BuildName: string): boolean;
 var
@@ -53,12 +56,12 @@ begin
   if Sender = BrowseLazarus then
   begin
     Edit := LazarusEdit;
-    FolderDialog.Title := 'Choose the Lazarus folder';
+    FolderDialog.Title := rswChooseLazarusFolder;
   end
   else
   begin
     Edit := ConfigEdit;
-    FolderDialog.Title := 'Choose the config folder of this build';
+    FolderDialog.Title := rswChooseBuildConfigFolder;
   end;
   if Trim(Edit.Text) <> '' then FolderDialog.InitialDir := Trim(Edit.Text)
   else if Trim(LazarusEdit.Text) <> '' then FolderDialog.InitialDir := Trim(LazarusEdit.Text)

@@ -29,7 +29,7 @@ procedure ShowAbout(Owner: TComponent; const Version: string);
 implementation
 
 uses
-  Math, pcCommon, pcwLook;
+  Math, pcCommon, pcwLook, pcwStrings;
 
   {$R *.lfm}
 
@@ -42,9 +42,9 @@ begin
     Form.NameLabel.Caption := ProductName;
     Form.VersionLabel.Caption := Version;
     Form.ProjectLink.Caption := ProjectAddress;
-    Form.ProjectLink.Hint := 'Opens the source code and the releases in your browser.';
-    Form.IssuesLink.Caption := 'Report a fault or ask for a feature';
-    Form.IssuesLink.Hint := 'Opens ' + ProjectAddress + '/issues in your browser.';
+    Form.ProjectLink.Hint := rswOpensSourceInBrowser;
+    Form.IssuesLink.Caption := rswReportFaultOrFeature;
+    Form.IssuesLink.Hint := Format(rswOpensInBrowser, [ProjectAddress + '/issues']);
     Form.ShowModal;
   finally
     Form.Free;
@@ -66,7 +66,7 @@ var
 begin
   Address := ProjectAddress;
   if Sender = IssuesLink then Address := ProjectAddress + '/issues';
-  if not OpenURL(Address) then BuiltLabel.Caption := 'Could not open a browser. The page is at ' + Address;
+  if not OpenURL(Address) then BuiltLabel.Caption := Format(rswNoBrowserPageAt, [Address]);
 end;
 
 end.

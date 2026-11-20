@@ -7,6 +7,10 @@
       <SessionStorage Value="InProjectDir"/>
       <UseAppBundle Value="False"/>
     </General>
+    <i18n>
+      <EnableI18N Value="True"/>
+      <OutDir Value="languages"/>
+    </i18n>
     <BuildModes>
       <Item Name="Default" Default="True"/>
       <Item Name="Release">
@@ -47,6 +51,8 @@
       <Unit><Filename Value="src/pcreport.pas"/><IsPartOfProject Value="True"/></Unit>
       <Unit><Filename Value="src/pcengine.pas"/><IsPartOfProject Value="True"/></Unit>
       <Unit><Filename Value="src/pcsign.pas"/><IsPartOfProject Value="True"/><UnitName Value="pcSign"/></Unit>
+      <Unit><Filename Value="src/pcstrings.pas"/><IsPartOfProject Value="True"/><UnitName Value="pcStrings"/></Unit>
+      <Unit><Filename Value="src/pcwstrings.pas"/><IsPartOfProject Value="True"/><UnitName Value="pcwStrings"/></Unit>
     </Units>
   </ProjectOptions>
   <CompilerOptions>

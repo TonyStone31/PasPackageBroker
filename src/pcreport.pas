@@ -73,7 +73,7 @@ function SendLog(Fetcher: TFetcher; const Site, System, Note, LogText: string): 
 
 implementation
 
-uses DateUtils, jsonparser, StrUtils;
+uses DateUtils, jsonparser, StrUtils, pcStrings;
 
 { The leading "major.minor" of a version text, '' when it has none. }
 function MajorMinor(const Version: string): string;
@@ -171,7 +171,7 @@ begin
   if not (Data is TJSONArray) then
   begin
     Data.Free;
-    raise EPkgError.Create('Invalid results file: ' + ResultsFile);
+    raise EPkgError.CreateFmt(rsInvalidResultsFile, [ResultsFile]);
   end;
   Result := TJSONArray(Data);
 end;
@@ -268,9 +268,10 @@ begin
     on Exception do Result := '';
   end;
   if Result = '' then Result := Trim(Copy(Answer, 1, 300));
-  if Result = '' then Result := 'no message';
   // The site's words go to the screen: no control characters, and not too long.
-  Result := Printable(Copy(Result, 1, 300)) + ' (HTTP ' + IntToStr(Status) + ')';
+  if Result = '' then Result := Format(rsNoMessageStatus, [Status])
+  else
+    Result := Format(rsSiteWordsStatus, [Printable(Copy(Result, 1, 300)), Status]);
 end;
 
 function Saved(const Answer: string): boolean;
@@ -324,7 +325,7 @@ begin
       Title := Row.Get('package', '') + ' ' + Row.Get('outcome', '');
       if Row.Get('id', int64(0)) <= 0 then
       begin
-        Say('Report kept for later: ' + Title + '. The index gives no id for this entry. Run refresh and install again.');
+        Say(Format(rsReportKeptNoId, [Title]));
         Continue;
       end;
       // A token never travels to a site that is not https, also one stored earlier.
@@ -333,7 +334,7 @@ begin
         if NoToken.IndexOf(Site) < 0 then
         begin
           NoToken.Add(Site);
-          Say('Nothing was sent to ' + Site + ': a token is sent only to an https site.');
+          Say(Format(rsNothingSentNotHttps, [Site]));
         end;
         Continue;
       end;
@@ -348,7 +349,7 @@ begin
         if NoToken.IndexOf(Site) < 0 then
         begin
           NoToken.Add(Site);
-          Say('No API token is stored for ' + Site + '. Nothing was sent. Store your token with: ' + CommandName + ' site token ' + Site + ' <token>');
+          Say(Format(rsNoApiToken, [Site, CommandName, Site]));
         end;
         Continue;
       end;
@@ -365,12 +366,12 @@ begin
             Row.Booleans['sent'] := True;
             Sent.Add(Row.Clone);
             Dec(Result);
-            Say('Report saved: ' + Title);
+            Say(Format(rsReportSaved, [Title]));
           end
           else
-            Say('Report kept for later: ' + Title + '. The site answered: ' + Refusal(Status, Answer));
+            Say(Format(rsReportKeptSiteAnswered, [Title, Refusal(Status, Answer)]));
         except
-          on X: Exception do Say('Report kept for later: ' + Title + '. ' + X.Message);
+          on X: Exception do Say(Format(rsReportKeptError, [Title, X.Message]));
         end;
       finally
         Body.Free;

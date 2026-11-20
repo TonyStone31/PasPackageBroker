@@ -31,7 +31,10 @@ function AskSource(Owner: TComponent; const Target: string; out Source: string):
 
 implementation
 
-{$R *.lfm}
+uses
+  pcwStrings;
+
+  {$R *.lfm}
 
 function AskSource(Owner: TComponent; const Target: string; out Source: string): boolean;
 var
@@ -39,7 +42,7 @@ var
 begin
   Form := TPcwFromForm.Create(Owner);
   try
-    Form.TargetLabel.Caption := 'It is installed into ' + Target + '.';
+    Form.TargetLabel.Caption := Format(rswInstalledInto, [Target]);
     Form.SourceChange(nil);
     Result := Form.ShowModal = mrOk;
     Source := Trim(Form.SourceEdit.Text);

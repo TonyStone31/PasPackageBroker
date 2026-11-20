@@ -59,7 +59,10 @@ function EditSites(Owner: TComponent; out CheckSetup: boolean): boolean;
 
 implementation
 
-{$R *.lfm}
+uses
+  pcwStrings;
+
+  {$R *.lfm}
 
 function EditSites(Owner: TComponent; out CheckSetup: boolean): boolean;
 var
@@ -149,14 +152,13 @@ begin
       TokenEdit.Text := '';
     if N < 0 then KeyLabel.Caption := ''
     else if FSites[N].Key = '' then
-      if FSites[N].Problem <> '' then KeyLabel.Caption := FSites[N].Problem + ' The key is asked for again at the next refresh.'
+      if FSites[N].Problem <> '' then KeyLabel.Caption := FSites[N].Problem + ' ' + rswKeyAskedAgain
       else
-        KeyLabel.Caption := 'No signing key is kept for this site yet. It is fetched and kept at the next refresh.'
+        KeyLabel.Caption := rswNoSigningKeyYet
     else if SiteKey(FSites[N].Address) = FSites[N].Key then
-      KeyLabel.Caption := 'Signing key: ' + KeyFingerprint(FSites[N].Key) + '. Every index of this site is checked against it.'
+      KeyLabel.Caption := Format(rswSigningKeyChecked, [KeyFingerprint(FSites[N].Key)])
     else
-      KeyLabel.Caption := 'Signing key: ' + KeyFingerprint(FSites[N].Key) +
-        '. Compare it with the one the site publishes. It is kept when you press OK, and every index of this site is checked against it.';
+      KeyLabel.Caption := Format(rswSigningKeyCompare, [KeyFingerprint(FSites[N].Key)]);
   finally
     FUpdating := False;
   end;
@@ -224,9 +226,9 @@ begin
   ShowSelected;
   // A site that is not https is added with a word about what that means.
   if not SiteIsSecure(Address) then
-    if SiteIsPrivate(Address) then ErrorLabel.Caption := 'This site is not https. Use it for testing only.'
+    if SiteIsPrivate(Address) then ErrorLabel.Caption := rswNotHttpsTesting
     else
-      ErrorLabel.Caption := 'This site is not https: what it offers can be changed on the way. No token is stored for it.';
+      ErrorLabel.Caption := rswNotHttpsChanged;
 end;
 
 procedure TPcwSitesForm.RemoveClick(Sender: TObject);
@@ -251,7 +253,7 @@ var
 begin
   if SiteList.Items.Count = 0 then
   begin
-    ErrorLabel.Caption := 'Add a catalog site first. Its directions for authors open from here.';
+    ErrorLabel.Caption := rswAddSiteFirst;
     Exit;
   end;
   if SiteList.ItemIndex >= 0 then Address := SiteList.Items[SiteList.ItemIndex]
@@ -259,7 +261,7 @@ begin
     Address := SiteList.Items[0];
   while (Address <> '') and (Address[Length(Address)] = '/') do Delete(Address, Length(Address), 1);
   Address := Address + '/catalog-how';
-  if not OpenURL(Address) then ErrorLabel.Caption := 'Could not open a browser. The page is at ' + Address;
+  if not OpenURL(Address) then ErrorLabel.Caption := Format(rswNoBrowserPageAt, [Address]);
 end;
 
 procedure TPcwSitesForm.SiteClick(Sender: TObject);
@@ -297,7 +299,7 @@ begin
       begin
         SiteList.ItemIndex := I;
         ShowSelected;
-        ErrorLabel.Caption := 'The token holds a space or control character';
+        ErrorLabel.Caption := rswTokenHasSpace;
         Exit;
       end;
   for I := 0 to High(FSites) do
@@ -305,7 +307,7 @@ begin
     begin
       SiteList.ItemIndex := I;
       ShowSelected;
-      ErrorLabel.Caption := 'A token is stored only for an https site. Clear this token.';
+      ErrorLabel.Caption := rswTokenHttpsOnly;
       Exit;
     end;
   Sites := TStringList.Create;

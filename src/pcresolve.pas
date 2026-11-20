@@ -24,6 +24,10 @@ type
   // How one requirement of a package is met for an installation.
   TRequirementState = (rsPresent, rsCatalog, rsMissing, rsAmbiguous);
 
+  { What settled a provider choice: the user named it or chose it before,
+    the site names it the home, the home is not in the index, or the ranking. }
+  TDecidedBy = (dbNone, dbNamed, dbSaved, dbHome, dbHomeMissing, dbRanking);
+
 { Whether the installation already has Name at Minimum or newer. }
 function Present(Known: TObjectList; const Name, Minimum: string; CompilerOnly: boolean): boolean;
 { Where a requirement would come from: the installation, the catalog,
@@ -54,7 +58,10 @@ function HomeState(Catalog: TCatalog; const Name, Minimum, Site: string; out Hom
   decided.  Ranked, when given, gets every entry that carries it, the
   chosen one first, in that order. }
 function ChooseProvider(Catalog: TCatalog; const Name, Minimum, Site: string; Build: TBuild; const Widgetset: string; Overrides: TStrings;
-  out Others: integer; out Reason: string; Saved: TStrings = nil; Ranked: TFPList = nil): TCatalogPackage;
+  out Others: integer; out Reason: string; Saved: TStrings = nil; Ranked: TFPList = nil): TCatalogPackage; overload;
+{ The same, and Decided says what settled it, for code that acts on that. }
+function ChooseProvider(Catalog: TCatalog; const Name, Minimum, Site: string; Build: TBuild; const Widgetset: string; Overrides: TStrings;
+  out Others: integer; out Reason: string; out Decided: TDecidedBy; Saved: TStrings = nil; Ranked: TFPList = nil): TCatalogPackage; overload;
 { How well an entry is named for a package: 3 the same name, 2 the same
   once the common words are gone, 1 one holds the other, 0 neither. }
 function NamedFor(E: TCatalogEntry; const PackageName: string): integer;
@@ -64,8 +71,6 @@ function NamedFor(E: TCatalogEntry; const PackageName: string): integer;
   with Build, or it has at least five times the stars of the next one.
   nil when it is not clear.  Reason says what decided. }
 function ChooseNamesake(Candidates: TFPList; const Wanted: string; Build: TBuild; const Widgetset: string; out Reason: string): TCatalogEntry;
-{ "1 other project carries a copy", "3 other projects carry a copy". }
-function OthersText(Others: integer): string;
 { What to fetch and link for Wanted, in dependency order.  Only names one
   package of the entry; without it every package is tried and those whose
   needs cannot be met are left out and named in Skipped.  CompilerOnly:
@@ -90,7 +95,7 @@ function CandidatesJSON(List: TFPList; const PackageName: string; Build: TBuild;
 
 implementation
 
-uses pcCommon, pcReport;
+uses pcCommon, pcReport, pcStrings;
 
 function CoreName(const Name: string): string;
 var
@@ -135,13 +140,6 @@ begin
     else if (Result < 1) and (Length(Mine) >= 3) and (Length(Core) >= 3) and ((Pos(Mine, Core) > 0) or (Pos(Core, Mine) > 0)) then Result := 1;
 end;
 
-function OthersText(Others: integer): string;
-begin
-  if Others = 1 then Result := '1 other project carries a copy'
-  else
-    Result := IntToStr(Others) + ' other projects carry a copy';
-end;
-
 function HomeState(Catalog: TCatalog; const Name, Minimum, Site: string; out HomeKey, HomeSite: string; out Home: TCatalogPackage): THomeState;
 var
   I, J: integer;
@@ -169,7 +167,15 @@ begin
 end;
 
 function ChooseProvider(Catalog: TCatalog; const Name, Minimum, Site: string; Build: TBuild; const Widgetset: string; Overrides: TStrings;
-  out Others: integer; out Reason: string; Saved: TStrings = nil; Ranked: TFPList = nil): TCatalogPackage;
+  out Others: integer; out Reason: string; Saved: TStrings; Ranked: TFPList): TCatalogPackage;
+var
+  Decided: TDecidedBy;
+begin
+  Result := ChooseProvider(Catalog, Name, Minimum, Site, Build, Widgetset, Overrides, Others, Reason, Decided, Saved, Ranked);
+end;
+
+function ChooseProvider(Catalog: TCatalog; const Name, Minimum, Site: string; Build: TBuild; const Widgetset: string; Overrides: TStrings;
+  out Others: integer; out Reason: string; out Decided: TDecidedBy; Saved: TStrings; Ranked: TFPList): TCatalogPackage;
 type
   TRank = record
     P: TCatalogPackage;
@@ -198,42 +204,42 @@ var
     if A.Place <> B.Place then
     begin
       if A.Place < B.Place then
-        if A.Place = 0 then Why := 'it is a reviewed entry of the same site'
-        else if A.Place = 1 then Why := 'it is a reviewed entry'
+        if A.Place = 0 then Why := rsWhyReviewedSameSite
+        else if A.Place = 1 then Why := rsWhyReviewed
         else
-          Why := 'it is an entry of the same site';
+          Why := rsWhySameSite;
       Exit(A.Place < B.Place);
     end;
     if A.Fails <> B.Fails then
     begin
-      Why := 'it does not fail with this installation';
+      Why := rsWhyDoesNotFail;
       Exit(A.Fails < B.Fails);
     end;
     if A.Named <> B.Named then
     begin
-      Why := 'the project is named for the package';
+      Why := rsWhyNamedForPackage;
       Exit(A.Named < B.Named);
     end;
     // then the copy most people use: big programs that carry a copy
     // are kept behind by the name above
     if A.Liked[3] <> B.Liked[3] then
     begin
-      Why := 'it has the most stars';
+      Why := rsWhyMostStars;
       Exit(A.Liked[3] > B.Liked[3]);
     end;
     if A.Tested <> B.Tested then
     begin
-      Why := 'it works with this installation';
+      Why := rsWhyWorksHere;
       Exit(A.Tested < B.Tested);
     end;
     for K := 0 to 3 do
       if A.Liked[K] <> B.Liked[K] then
       begin
-        Why := 'it is the most used';
+        Why := rsWhyMostUsed;
         Exit(A.Liked[K] > B.Liked[K]);
       end;
     // Nothing tells them apart: the key decides, so the choice is the same every time.
-    Why := 'nothing else tells the copies apart';
+    Why := rsWhyNothingElse;
     Result := A.P.Entry.Identity < B.P.Entry.Identity;
   end;
 
@@ -250,7 +256,7 @@ var
         Key := Lines.ValueFromIndex[K];
         for M := 0 to Full.Count - 1 do
           if (TCatalogPackage(Full[M]).Entry.Key = Key) or (TCatalogPackage(Full[M]).Entry.Identity = Key) then Exit(TCatalogPackage(Full[M]));
-        if Strict then raise EPkgError.Create('No entry with the key ' + Key + ' carries ' + Name + ' at ' + Minimum + ' or newer.');
+        if Strict then raise EPkgError.CreateFmt(rsNoEntryWithKeyCarries, [Key, Name, Minimum]);
       end;
   end;
 
@@ -258,6 +264,7 @@ begin
   Result := nil;
   Others := 0;
   Reason := '';
+  Decided := dbNone;
   List := TFPList.Create;
   Full := TFPList.Create;
   try
@@ -332,11 +339,19 @@ begin
     end;
     // What the user settled comes before any ranking.
     Result := Chosen(Overrides, True);
-    if Result <> nil then Reason := 'you named it'
+    if Result <> nil then
+    begin
+      Reason := rsWhyYouNamedIt;
+      Decided := dbNamed;
+    end
     else
     begin
       Result := Chosen(Saved, False);
-      if Result <> nil then Reason := 'you chose it before';
+      if Result <> nil then
+      begin
+        Reason := rsWhyYouChoseIt;
+        Decided := dbSaved;
+      end;
     end;
     if Result <> nil then
     begin
@@ -348,12 +363,15 @@ begin
       Exit;
     end;
     Result := Ranks[0].P;
+    Decided := dbRanking;
+    if Homed = hsFound then Decided := dbHome
+    else if Homed = hsMissing then Decided := dbHomeMissing;
     // What decided is what set the winner apart from the next best.
-    if Homed = hsFound then Reason := 'the site names it the package''s home'
-    else if Homed = hsMissing then Reason := 'the site names ' + HomeKey + ' its home, and the index here does not have it'
+    if Homed = hsFound then Reason := rsWhySiteHome
+    else if Homed = hsMissing then Reason := Format(rsWhyHomeMissing, [HomeKey])
     else if Length(Ranks) > 1 then Better(Ranks[0], Ranks[1], Reason)
     else
-      Reason := 'no other project carries it';
+      Reason := rsWhyNoOtherProject;
   finally
     Full.Free;
     List.Free;
@@ -452,13 +470,13 @@ begin
     if (I <> Best) and ((Second < 0) or Better(Ranks[I], Ranks[Second])) then Second := I;
   Step := Compare(Ranks[Best], Ranks[Second], AnyWorks);
   case Step of
-    0: Reason := 'it is reviewed and the others are not';
-    1: Reason := 'the others fail with this installation';
-    2: Reason := 'the project is named for it';
-    3: Reason := 'it works with this installation';
+    0: Reason := rsWhyOnlyReviewed;
+    1: Reason := rsWhyOthersFail;
+    2: Reason := rsWhyNamedForIt;
+    3: Reason := rsWhyWorksHere;
     else
       // Liked alone decides only by a wide margin of stars.
-      if (Ranks[Best].E.Stars > 0) and (Ranks[Best].E.Stars >= 5 * Ranks[Second].E.Stars) then Reason := 'it has the most stars by far'
+      if (Ranks[Best].E.Stars > 0) and (Ranks[Best].E.Stars >= 5 * Ranks[Second].E.Stars) then Reason := rsWhyMostStarsByFar
       else
         Exit;
   end;
@@ -589,18 +607,19 @@ var
     J, K, Others: integer;
     SelectedPackage: TCatalogPackage;
     Why, How, Problem, First, HomeKey, HomeSite: string;
+    Decided: TDecidedBy;
     Home: TCatalogPackage;
     O: TJSONObject;
     Candidates: TFPList;
     Unusable: TJSONArray;
   begin
-    if Visiting.IndexOf(P) >= 0 then raise EPkgError.Create('Dependency cycle at ' + P.Name);
+    if Visiting.IndexOf(P) >= 0 then raise EPkgError.CreateFmt(rsDependencyCycle, [P.Name]);
     if Done.IndexOf(P) >= 0 then Exit;
     J := Selected.IndexOf(LowerCase(P.Name));
     if J >= 0 then
     begin
       SelectedPackage := TCatalogPackage(Selected.Objects[J]);
-      if SelectedPackage <> P then raise EPkgError.Create('Conflicting providers for ' + P.Name);
+      if SelectedPackage <> P then raise EPkgError.CreateFmt(rsConflictingProviders, [P.Name]);
     end
     else
       Selected.AddObject(LowerCase(P.Name), P);
@@ -624,11 +643,11 @@ var
       else if Dep <> nil then Note(R.Name, 'project')
       else
       begin
-        Dep := ChooseProvider(Catalog, R.Name, R.Minimum, Wanted.Site, Build, Widgetset, Overrides, Others, Why, Saved, Ranked);
+        Dep := ChooseProvider(Catalog, R.Name, R.Minimum, Wanted.Site, Build, Widgetset, Overrides, Others, Why, Decided, Saved, Ranked);
         if Dep <> nil then
         begin
-          if Why = 'you named it' then How := 'you'
-          else if Why = 'you chose it before' then How := 'saved'
+          if Decided = dbNamed then How := 'you'
+          else if Decided = dbSaved then How := 'saved'
           else
             How := 'ranking';
           Candidates := nil;
@@ -658,7 +677,7 @@ var
               Unusable.Free;
               raise EPkgError.Create(First);
             end;
-            if TCatalogPackage(Candidates[0]) <> Dep then Why := 'it is the first in the usual order whose own requirements can be met';
+            if TCatalogPackage(Candidates[0]) <> Dep then Why := rsWhyFirstUsable;
             Dep := TCatalogPackage(Candidates[0]);
           end;
           O := Note(R.Name, 'catalog');
@@ -692,7 +711,7 @@ var
           Unusable.Free;
         end;
       end;
-      if Dep = nil then raise EPkgError.Create('Missing dependency: ' + R.Name + ' (minimum ' + R.Minimum + ')');
+      if Dep = nil then raise EPkgError.CreateFmt(rsMissingDependency, [R.Name, R.Minimum]);
       Visit(Dep);
     end;
     Visiting.Remove(P);
@@ -733,7 +752,7 @@ var
   end;
 
 begin
-  if Wanted.Packages.Count = 0 then raise EPkgError.Create('Entry has no installable packages: ' + Wanted.Name);
+  if Wanted.Packages.Count = 0 then raise EPkgError.CreateFmt(rsNoInstallablePackages, [Wanted.Name]);
   Result := TInstallPlan.Create;
   Plan := Result;
   Visiting := TFPList.Create;
@@ -757,9 +776,9 @@ begin
         else if TryVisit(TCatalogPackage(Wanted.Packages[I])) then Inc(Found);
       if Found = 0 then
         if First <> '' then raise EPkgError.Create(First)
-        else if Names <> nil then raise EPkgError.Create('The release of ' + Wanted.Name + ' holds none of the packages in use: ' + Names.CommaText)
+        else if Names <> nil then raise EPkgError.CreateFmt(rsReleaseHoldsNoneInUse, [Wanted.Name, Names.CommaText])
         else
-          raise EPkgError.Create('Package not found: ' + Only);
+          raise EPkgError.CreateFmt(rsPackageNotFound, [Only]);
     except
       Result.Free;
       raise;

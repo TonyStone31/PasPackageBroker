@@ -30,15 +30,15 @@ function SizeText(Bytes: int64): string;
 
 implementation
 
-uses DateUtils, StrUtils, pcReport, jsonparser {$ifdef unix}, BaseUnix{$endif};
+uses DateUtils, StrUtils, pcReport, pcStrings, jsonparser {$ifdef unix}, BaseUnix{$endif};
 
 function SizeText(Bytes: int64): string;
 begin
-  if Bytes < 1024 then Result := IntToStr(Bytes) + ' bytes'
-  else if Bytes < 1024 * 1024 then Result := FormatFloat('0.0', Bytes / 1024) + ' KB'
-  else if Bytes < int64(1024) * 1024 * 1024 then Result := FormatFloat('0.0', Bytes / (1024 * 1024)) + ' MB'
+  if Bytes < 1024 then Result := Format(rsSizeBytes, [Bytes])
+  else if Bytes < 1024 * 1024 then Result := Format(rsSizeKB, [FormatFloat('0.0', Bytes / 1024)])
+  else if Bytes < int64(1024) * 1024 * 1024 then Result := Format(rsSizeMB, [FormatFloat('0.0', Bytes / (1024 * 1024))])
   else
-    Result := FormatFloat('0.00', Bytes / (int64(1024) * 1024 * 1024)) + ' GB';
+    Result := Format(rsSizeGB, [FormatFloat('0.00', Bytes / (int64(1024) * 1024 * 1024))]);
 end;
 
 function FileBytes(const Filename: string): int64;
@@ -80,7 +80,8 @@ var
   N, Before: integer;
   Unused: boolean;
 
-  procedure Drop(const Kind, Path: string; IsFolder: boolean);
+// Kind is the item's code, Line the log line for it (path, size).
+  procedure Drop(const Kind, Line, Path: string; IsFolder: boolean);
   var
     Bytes: int64;
   begin
@@ -89,7 +90,7 @@ var
       Bytes := FileBytes(Path);
     Items.Add(TJSONObject.Create(['kind', Kind, 'path', Path, 'bytes', Bytes]));
     Inc(Total, Bytes);
-    Engine.Log('Remove ' + Kind + ': ' + Path + ' (' + SizeText(Bytes) + ')');
+    Engine.Log(Format(Line, [Path, SizeText(Bytes)]));
     if DryRun then Exit;
     if IsFolder then DeleteTree(Path)
     else
@@ -104,7 +105,7 @@ var
     if FindFirst(Dir + PathDelim + '.write-*.tmp', faAnyFile, R) <> 0 then Exit;
     try
       repeat
-        if (R.Attr and faDirectory = 0) and (SecondsBetween(Now, R.TimeStamp) > 60) then Drop('leftover file', Dir + PathDelim + R.Name, False);
+        if (R.Attr and faDirectory = 0) and (SecondsBetween(Now, R.TimeStamp) > 60) then Drop('leftover file', rsRemoveLeftoverFile, Dir + PathDelim + R.Name, False);
       until FindNext(R) <> 0;
     finally
       FindClose(R);
@@ -123,15 +124,18 @@ begin
       if (Owner > 0) and not ProcessAlive(Owner) then
       begin
         Items.Add(TJSONObject.Create(['kind', 'stale lock', 'path', Engine.LockFolder, 'bytes', 0]));
-        Engine.Log('Remove stale lock: ' + Engine.LockFolder + ' (process ' + IntToStr(Owner) + ' is gone)');
+        Engine.Log(Format(rsRemoveStaleLockOfGone, [Engine.LockFolder, Owner]));
         if not DryRun then DropLock(Engine.LockFolder);
       end
-      else if DryRun then Engine.Log('The package lock is held' + BoolToStr(Owner > 0, ' by process ' + IntToStr(Owner), '') + ': ' + Engine.LockFolder);
+      else if DryRun then
+        if Owner > 0 then Engine.Log(Format(rsPackageLockHeldBy, [Owner, Engine.LockFolder]))
+        else
+          Engine.Log(Format(rsPackageLockHeld, [Engine.LockFolder]));
     end;
     if DirectoryExists(StateLockFolder) and (AgeSeconds(StateLockFolder) > 60) then
     begin
       Items.Add(TJSONObject.Create(['kind', 'stale lock', 'path', StateLockFolder, 'bytes', 0]));
-      Engine.Log('Remove stale lock: ' + StateLockFolder);
+      Engine.Log(Format(rsRemoveStaleLock, [StateLockFolder]));
       if not DryRun then RemoveDir(StateLockFolder);
     end;
     Builds := nil;
@@ -151,12 +155,12 @@ begin
               if Versions.Attr and faDirectory = 0 then
               begin
                 // A download that was never finished.
-                if Copy(Versions.Name, 1, 10) = '.download-' then Drop('leftover download', Folder, False);
+                if Copy(Versions.Name, 1, 10) = '.download-' then Drop('leftover download', rsRemoveLeftoverDownload, Folder, False);
                 Continue;
               end;
               if Versions.Name[1] = '.' then
               begin
-                Drop('leftover staging folder', Folder, True);
+                Drop('leftover staging folder', rsRemoveLeftoverStaging, Folder, True);
                 Continue;
               end;
               if not FileExists(Folder + PathDelim + ManifestName) then Continue;
@@ -175,12 +179,12 @@ begin
               if not Unused then Continue;
               if Engine.Store.IsReferenced(Folder, Builds) then
               begin
-                Engine.Log('Keep ' + Folder + ': a Lazarus build still links to these files.');
+                Engine.Log(Format(rsKeepLinkedRelease, [Folder]));
                 Continue;
               end;
-              if N > 0 then Drop('release kept for a rollback', Folder, True)
+              if N > 0 then Drop('release kept for a rollback', rsRemoveRollbackRelease, Folder, True)
               else
-                Drop('unused release', Folder, True);
+                Drop('unused release', rsRemoveUnusedRelease, Folder, True);
             until FindNext(Versions) <> 0;
           finally
             FindClose(Versions);
@@ -209,7 +213,7 @@ begin
         repeat
           // An index is kept under the 64 digits of its site's hash.
           if (Rec.Attr and faDirectory = 0) and (Length(Rec.Name) = 69) and (Wanted.IndexOf(Rec.Name) < 0) then
-            Drop('cached index of a site that is gone', CacheRoot + PathDelim + Rec.Name, False);
+            Drop('cached index of a site that is gone', rsRemoveCachedIndex, CacheRoot + PathDelim + Rec.Name, False);
         until FindNext(Rec) <> 0;
       finally
         FindClose(Rec);
@@ -222,13 +226,13 @@ begin
     if Before > 0 then
     begin
       Items.Add(TJSONObject.Create(['kind', 'kept answers of programs that are gone', 'path', CacheRoot + PathDelim + 'answers.json', 'bytes', 0, 'count', Before]));
-      Engine.Log('Remove ' + IntToStr(Before) + ' kept answers about programs that are gone.');
+      Engine.Log(Format(rsRemoveKeptAnswers, [Before]));
     end;
     Result.Add('bytes', Total);
-    if Items.Count = 0 then Engine.Log('Nothing to remove.')
-    else if DryRun then Engine.Log('Would free ' + SizeText(Total) + '.')
+    if Items.Count = 0 then Engine.Log(rsNothingToRemove)
+    else if DryRun then Engine.Log(Format(rsWouldFree, [SizeText(Total)]))
     else
-      Engine.Log('Freed ' + SizeText(Total) + '.');
+      Engine.Log(Format(rsFreed, [SizeText(Total)]));
   except
     Result.Free;
     raise;
@@ -276,14 +280,14 @@ var
     Info: Stat;
   {$endif}
   begin
-    if not DirectoryExists(Dir) then Add('folders', What, 'ok', Dir + ' is not made yet. It is made when first needed.', '')
-    else if not CanWrite(Dir) then Add('folders', What, 'problem', Dir + ' cannot be written.', 'Give yourself write access to that folder.')
+    if not DirectoryExists(Dir) then Add('folders', What, 'ok', Format(rsFolderNotMadeYet, [Dir]), '')
+    else if not CanWrite(Dir) then Add('folders', What, 'problem', Format(rsFolderNotWritable, [Dir]), rsGiveWriteAccessFolder)
     {$ifdef unix}
     else if (fpStat(Dir, Info) = 0) and (Info.st_mode and &002 <> 0) then
-      Add('folders', What, 'warning', Dir + ' can be written by every user of this computer.', 'Run: chmod o-w "' + Dir + '"')
+      Add('folders', What, 'warning', Format(rsFolderWritableByAll, [Dir]), Format(rsRunCommand, ['chmod o-w "' + Dir + '"']))
     {$endif}
     else
-      Add('folders', What, 'ok', Dir + ' can be written.', '');
+      Add('folders', What, 'ok', Format(rsFolderWritable, [Dir]), '');
   end;
 
 begin
@@ -296,25 +300,25 @@ begin
     if FileExists(SettingsFile) then
     begin
       {$ifdef unix}
-      if FileGetAttr(SettingsFile) = -1 then Add('folders', 'settings file', 'problem', SettingsFile + ' cannot be read.', '')
+      if FileGetAttr(SettingsFile) = -1 then Add('folders', 'settings file', 'problem', Format(rsFileNotReadable, [SettingsFile]), '')
       else if not RestrictedToOwner(SettingsFile) then
-        Add('folders', 'settings file', 'problem', SettingsFile + ' can be read by other users. It can hold site tokens.', 'Run: chmod 600 "' + SettingsFile + '"')
+        Add('folders', 'settings file', 'problem', Format(rsSettingsReadableByOthers, [SettingsFile]), Format(rsRunCommand, ['chmod 600 "' + SettingsFile + '"']))
       else
-        Add('folders', 'settings file', 'ok', SettingsFile + ' is readable by you only.', '');
+        Add('folders', 'settings file', 'ok', Format(rsSettingsReadableByYou, [SettingsFile]), '');
       {$else}
-      Add('folders', 'settings file', 'ok', SettingsFile + ' is there. Its access list is set to you alone each time it is written.', '');
+      Add('folders', 'settings file', 'ok', Format(rsSettingsAccessListYou, [SettingsFile]), '');
       {$endif}
     end;
     // Sites: the saved index, then one small request to see that the site answers.
     Sites := LoadSites;
     try
-      if Sites.Count = 0 then Add('sites', 'none', 'warning', 'No catalog site is configured.', 'Add one with: ' + CommandName + ' site add <url>');
+      if Sites.Count = 0 then Add('sites', 'none', 'warning', rsNoSiteConfigured, Format(rsAddSiteWith, [CommandName]));
       for S in Sites do
       begin
-        if not SiteIsSecure(S) then Add('sites', S, 'warning', 'The site is not https.', 'Use it for testing only.');
+        if not SiteIsSecure(S) then Add('sites', S, 'warning', rsSiteNotHttps, rsUseForTestingOnly);
         Old := '';
         Text := '';
-        if not FileExists(CacheFile(S)) then Add('sites', S, 'warning', 'Its index was never read.', 'Run: ' + CommandName + ' refresh')
+        if not FileExists(CacheFile(S)) then Add('sites', S, 'warning', rsIndexNeverRead, Format(rsRunRefresh, [CommandName]))
         else
         begin
           Days := AgeSeconds(CacheFile(S)) div 86400;
@@ -328,11 +332,11 @@ begin
           except
             on Exception do Old := '';
           end;
-          if Days = 0 then Text := 'The saved index is from today.'
-          else if Days = 1 then Text := 'The saved index is 1 day old.'
+          if Days = 0 then Text := rsIndexFromToday
+          else if Days = 1 then Text := rsIndexOneDayOld
           else
-            Text := 'The saved index is ' + IntToStr(Days) + ' days old.';
-          if Days > IndexOldDays then Add('sites', S, 'warning', Text, 'Run: ' + CommandName + ' refresh')
+            Text := Format(rsIndexDaysOld, [Days]);
+          if Days > IndexOldDays then Add('sites', S, 'warning', Text, Format(rsRunRefresh, [CommandName]))
           else
             Add('sites', S, 'ok', Text, '');
         end;
@@ -342,10 +346,8 @@ begin
             Text := S + '/catalog-index.json';
             if SiteWantsAll(S) then Text := Text + '?scope=all';
             Status := Engine.Store.Fetcher.Fetch(Text, Old, Body, IndexLimit, ETag);
-            if Status = 304 then Add('sites', S, 'ok', 'The site answers' + BoolToStr(SiteIsSecure(S), ' and its certificate is accepted', '') +
-                '. The saved index is current.', '')
-            else if Status <> 200 then Add('sites', S, 'problem', 'The site answered HTTP ' + IntToStr(Status) + ' for its index.',
-                'Check the address with: ' + CommandName + ' site list')
+            if Status = 304 then Add('sites', S, 'ok', IfThen(SiteIsSecure(S), rsSiteAnswersCertIndexCurrent, rsSiteAnswersIndexCurrent), '')
+            else if Status <> 200 then Add('sites', S, 'problem', Format(rsSiteAnsweredHTTP, [Status]), Format(rsCheckAddressWith, [CommandName]))
             else
             begin
               D := nil;
@@ -355,13 +357,11 @@ begin
                 on Exception do D := nil;
               end;
               try
-                if not (D is TJSONObject) then Add('sites', S, 'problem', 'The site answers, but what it sends is not a catalog index.', 'Check the address.')
+                if not (D is TJSONObject) then Add('sites', S, 'problem', rsSiteSendsNoIndex, rsCheckAddress)
                 else if TJSONObject(D).Get('format', 0) <> 1 then
-                  Add('sites', S, 'problem', 'The site sends index format ' + IntToStr(TJSONObject(D).Get('format', 0)) + '. This program reads format 1.',
-                    'Upgrade ' + ProductName + '.')
+                  Add('sites', S, 'problem', Format(rsSiteIndexFormat, [TJSONObject(D).Get('format', 0)]), Format(rsUpgradeProduct, [ProductName]))
                 else
-                  Add('sites', S, 'ok', 'The site answers' + BoolToStr(SiteIsSecure(S), ' and its certificate is accepted', '') + '. Index format 1. A newer index is there.',
-                    'Run: ' + CommandName + ' refresh');
+                  Add('sites', S, 'ok', IfThen(SiteIsSecure(S), rsSiteAnswersCertNewerIndex, rsSiteAnswersNewerIndex), Format(rsRunRefresh, [CommandName]));
               finally
                 D.Free;
               end;
@@ -371,9 +371,9 @@ begin
             begin
               Note := LowerCase(X.Message);
               if (Pos('ssl', Note) > 0) or (Pos('tls', Note) > 0) or (Pos('certificate', Note) > 0) or (Pos('handshake', Note) > 0) then
-                Add('sites', S, 'problem', 'The secure connection failed: ' + X.Message, 'Check the date of this computer and its certificate store.')
+                Add('sites', S, 'problem', Format(rsSecureConnectionFailed, [X.Message]), rsCheckDateAndCertificates)
               else
-                Add('sites', S, 'problem', 'The site cannot be reached: ' + X.Message, 'Check the network and the address.');
+                Add('sites', S, 'problem', Format(rsSiteUnreachable, [X.Message]), rsCheckNetworkAndAddress);
             end;
           end;
         finally
@@ -386,32 +386,32 @@ begin
     // Installations: nothing is run for this.
     Builds := DiscoverBuilds;
     try
-      if Builds.Count = 0 then Add('installations', 'none', 'warning', 'No Lazarus build or compiler was found.', 'Add one with: ' + CommandName + ' builds add --lazarus <dir>');
+      if Builds.Count = 0 then Add('installations', 'none', 'warning', rsNoBuildFound, Format(rsAddBuildWith, [CommandName]));
       for I := 0 to Builds.Count - 1 do
       begin
         B := TBuild(Builds[I]);
         if B.Directory = '' then
         begin
-          if B.CompilerVersion = '' then Add('installations', B.Name, 'ok', 'Compiler, found: ' + B.Source + '. Its version is not known until it is used.', '')
+          if B.CompilerVersion = '' then Add('installations', B.Name, 'ok', Format(rsCompilerFoundVersionUnknown, [B.Source]), '')
           else
-            Add('installations', B.Name, 'ok', 'Compiler ' + B.CompilerVersion + ', found: ' + B.Source + '.', '');
+            Add('installations', B.Name, 'ok', Format(rsCompilerFound, [B.CompilerVersion, B.Source]), '');
           Continue;
         end;
-        Text := 'Lazarus in ' + B.Directory + ', found: ' + B.Source + '. ';
-        if B.Version = '' then Text := Text + 'Lazarus version not known until it is used. '
+        // Whole sentences, one after the other.
+        Text := Format(rsLazarusInFound, [B.Directory, B.Source]) + ' ';
+        if B.Version = '' then Text := Text + rsLazarusVersionUnknown + ' '
         else
-          Text := Text + 'Lazarus ' + B.Version + '. ';
-        if B.CompilerVersion = '' then Text := Text + 'Compiler version not known until it is used.'
+          Text := Text + Format(rsLazarusVersion, [B.Version]) + ' ';
+        if B.CompilerVersion = '' then Text := Text + rsCompilerVersionUnknown
         else
-          Text := Text + 'FPC ' + B.CompilerVersion + '.';
-        if not FileExists(B.Lazbuild) then Add('installations', B.Name, 'problem', Text + ' It has no lazbuild.',
-            'Packages cannot be linked into it. Build lazbuild there, or remove the build.')
-        else if not DirectoryExists(B.Config) then Add('installations', B.Name, 'warning', Text + ' Its config folder ' + B.Config +
-            ' is not there yet.', 'Start that Lazarus once, or lazbuild makes the folder.')
-        else if not CanWrite(B.Config) then Add('installations', B.Name, 'problem', Text + ' Its config folder ' + B.Config + ' cannot be written.',
-            'Package links are kept there. Give yourself write access.')
+          Text := Text + Format(rsFPCVersion, [B.CompilerVersion]);
+        if not FileExists(B.Lazbuild) then Add('installations', B.Name, 'problem', Text + ' ' + rsBuildHasNoLazbuild, rsBuildLinkNoLazbuild)
+        else if not DirectoryExists(B.Config) then Add('installations', B.Name, 'warning', Text + ' ' + Format(rsConfigFolderNotThere, [B.Config]),
+            rsStartLazarusOnce)
+        else if not CanWrite(B.Config) then Add('installations', B.Name, 'problem', Text + ' ' + Format(rsConfigFolderNotWritable, [B.Config]),
+            rsLinksKeptWriteAccess)
         else
-          Add('installations', B.Name, 'ok', Text + ' lazbuild is there and the config folder can be written.', '');
+          Add('installations', B.Name, 'ok', Text + ' ' + rsBuildReady, '');
       end;
     finally
       Builds.Free;
@@ -420,31 +420,29 @@ begin
     if DirectoryExists(Engine.LockFolder) then
     begin
       Owner := LockOwner(Engine.LockFolder);
-      if (Owner > 0) and ProcessAlive(Owner) then Add('locks', 'package lock', 'warning', 'Process ' + IntToStr(Owner) + ' is working on the packages.', 'Wait for it to finish.')
-      else if Owner > 0 then Add('locks', 'package lock', 'problem', 'A lock was left by process ' + IntToStr(Owner) + ', which is gone.', 'Run: ' + CommandName + ' clean')
+      if (Owner > 0) and ProcessAlive(Owner) then Add('locks', 'package lock', 'warning', Format(rsProcessWorksOnPackages, [Owner]), rsWaitForIt)
+      else if Owner > 0 then Add('locks', 'package lock', 'problem', Format(rsLockOfGoneProcess, [Owner]), Format(rsRunClean, [CommandName]))
       else
-        Add('locks', 'package lock', 'problem', 'A lock without an owner lies in ' + Engine.LockFolder + '.', 'Remove that folder after making sure no ' +
-          CommandName + ' is running.');
+        Add('locks', 'package lock', 'problem', Format(rsLockWithoutOwner, [Engine.LockFolder]), Format(rsRemoveLockFolder, [CommandName]));
     end
     else
-      Add('locks', 'package lock', 'ok', 'No package lock is held.', '');
+      Add('locks', 'package lock', 'ok', rsNoPackageLock, '');
     Age := AgeSeconds(StateLockFolder);
-    if Age > 60 then Add('locks', 'settings lock', 'problem', 'A settings lock is ' + IntToStr(Age) + ' seconds old.', 'Run: ' + CommandName + ' clean');
+    if Age > 60 then Add('locks', 'settings lock', 'problem', Format(rsSettingsLockAge, [Age]), Format(rsRunClean, [CommandName]));
     // Reports and what the sites pulled.
     I := UnsentResults;
-    if I > 0 then Add('reports', 'build reports', 'warning', IfThen(I = 1, '1 result is kept and not sent.', IntToStr(I) + ' results are kept and not sent.'),
-        'Send them with: ' + CommandName + ' report')
+    if I > 0 then Add('reports', 'build reports', 'warning', IfThen(I = 1, rsOneResultUnsent, Format(rsResultsUnsent, [I])), Format(rsSendThemWith, [CommandName]))
     else
-      Add('reports', 'build reports', 'ok', 'No result waits to be sent.', '');
+      Add('reports', 'build reports', 'ok', rsNoResultWaits, '');
     Items := Engine.Audit;
     try
       for I := 0 to Items.Count - 1 do
         if Items.Objects[I].Get('kind', '') = 'withdrawn' then
-          Add('withdrawn', Items.Objects[I].Get('name', ''), 'problem', 'Release ' + Items.Objects[I].Get('tag', '') +
-            ' is installed and was withdrawn by its site: ' + WithStop(Items.Objects[I].Get('note', '')), Items.Objects[I].Get('advice', ''))
+          Add('withdrawn', Items.Objects[I].Get('name', ''), 'problem', Format(rsInstalledReleaseWithdrawn, [Items.Objects[I].Get('tag', ''),
+            WithStop(Items.Objects[I].Get('note', ''))]), Items.Objects[I].Get('advice', ''))
         else
-          Add('withdrawn', Items.Objects[I].Get('name', ''), 'warning', 'It is installed and no longer offered by its site.', Items.Objects[I].Get('advice', ''));
-      if Items.Count = 0 then Add('withdrawn', 'installed packages', 'ok', 'Nothing installed is withdrawn or removed, by the saved indexes.', '');
+          Add('withdrawn', Items.Objects[I].Get('name', ''), 'warning', rsInstalledNoLongerOffered, Items.Objects[I].Get('advice', ''));
+      if Items.Count = 0 then Add('withdrawn', 'installed packages', 'ok', rsNothingWithdrawn, '');
     finally
       Items.Free;
     end;

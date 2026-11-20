@@ -204,7 +204,43 @@ function ProviderKey(Build: TBuild): string;
 
 implementation
 
-uses StrUtils, DateUtils, XMLRead, pcReport;
+uses StrUtils, DateUtils, XMLRead, pcReport, pcStrings;
+
+{ Why an entry needs the user's permission as a source, '' when it does not:
+  it is not reviewed, comes from another site, or both, with its program files. }
+function SourceReason(NotReviewed, OtherSite: boolean; Programs: int64): string;
+begin
+  Result := '';
+  if NotReviewed and OtherSite then
+    if Programs = 1 then Result := rsReasonNotReviewedOtherSiteOneProgram
+    else if Programs > 1 then Result := Format(rsReasonNotReviewedOtherSitePrograms, [Programs])
+    else
+      Result := rsReasonNotReviewedOtherSite
+  else if NotReviewed then
+    if Programs = 1 then Result := rsReasonNotReviewedOneProgram
+    else if Programs > 1 then Result := Format(rsReasonNotReviewedPrograms, [Programs])
+    else
+      Result := rsReasonNotReviewed
+  else if OtherSite then
+    if Programs = 1 then Result := rsReasonOtherSiteOneProgram
+    else if Programs > 1 then Result := Format(rsReasonOtherSitePrograms, [Programs])
+    else
+      Result := rsReasonOtherSite;
+end;
+
+{ The log line that says where a requirement comes from. }
+function RequirementFrom(const Package, Name, Key: string; Reviewed: boolean; Others: integer): string;
+begin
+  if Reviewed then
+    if Others = 1 then Result := Format(rsRequirementFromReviewedOneOther, [Package, Name, Key])
+    else if Others > 1 then Result := Format(rsRequirementFromReviewedOthers, [Package, Name, Key, Others])
+    else
+      Result := Format(rsRequirementFromReviewed, [Package, Name, Key])
+  else if Others = 1 then Result := Format(rsRequirementFromUnreviewedOneOther, [Package, Name, Key])
+  else if Others > 1 then Result := Format(rsRequirementFromUnreviewedOthers, [Package, Name, Key, Others])
+  else
+    Result := Format(rsRequirementFromUnreviewed, [Package, Name, Key]);
+end;
 
 function CountMode: string;
 var
@@ -223,7 +259,7 @@ procedure SetCountMode(const Mode: string);
 var
   Settings: TJSONObject;
 begin
-  if (Mode <> 'on') and (Mode <> 'off') and (Mode <> 'ask') then raise EUsage.Create('count-installs is on, off or ask');
+  if (Mode <> 'on') and (Mode <> 'off') and (Mode <> 'ask') then raise EUsage.CreateFmt(rsCountInstallsValues, ['count-installs']);
   Settings := nil;
   LockState;
   try
@@ -442,15 +478,15 @@ begin
   Refused := '';
   Sites := LoadSites;
   try
-    if Sites.Count = 0 then raise EPkgError.Create('No sites configured. Use ' + CommandName + ' site add <url>.');
+    if Sites.Count = 0 then raise EPkgError.CreateFmt(rsNoSitesConfigured, [CommandName + ' site add <url>']);
     for S in Sites do
     begin
       Address := S + '/catalog-index.json';
       if SiteWantsAll(S) then Address := Address + '?scope=all';
       // One request a site.  The saved copy's ETag lets the site answer that nothing changed.
-      if FileExists(CacheFile(S)) then LogAs(lkCommand, 'GET ' + Address + ' with the ETag of the saved copy')
+      if FileExists(CacheFile(S)) then LogAs(lkCommand, Format(rsGetWithSavedETag, [Address]))
       else
-        LogAs(lkCommand, 'GET ' + Address + ', no saved copy yet');
+        LogAs(lkCommand, Format(rsGetNoSavedCopy, [Address]));
       // A site whose index is refused does not keep the others from being read.
       if not DryRun then
       try
@@ -509,13 +545,13 @@ begin
         Status := RunCommand(Build.Lazbuild, Args, Output, '', 0, CompilerFolder(Build));
       // A program that lazbuild started was blocked by an antivirus: said as such.
       if (Status <> 0) and AntivirusOutput(Output) then
-        raise ELazbuild.Create(AntivirusName + ' blocked a program while lazbuild worked on ' + ExtractFileName(Filename) + ': it may carry malware.' + AntivirusMore);
+        raise ELazbuild.CreateAntivirus(ahBlocked, Format(rsBlockedWhileLazbuild, [AntivirusName, ExtractFileName(Filename)]) + AntivirusMore);
       if Status <> 0 then
       begin
         // The log has the output already: the message names the error.
-        if PassOutput then Failure := ELazbuild.CreateFmt('lazbuild failed with exit code %d: %s', [Status, ToolFailure(Output)])
+        if PassOutput then Failure := ELazbuild.CreateFmt(rsLazbuildFailedWith, [Status, ToolFailure(Output)])
         else
-          Failure := ELazbuild.CreateFmt('lazbuild failed with exit code %d:%s%s', [Status, LineEnding, Output]);
+          Failure := ELazbuild.CreateFmt(rsLazbuildFailedOutput, [Status, LineEnding, Output]);
         Failure.Output := Output;
         raise Failure;
       end;
@@ -541,7 +577,7 @@ begin
     Exit;
   end;
   CheckNoLinks(Store.Root);
-  if not ForceDirectories(Store.Root) then raise EPkgError.Create('Cannot create packages root');
+  if not ForceDirectories(Store.Root) then raise EPkgError.Create(rsCannotCreatePackagesRoot);
   FAdded.Clear;
   if not MakeLock(LockFolder) then
   begin
@@ -549,7 +585,7 @@ begin
     Owner := LockOwner(LockFolder);
     if (Owner > 0) and not ProcessAlive(Owner) then
     begin
-      Log('Took over the package lock of a program that has stopped (process ' + IntToStr(Owner) + ').');
+      Log(Format(rsTookOverLock, [Owner]));
       DropLock(LockFolder);
       if MakeLock(LockFolder) then
       begin
@@ -557,9 +593,9 @@ begin
         Exit;
       end;
     end;
-    if Owner > 0 then raise EPkgError.Create('Package operation lock exists: ' + LockFolder + '. Process ' + IntToStr(Owner) + ' is working on the packages.')
+    if Owner > 0 then raise EPkgError.CreateFmt(rsLockExistsProcess, [LockFolder, Owner])
     else
-      raise EPkgError.Create('Package operation lock exists: ' + LockFolder + '. Remove it only after the other operation has stopped.');
+      raise EPkgError.CreateFmt(rsLockExists, [LockFolder]);
   end;
   FMutationDepth := 1;
 end;
@@ -569,7 +605,7 @@ begin
   if DryRun then Exit;
   Dec(FMutationDepth);
   if FMutationDepth > 0 then Exit;
-  if not DropLock(LockFolder) then Log('Could not remove operation lock: ' + LockFolder);
+  if not DropLock(LockFolder) then Log(Format(rsCouldNotRemoveLock, [LockFolder]));
 end;
 
 procedure TBroker.Install(E: TCatalogEntry; Build: TBuild; const Options: TInstallOptions);
@@ -648,7 +684,8 @@ var
   Folder, S: string;
 
 // The package files that requirements name, and the ones those name.
-  procedure Reach(const Filename, Why: string);
+// Required: Owner is a package file that requires this one, else the package's name.
+  procedure Reach(const Filename, Owner: string; Required: boolean);
   var
     More: TStringList;
     M: string;
@@ -658,13 +695,16 @@ var
       try
         LPKDefaultFiles(Filename, More);
       except
-        on X: EXMLReadError do raise EPkgError.Create('The package file ' + Why + ' cannot be read: ' + Filename + ': ' + Printable(X.Message));
+        on X: EXMLReadError do
+          if Required then raise EPkgError.CreateFmt(rsRequiredPackageFileUnreadable, [Owner, Filename, Printable(X.Message)])
+          else
+            raise EPkgError.CreateFmt(rsPackageFileUnreadable, [Owner, Filename, Printable(X.Message)]);
       end;
       for M in More do
         if FileExists(M) and (Reached.IndexOf(M) < 0) then
         begin
           Reached.Add(M);
-          Reach(M, 'that ' + ExtractFileName(Filename) + ' requires');
+          Reach(M, ExtractFileName(Filename), True);
         end;
     finally
       More.Free;
@@ -686,7 +726,7 @@ var
       Exit;
     end;
     Files.Add(Filename);
-    Reach(Filename, 'of ' + Name);
+    Reach(Filename, Name, False);
     AddLPKReview(Filename, Name, Inside, Result);
     Needs := TStringList.Create;
     try
@@ -744,8 +784,8 @@ begin
               on X: EXMLReadError do
               begin
                 // A template or a broken file nothing planned leads to.
-                if Reached.IndexOf(S) >= 0 then raise EPkgError.Create('A package file that a planned package requires cannot be read: ' + S + ': ' + Printable(X.Message));
-                Log('Skipped a package file that could not be read: ' + StringReplace(Copy(S, Length(Folder) + 2, MaxInt), PathDelim, '/', [rfReplaceAll]));
+                if Reached.IndexOf(S) >= 0 then raise EPkgError.CreateFmt(rsPlannedRequirementUnreadable, [S, Printable(X.Message)]);
+                Log(Format(rsSkippedUnreadablePackageFile, [StringReplace(Copy(S, Length(Folder) + 2, MaxInt), PathDelim, '/', [rfReplaceAll])]));
               end;
             end;
           end;
@@ -775,37 +815,39 @@ begin
     FPlan.Add('build_commands', Commands.Clone);
     FPlan.Add('build_commands_checked', Checked);
   end;
-  if not Checked then Log('Build commands inside package files are checked after the download.');
+  if not Checked then Log(rsBuildCommandsCheckedLater);
   Needed := 0;
   for I := 0 to Commands.Count - 1 do if Commands.Objects[I].Get('consent', False) then Inc(Needed);
   if Commands.Count = 0 then Exit;
   if Build = nil then
   begin
-    if Needed = 1 then Log('The package files name 1 build command. A compiler-only install never runs it.')
-    else if Needed > 1 then Log('The package files name ' + IntToStr(Needed) + ' build commands. A compiler-only install never runs them.');
+    if Needed = 1 then Log(rsOneBuildCommandCompilerOnly)
+    else if Needed > 1 then Log(Format(rsBuildCommandsCompilerOnly, [Needed]));
     Exit;
   end;
   for I := 0 to Commands.Count - 1 do
   begin
     O := Commands.Objects[I];
-    if O.Get('kind', '') = 'command' then
-      Log('Build command in ' + O.Get('package', '') + ', run ' + O.Get('when', '') + ' compiling (' + O.Get('file', '') + '): ' + O.Get('text', ''))
+    if (O.Get('kind', '') = 'command') and (O.Get('when', '') = 'after') then
+      Log(Format(rsBuildCommandAfter, [O.Get('package', ''), O.Get('file', ''), O.Get('text', '')]))
+    else if O.Get('kind', '') = 'command' then
+      Log(Format(rsBuildCommandBefore, [O.Get('package', ''), O.Get('file', ''), O.Get('text', '')]))
     else if O.Get('kind', '') = 'compiler' then
-      Log('Compiler program named by ' + O.Get('package', '') + ', run in place of the compiler (' + O.Get('file', '') + '): ' + O.Get('text', ''))
+      Log(Format(rsCompilerProgramNamed, [O.Get('package', ''), O.Get('file', ''), O.Get('text', '')]))
     else if O.Get('kind', '') = 'conditionals' then
-      Log('Build macros in ' + O.Get('package', '') + ', which can add compiler options (' + O.Get('file', '') + '): ' + O.Get('text', ''))
+      Log(Format(rsBuildMacros, [O.Get('package', ''), O.Get('file', ''), O.Get('text', '')]))
     else
-      Log('Compiler options in ' + O.Get('package', '') + ' (' + O.Get('file', '') + '): ' + O.Get('text', ''));
+      Log(Format(rsCompilerOptionsIn, [O.Get('package', ''), O.Get('file', ''), O.Get('text', '')]));
   end;
   if Needed = 0 then Exit;
   if not (Options.Compile or Options.InstallIDE) then
   begin
-    Log('Nothing is compiled now. Lazarus runs these commands when it compiles the package.');
+    Log(rsNothingCompiledNow);
     Exit;
   end;
   if Options.DryRun or Options.AllowCommands then Exit;
   if not Assigned(OnConfirmCommands) or not OnConfirmCommands(Commands) then
-    raise EPkgError.Create('The build commands were not allowed, so nothing was linked or compiled. Allow them with --allow-commands.');
+    raise EPkgError.CreateFmt(rsBuildCommandsNotAllowed, ['--allow-commands']);
 end;
 
 { Names the planned entries the site has not reviewed and those from
@@ -827,26 +869,20 @@ begin
       if E.Site = UnlistedSite then Continue;
       // The user chose this project for a requirement, by name or by an earlier answer.
       if (E <> Wanted) and (FChosen.IndexOf(E) >= 0) then Continue;
-      if not E.Offered then Reason := 'not reviewed by its site';
-      if (Wanted <> nil) and (E.Site <> Wanted.Site) then
-      begin
-        if Reason <> '' then Reason := Reason + ', ';
-        Reason := Reason + 'from another site';
-      end;
+      Reason := SourceReason(not E.Offered, (Wanted <> nil) and (E.Site <> Wanted.Site), E.Programs);
       if Reason = '' then Continue;
-      if E.Programs > 0 then Reason := Reason + ', contains ' + ProgramCount(E.Programs);
       Items.Add(TJSONObject.Create(['name', E.Name, 'site', E.Site, 'key', E.Key, 'reason', Reason, 'dependency', E <> Wanted, 'asked',
         (E = Wanted) and Options.WantedAsked]));
-      if E = Wanted then Log(E.Name + ' is ' + Reason + ' [' + E.Identity + ']')
+      if E = Wanted then Log(Format(rsEntryIs, [E.Name, Reason, E.Identity]))
       else
-        Log('The dependency ' + E.Name + ' is ' + Reason + ' [' + E.Identity + ']');
+        Log(Format(rsDependencyIs, [E.Name, Reason, E.Identity]));
     end;
     if FPlan <> nil then FPlan.Add('needs_confirmation', Items.Clone);
     // The caller may have asked about the wanted entry itself already.
     for I := Items.Count - 1 downto 0 do if Items.Objects[I].Get('asked', False) then Items.Delete(I);
     if (Items.Count = 0) or Options.DryRun or Options.AllowUnreviewed then Exit;
     if not Assigned(OnConfirmSources) or not OnConfirmSources(Items) then
-      raise EPkgError.Create('Entries that are not reviewed or come from another site were not allowed, so nothing was fetched. ' + 'Allow them with --allow-unreviewed.');
+      raise EPkgError.CreateFmt(rsSourcesNotAllowed, ['--allow-unreviewed']);
   finally
     Items.Free;
   end;
@@ -857,8 +893,8 @@ function TBroker.KnownFor(Build: TBuild; const Options: TInstallOptions): TObjec
 var
   Compiler: TBuild;
 begin
-  if (Build = nil) and (Options.Compile or Options.InstallIDE) then raise EUsage.Create('--compile and --install-ide require a Lazarus build');
-  if (Build <> nil) and (Build.Directory = '') then raise EUsage.Create('Choose a Lazarus build or use --fpc');
+  if (Build = nil) and (Options.Compile or Options.InstallIDE) then raise EUsage.CreateFmt(rsCompileNeedsBuild, ['--compile', '--install-ide']);
+  if (Build <> nil) and (Build.Directory = '') then raise EUsage.CreateFmt(rsChooseBuildOrFpc, ['--fpc']);
   // The build was chosen as the target: its own programs may be asked now.
   if (Build <> nil) and not Options.DryRun then AskBuild(Build);
   if Build <> nil then Result := Build.Inventory(Store.Root)
@@ -882,7 +918,7 @@ var
   I, J: integer;
   O, C, Item: TJSONObject;
   Candidates: TJSONArray;
-  Package, List, Chosen, Words, Tested, Whose: string;
+  Package, List, Chosen, Words, Tested: string;
   Known: boolean;
 begin
   Again := False;
@@ -897,17 +933,12 @@ begin
       for J := 0 to O.Arrays['unusable'].Count - 1 do
       begin
         C := O.Arrays['unusable'].Objects[J];
-        Log('Requirement ' + Package + ': ' + C.Get('name', '') + ' (' + C.Get('key', '') + ') is not offered, as ' + C.Get('problem', ''));
+        Log(Format(rsRequirementNotOffered, [Package, C.Get('name', ''), C.Get('key', ''), C.Get('problem', '')]));
       end;
     // Applications carry copies: their own permission does not cover them.
-    if O.Get('application', False) then Whose := 'only applications carry it'
-    else
-      Whose := 'only projects their site has not reviewed carry it';
     if Options.AllowUnreviewed and not O.Get('application', False) then
     begin
-      LogAs(lkWarning, 'Requirement ' + Package + ': only projects their site has not reviewed carry it. Taking ' + O.Get('name', '') +
-        ' (' + O.Get('key', '') + '), the first in the usual order because ' + O.Get('reason', '') + ', since packages that are not reviewed are allowed' +
-        Hint(' (--allow-unreviewed)') + '.');
+      LogAs(lkWarning, Format(rsRequirementTakingFirst, [Package, O.Get('name', ''), O.Get('key', ''), O.Get('reason', ''), Hint(' (--allow-unreviewed)')]));
       Continue;
     end;
     // The candidates, as the question and the refusal list them.
@@ -916,46 +947,51 @@ begin
     begin
       C := Candidates.Objects[J];
       Tested := C.Get('tested', 'untested');
-      if Tested = 'works' then Tested := 'builds with this installation'
-      else if Tested = 'fails' then Tested := 'fails with this installation'
-      else if Build = nil then Tested := 'not tested'
+      // One row of fields: each is a phrase of its own.
+      if Tested = 'works' then Tested := rsFieldBuildsHere
+      else if Tested = 'fails' then Tested := rsFieldFailsHere
+      else if Build = nil then Tested := rsFieldNotTested
       else
-        Tested := 'not tested with this installation';
-      Words := '  ' + C.Get('key', '') + '  ' + C.Get('name', '') + '  ' + IntToStr(C.Get('stars', int64(0))) + ' stars  ' + Tested + '  ';
-      if C.Get('named', False) then Words := Words + 'named for the package'
+        Tested := rsFieldNotTestedHere;
+      Words := '  ' + C.Get('key', '') + '  ' + C.Get('name', '') + '  ' + Format(rsFieldStars, [C.Get('stars', int64(0))]) + '  ' + Tested + '  ';
+      if C.Get('named', False) then Words := Words + rsFieldNamedForPackage
       else
-        Words := Words + 'carries a copy';
-      if C.Get('application', False) then Words := Words + '  an application';
-      if C.Get('programs', int64(0)) > 0 then Words := Words + '  contains ' + ProgramCount(C.Get('programs', int64(0)));
-      if J = 0 then Words := Words + '  (first in the usual order)';
+        Words := Words + rsFieldCarriesCopy;
+      if C.Get('application', False) then Words := Words + '  ' + rsFieldApplication;
+      if C.Get('programs', int64(0)) = 1 then Words := Words + '  ' + rsFieldOneProgramFile
+      else if C.Get('programs', int64(0)) > 1 then Words := Words + '  ' + Format(rsFieldProgramFiles, [C.Get('programs', int64(0))]);
+      if J = 0 then Words := Words + '  ' + rsFieldFirstInOrder;
       List := List + LineEnding + Words;
     end;
     if Options.DryRun then
     begin
       if FPlan <> nil then FPlan.Arrays['provider_questions'].Add(O.Clone);
-      LogAs(lkWarning, 'Requirement ' + Package + ': ' + Whose + '. An install asks which one to take:' + List);
+      if O.Get('application', False) then LogAs(lkWarning, Format(rsRequirementOnlyAppsAsk, [Package, List]))
+      else
+        LogAs(lkWarning, Format(rsRequirementOnlyUnreviewedAsk, [Package, List]));
       Continue;
     end;
     if not Assigned(OnChooseProvider) then
     begin
       if O.Get('application', False) then
-        Words := 'Only applications carry ' + Package + ', which ' + E.Name + ' needs, and their package files are mostly copies of other projects''. '
+      begin
+        Words := Format(rsOnlyAppsCarryNothingFetched, [Package, E.Name, List]);
+        Tested := Format(rsNameOneProvider, ['--provider ' + Package + '=<key>', '--provider ' + Package + '=' + Candidates.Objects[0].Get('key', '')]);
+      end
       else
-        Words := 'Only projects their site has not reviewed carry ' + Package + ', which ' + E.Name + ' needs. ';
-      if O.Get('application', False) then
-        Tested := 'Name one with --provider ' + Package + '=<key>, for example --provider ' + Package + '=' + Candidates.Objects[0].Get('key', '') +
-          '. The choice is kept for this installation.'
-      else
-        Tested := 'Name one with --provider ' + Package + '=<key>, for example --provider ' + Package + '=' + Candidates.Objects[0].Get('key', '') +
-          ', or take the first with --allow-unreviewed. The choice is kept for this installation.';
-      raise EPkgError.Create(Words + 'Nothing was fetched or linked. The projects:' + List + LineEnding + Hint(Tested, 'Choose one of them.'));
+      begin
+        Words := Format(rsOnlyUnreviewedCarryNothingFetched, [Package, E.Name, List]);
+        Tested := Format(rsNameOneProviderOrFirst, ['--provider ' + Package + '=<key>', '--provider ' + Package + '=' +
+          Candidates.Objects[0].Get('key', ''), '--allow-unreviewed']);
+      end;
+      raise EPkgError.Create(Words + LineEnding + Hint(Tested, rsChooseOneOfThem));
     end;
     // The installation goes with the question: an update asks for each installation in turn.
     Item := TJSONObject.Create(['package', Package, 'entry', E.Name, 'entry_identity', E.Identity, 'installation', ProviderKey(Build),
       'application', O.Get('application', False), 'candidates', Candidates.Clone]);
     try
       if not OnChooseProvider(Item, Chosen) then
-        raise EPkgError.Create('No project was chosen for ' + Package + ', so nothing was fetched or linked.');
+        raise EPkgError.CreateFmt(rsNoProjectChosen, [Package]);
     finally
       Item.Free;
     end;
@@ -966,10 +1002,10 @@ begin
         Chosen := Candidates.Objects[J].Get('identity', '');
         Known := True;
       end;
-    if not Known then raise EPkgError.Create('No project of the list was chosen for ' + Package + ', so nothing was fetched or linked.');
+    if not Known then raise EPkgError.CreateFmt(rsNoListedProjectChosen, [Package]);
     SaveProvider(Build, Package, Chosen);
     Saved.Values[Package] := Chosen;
-    Log('Requirement ' + Package + ': you chose ' + Chosen + '. It is kept for this installation.');
+    Log(Format(rsRequirementYouChose, [Package, Chosen]));
     Again := True;
     Exit;
   end;
@@ -1006,7 +1042,7 @@ begin
         Plan := Resolve(Catalog, E, Known, Options.Package, Skipped, Build = nil, Names, Build, Widgetset, Overrides, Choices, Saved);
         SettleProviders(E, Build, Options, Choices, Saved, Again);
       until not Again;
-      for I := 0 to Skipped.Count - 1 do Log('Left out: ' + Skipped[I]);
+      for I := 0 to Skipped.Count - 1 do Log(Format(rsLeftOut, [Skipped[I]]));
       // Where each requirement comes from, and whether that project is reviewed.
       Have := '';
       for I := 0 to Choices.Count - 1 do
@@ -1020,21 +1056,17 @@ begin
         end;
         if O.Get('from', '') = 'project' then
         begin
-          Log('Requirement ' + O.Get('package', '') + ': comes with ' + E.Name + '.');
+          Log(Format(rsRequirementComesWith, [O.Get('package', ''), E.Name]));
           Continue;
         end;
-        Words := 'Requirement ' + O.Get('package', '') + ': from ' + O.Get('name', '') + ' (' + O.Get('key', '') + '), ';
-        if O.Get('reviewed', False) then Words := Words + 'reviewed by its site'
-        else
-          Words := Words + 'not reviewed by its site';
-        if O.Get('others', 0) > 0 then Words := Words + '; ' + OthersText(O.Get('others', 0));
+        Words := RequirementFrom(O.Get('package', ''), O.Get('name', ''), O.Get('key', ''), O.Get('reviewed', False), O.Get('others', 0));
         How := O.Get('how', '');
-        if How = 'you' then Words := Words + '. You named it.'
-        else if How = 'saved' then Words := Words + '. You chose it for this installation before.'
+        if How = 'you' then Words := Words + ' ' + rsYouNamedIt
+        else if How = 'saved' then Words := Words + ' ' + rsYouChoseItBefore
         else
         begin
-          Words := Words + '. Chosen because ' + O.Get('reason', '') + '.';
-          if O.Get('others', 0) > 0 then Words := Words + Hint(' Name another with --provider ' + O.Get('package', '') + '=<key>');
+          Words := Words + ' ' + Format(rsChosenBecause, [O.Get('reason', '')]);
+          if O.Get('others', 0) > 0 then Words := Words + Hint(' ' + Format(rsNameAnotherProvider, ['--provider ' + O.Get('package', '') + '=<key>']));
         end;
         // The rest of the log follows the choice: its entry is not asked about as a source.
         if (How = 'you') or (How = 'saved') or (O.Get('ask', False) and Options.DryRun) then
@@ -1045,7 +1077,7 @@ begin
         if not O.Get('ask', False) then Log(Words);
         if FPlan <> nil then FPlan.Arrays['provider_choices'].Add(O.Clone);
       end;
-      if Have <> '' then Log('Requirements this installation has already: ' + Have + '.');
+      if Have <> '' then Log(Format(rsRequirementsPresent, [Have]));
       if FPlan <> nil then FPlan.Add('requirements', Choices.Clone);
       LogTheirs(Plan, Known);
     finally
@@ -1084,7 +1116,7 @@ begin
           K := TKnownPackage(Known[J]);
           if not SameText(K.Name, R.Name) or K.Shipped or not K.Linked or not FileExists(K.Filename) or PathInside(Store.Root, K.Filename) then Continue;
           Told.Add(LowerCase(R.Name));
-          Log(K.Name + ' is already in this Lazarus, from ' + K.Filename + ': used as it is.');
+          Log(Format(rsAlreadyInLazarus, [K.Name, K.Filename]));
           Break;
         end;
       end;
@@ -1126,7 +1158,7 @@ begin
       Leave := False;
       if Shipped then
       begin
-        Log(P.Name + ' ships with this Lazarus. The catalog''s copy is not linked in its place.');
+        Log(Format(rsShipsWithLazarus, [P.Name]));
         Leave := True;
       end
       else if Theirs <> nil then
@@ -1134,11 +1166,11 @@ begin
         Item := TJSONObject.Create(['package', P.Name, 'version', Theirs.Version, 'path', Theirs.Filename, 'new_version', P.Version,
           'new_file', PackageFile(P), 'entry', P.Entry.Name]);
         try
-          Log('This Lazarus already has ' + P.Name + ' ' + Theirs.Version + ' from ' + Theirs.Filename + '. The catalog''s copy would take the place of that link.');
+          Log(Format(rsLazarusHasLink, [P.Name, Theirs.Version, Theirs.Filename]));
           if FPlan <> nil then FPlan.Arrays['replaces_link'].Add(Item.Clone);
           // A dry run shows what a yes would do.
           if not (Options.DryRun or Options.ReplaceLinks) then Leave := not (Assigned(OnConfirmReplace) and OnConfirmReplace(Item));
-          if Leave then Log('Left as it is: ' + P.Name + ' stays linked from ' + Theirs.Filename + '.' + Hint(' --replace-links would link the catalog''s copy.'));
+          if Leave then Log(Format(rsLeftLinked, [P.Name, Theirs.Filename]) + Hint(' ' + Format(rsReplaceLinksWould, ['--replace-links'])));
         finally
           Item.Free;
         end;
@@ -1176,21 +1208,20 @@ begin
     Entry := TCatalogEntry(Plan.Entries[I]);
     if Catalog.IsWithdrawn(Entry.Site, Entry.Key, Entry.Commit, Note, Since) then
     begin
-      if Note = '' then Note := 'no reason given';
+      if Note = '' then Note := rsNoReasonGiven;
       if FPlan <> nil then
         FPlan.Arrays['withdrawn'].Add(TJSONObject.Create(['name', Entry.Name, 'site', Entry.Site, 'key', Entry.Key, 'tag', Entry.Tag,
           'commit', Entry.Commit, 'note', Note, 'when', Since]));
-      if Options.AllowWithdrawn then LogAs(lkWarning, 'Warning: release ' + Entry.Tag + ' of ' + Entry.Name + ' was withdrawn by its site (' +
-          WithoutStop(Note) + '). Installed because it was allowed.')
-      else if Options.DryRun then LogAs(lkWarning, 'Refused when run: release ' + Entry.Tag + ' of ' + Entry.Name + ' was withdrawn by its site (' + WithoutStop(Note) + ').')
+      if Options.AllowWithdrawn then LogAs(lkWarning, Format(rsWithdrawnInstalledAnyway, [Entry.Tag, Entry.Name, WithoutStop(Note)]))
+      else if Options.DryRun then LogAs(lkWarning, Format(rsWithdrawnRefusedWhenRun, [Entry.Tag, Entry.Name, WithoutStop(Note)]))
       else
-        raise EPkgError.Create('Release ' + Entry.Tag + ' of ' + Entry.Name + ' was withdrawn by its site: ' + WithStop(Note) +
-          ' Nothing was installed.' + Hint(' Run refresh and install again for a newer release, or see: ' + CommandName + ' versions ' + Entry.Name));
+        raise EPkgError.Create(Format(rsWithdrawnNothingInstalled, [Entry.Tag, Entry.Name, WithStop(Note)]) + Hint(' ' +
+          Format(rsRefreshOrSeeVersions, ['refresh', CommandName + ' versions ' + Entry.Name])));
     end;
   end;
   if Plan.Packages.Count = 0 then
   begin
-    Log('Nothing to do: every package of the plan stays as it is.');
+    Log(rsNothingToDo);
     NothingDone := True;
     Exit;
   end;
@@ -1202,11 +1233,11 @@ begin
     begin
       Entry := TCatalogEntry(Plan.Entries[I]);
       Folder := Store.EntryFolder(Entry);
-      if DirectoryExists(Folder) then Log('Use ' + Trim(Entry.Name + ' ' + Entry.Tag) + ', which is unpacked in ' + Folder)
+      if DirectoryExists(Folder) then Log(Format(rsUseUnpacked, [Trim(Entry.Name + ' ' + Entry.Tag), Folder]))
       else
-        Log('Download ' + Entry.ZipURL + ' (' + IntToStr(Entry.Size) + ' bytes), check its SHA-256 ' + Entry.SHA256 + ', unpack it into ' + Folder);
+        Log(Format(rsDownloadCheckUnpack, [Entry.ZipURL, Entry.Size, Entry.SHA256, Folder]));
       if not DirectoryExists(Folder) and (Entry.Upstream <> '') and (Entry.Upstream <> Entry.ZipURL) then
-        Log('  When the site''s copy cannot be had: ' + Entry.Upstream);
+        Log('  ' + Format(rsWhenSiteCopyFails, [Entry.Upstream]));
       if FPlan <> nil then
         FPlan.Arrays['entries'].Add(TJSONObject.Create(['name', Entry.Name, 'site', Entry.Site, 'key', Entry.Key, 'commit', Entry.Commit,
           'zip', Entry.ZipURL, 'upstream', Entry.Upstream, 'size', Entry.Size, 'sha256', Entry.SHA256, 'folder', Folder, 'downloaded', DirectoryExists(Folder)]));
@@ -1215,7 +1246,7 @@ begin
       for I := 0 to Plan.Packages.Count - 1 do
       begin
         P := TCatalogPackage(Plan.Packages[I]);
-        FPlan.Arrays['packages'].Add(TJSONObject.Create(['name', P.Name, 'version', P.Version, 'kind', KindName(P.Kind), 'file', PackageFile(P)]));
+        FPlan.Arrays['packages'].Add(TJSONObject.Create(['name', P.Name, 'version', P.Version, 'kind', KindCode(P.Kind), 'file', PackageFile(P)]));
       end;
     // Fetch all archives before changing a build's links.  One from outside a catalog is unpacked already.
     if not Options.DryRun then
@@ -1231,7 +1262,7 @@ begin
           P := TCatalogPackage(Plan.Packages[I]);
           Filename := PackageFile(P);
           CheckNoLinks(Filename);
-          if not FileExists(Filename) then raise EPkgError.Create('Package file missing from archive: ' + Filename);
+          if not FileExists(Filename) then raise EPkgError.CreateFmt(rsPackageFileMissingFromArchive, [Filename]);
           if Build = nil then AddLPKPaths(Filename, Store.EntryFolder(P.Entry), Lines, Notes);
         end;
       finally
@@ -1275,7 +1306,7 @@ begin
     end;
     if Build = nil then
     begin
-      Log('Write ' + Store.Root + PathDelim + 'fpc-units.cfg from selected package search paths');
+      Log(Format(rsWriteCompilerConfig, [Store.Root + PathDelim + 'fpc-units.cfg']));
       if not Options.DryRun then Store.WriteCompilerConfig
       else
         Log('#INCLUDE ' + Store.Root + PathDelim + 'fpc-units.cfg');
@@ -1584,13 +1615,13 @@ begin
       try
         if Store.IsReferenced(Folder, Builds) then
         begin
-          Log('Retain ' + Folder + ': a Lazarus build still links to these files.');
+          Log(Format(rsRetainFolder, [Folder]));
           Exit;
         end;
       finally
         Builds.Free;
       end;
-      Log('Delete unused package folder ' + Folder);
+      Log(Format(rsDeleteUnusedFolder, [Folder]));
       if not DryRun then
       begin
         DeleteTree(Folder);
@@ -1600,7 +1631,7 @@ begin
     end
     else
     begin
-      Log('Save remaining package users in ' + ManifestFile);
+      Log(Format(rsSaveRemainingUsers, [ManifestFile]));
       if not DryRun then WriteJSON(ManifestFile, O);
     end;
   finally
@@ -1697,16 +1728,17 @@ begin
           if InIDE then
           begin
             Retained.Values[U.Get('package', '')] := 'ide';
-            LogAs(lkWarning, 'Kept: ' + U.Get('package', '') + ' is installed in the IDE of that Lazarus. In Lazarus, choose Package, ' +
-              'Install/Uninstall Packages..., select ' + U.Get('package', '') + ' in the list "Install", press "Uninstall selection", ' +
-              'then "Rebuild IDE". After that, remove its link under Package, Package Links..., then ' + Hint('run remove again.', 'press Remove again.'));
+            if Hints then LogAs(lkWarning, Format(rsKeptInIDERunRemove, [U.Get('package', ''), U.Get('package', ''), 'remove']))
+            else
+              LogAs(lkWarning, Format(rsKeptInIDEPressRemove, [U.Get('package', ''), U.Get('package', '')]));
             Continue;
           end;
           if Linked then
           begin
             Retained.Values[U.Get('package', '')] := 'link';
-            LogAs(lkWarning, 'Kept: that Lazarus still links ' + U.Get('package', '') + '. In Lazarus, choose Package, Package Links..., tick ' +
-              U.Get('package', '') + ', press "Delete selected", then ' + Hint('run remove again.', 'press Remove again.'));
+            if Hints then LogAs(lkWarning, Format(rsKeptLinkedRunRemove, [U.Get('package', ''), U.Get('package', ''), 'remove']))
+            else
+              LogAs(lkWarning, Format(rsKeptLinkedPressRemove, [U.Get('package', ''), U.Get('package', '')]));
             Continue;
           end;
           RetireUse(S, U.Get('id', ''), U.Get('package', ''), DryRun);
@@ -1716,8 +1748,8 @@ begin
         D.Free;
       end;
     end;
-    if not Found then raise EPkgError.Create('No matching managed installation: ' + Name);
-    Log('Regenerate ' + Store.Root + PathDelim + 'fpc-units.cfg from remaining compiler selections');
+    if not Found then raise EPkgError.CreateFmt(rsNoMatchingInstallation, [Name]);
+    Log(Format(rsRegenerateFromRemaining, [Store.Root + PathDelim + 'fpc-units.cfg']));
     if not DryRun then Store.WriteCompilerConfig;
   finally
     Files.Free;
@@ -1747,7 +1779,7 @@ begin
       if (Name <> '') and not SameText(Name, Row.Get('name', '')) and (Name <> Row.Get('key', '')) and (Name <> Row.Get('site', '') + '|' + Row.Get('key', '')) then Continue;
       if Row.Get('held', False) then
       begin
-        Log(Row.Get('name', '') + ' is held and stays at ' + Row.Get('installed_tag', '') + '.' + Hint(' Release it with: ' + CommandName + ' unhold ' + Row.Get('name', '')));
+        Log(Format(rsHeldStaysAt, [Row.Get('name', ''), Row.Get('installed_tag', '')]) + Hint(' ' + Format(rsReleaseItWith, [CommandName + ' unhold ' + Row.Get('name', '')])));
         Continue;
       end;
       Matched := True;
@@ -1796,10 +1828,10 @@ begin
         D.Free;
       end;
     end;
-    if not Matched then Log('No newer releases found.');
+    if not Matched then Log(rsNoNewerReleases);
     if Matched then
     begin
-      Log('Regenerate ' + Store.Root + PathDelim + 'fpc-units.cfg after retiring old uses');
+      Log(Format(rsRegenerateAfterRetiring, [Store.Root + PathDelim + 'fpc-units.cfg']));
       if not Options.DryRun then Store.WriteCompilerConfig;
     end;
   finally
@@ -1829,12 +1861,11 @@ begin
           if Catalog.IsWithdrawn(O.Get('site', ''), O.Get('key', ''), O.Get('commit', ''), Note, Since) then
             Result.Add(TJSONObject.Create(['kind', 'withdrawn', 'name', Name, 'site', O.Get('site', ''), 'key', O.Get('key', ''), 'tag',
               O.Get('tag', ''), 'commit', O.Get('commit', ''), 'note', Note, 'when', Since, 'folder', ExtractFileDir(S), 'manifest', S,
-              'advice', 'Run "' + CommandName + ' update ' + Name + '" after a refresh for a newer release, pick another with "' +
-              CommandName + ' versions ' + Name + '", or remove it with "' + CommandName + ' remove ' + Name + '".']));
+              'advice', Format(rsWithdrawnAdvice, [CommandName + ' update ' + Name, CommandName + ' versions ' + Name, CommandName + ' remove ' + Name])]));
           if Catalog.IsRemoved(O.Get('site', ''), O.Get('key', '')) then
             Result.Add(TJSONObject.Create(['kind', 'removed', 'name', Name, 'site', O.Get('site', ''), 'key', O.Get('key', ''), 'tag',
               O.Get('tag', ''), 'commit', O.Get('commit', ''), 'note', '', 'when', '', 'folder', ExtractFileDir(S), 'manifest', S, 'advice',
-              'What is installed keeps working and gets no updates. Remove it with "' + CommandName + ' remove ' + Name + '" if you no longer want it.']));
+              Format(rsRemovedAdvice, [CommandName + ' remove ' + Name])]));
         finally
           D.Free;
         end;
@@ -1863,11 +1894,11 @@ begin
       if O.Get('kind', '') = 'withdrawn' then
       begin
         Note := O.Get('note', '');
-        if Note = '' then Note := 'no reason given';
-        LogAs(lkWarning, 'Warning: ' + O.Get('name', '') + ' ' + O.Get('tag', '') + ' is installed and was withdrawn by its site: ' + WithStop(Note) + ' ' + O.Get('advice', ''));
+        if Note = '' then Note := rsNoReasonGiven;
+        LogAs(lkWarning, Format(rsWarningInstalledWithdrawn, [O.Get('name', ''), O.Get('tag', ''), WithStop(Note)]) + ' ' + O.Get('advice', ''));
       end
       else
-        LogAs(lkWarning, 'Warning: ' + O.Get('name', '') + ' is installed and is no longer offered by its site. ' + O.Get('advice', ''));
+        LogAs(lkWarning, Format(rsWarningInstalledNotOffered, [O.Get('name', '')]) + ' ' + O.Get('advice', ''));
     end;
   finally
     Items.Free;
@@ -1934,7 +1965,7 @@ var
   C: char;
   Hex: boolean;
 begin
-  if (Ref = '') or HasControls(Ref) then raise EUsage.Create('Name a release by its tag or the start of its commit');
+  if (Ref = '') or HasControls(Ref) then raise EUsage.Create(rsNameARelease);
   Hex := Length(Ref) >= 7;
   for C in Ref do if not (C in ['0'..'9', 'a'..'f', 'A'..'F']) then Hex := False;
   Answer := FetchReleases(E, Store.Fetcher);
@@ -1956,8 +1987,8 @@ begin
           Found := I;
           Inc(Exact);
         end;
-    if Exact = 0 then raise EPkgError.Create('No release of ' + E.Name + ' has the tag or commit ' + Ref + '.' + Hint(' See: ' + CommandName + ' versions ' + E.Name));
-    if Exact > 1 then raise EPkgError.Create('More than one release of ' + E.Name + ' fits ' + Ref + '. Give more of the commit.');
+    if Exact = 0 then raise EPkgError.Create(Format(rsNoReleaseWithRef, [E.Name, Ref]) + Hint(' ' + Format(rsSeeCommand, [CommandName + ' versions ' + E.Name])));
+    if Exact > 1 then raise EPkgError.CreateFmt(rsSeveralReleasesFit, [E.Name, Ref]);
     Row := List.Objects[Found];
     // A release the route marks as withdrawn is refused like one the index names.
     if Row.Get('withdrawn', False) then
@@ -2015,13 +2046,13 @@ begin
       for I := 0 to Entries.Count - 1 do
       begin
         E := TCatalogEntry(Entries[I]);
-        if E.Packages.Count = 0 then raise EPkgError.Create('No package is named for ' + E.Name);
+        if E.Packages.Count = 0 then raise EPkgError.CreateFmt(rsNoPackageNamedFor, [E.Name]);
         // The file says what was reviewed when it was written; the catalog says what is reviewed now.
         Current := nil;
         for J := 0 to Catalog.Entries.Count - 1 do
           if TCatalogEntry(Catalog.Entries[J]).Identity = E.Identity then Current := TCatalogEntry(Catalog.Entries[J]);
         if E.Offered and ((Current = nil) or not Current.Offered) then
-          Log('Note: ' + E.Name + ' is recorded as reviewed, and its site does not list it as reviewed now [' + E.Identity + ']');
+          Log(Format(rsNoteNoLongerReviewed, [E.Name, E.Identity]));
         E.Offered := (Current <> nil) and Current.Offered;
         Plan.Entries.Add(E);
         for J := 0 to E.Packages.Count - 1 do Plan.Packages.Add(E.Packages[J]);
@@ -2053,15 +2084,15 @@ var
   O: TJSONObject;
   Older: boolean;
 begin
-  Log('No catalog has checked this package: ' + Source);
-  Log('Nobody reviewed it and no site vouches for its archive. Its SHA-256 is recorded when it is fetched.');
+  Log(Format(rsNoCatalogChecked, [Source]));
+  Log(rsNobodyReviewedIt);
   if Options.DryRun then
   begin
-    Log('Fetch it, unpack it under ' + Store.Root + ' with every archive check, read its package files, then link them.');
+    Log(Format(rsFetchUnlistedPlan, [Store.Root]));
     Exit;
   end;
   if not Options.AllowUnlisted and (not Assigned(OnConfirmUnlisted) or not OnConfirmUnlisted(Source)) then
-    raise EPkgError.Create('A package from outside the catalogs was not allowed, so nothing was fetched. Allow it with --allow-unlisted.');
+    raise EPkgError.CreateFmt(rsUnlistedNotAllowed, ['--allow-unlisted']);
   E := TCatalogEntry.Create;
   Chosen := TStringList.Create;
   Needs := TStringList.Create;
@@ -2071,7 +2102,7 @@ begin
   try
     Known := KnownFor(Build, Options);
     Store.FetchUnlisted(Source, Name, E);
-    if E.Packages.Count = 0 then raise EPkgError.Create('The source holds no package file that can be used.');
+    if E.Packages.Count = 0 then raise EPkgError.Create(rsSourceHoldsNoPackage);
     All := '';
     for I := 0 to E.Packages.Count - 1 do
     begin
@@ -2084,7 +2115,7 @@ begin
       begin
         J := -1;
         for I := 0 to E.Packages.Count - 1 do if SameText(TCatalogPackage(E.Packages[I]).Name, S) then J := I;
-        if J < 0 then raise EPkgError.Create('The source holds no package named ' + S + '. It holds: ' + All);
+        if J < 0 then raise EPkgError.CreateFmt(rsSourceHoldsNoPackageNamed, [S, All]);
         Chosen.Add(TCatalogPackage(E.Packages[J]).Name);
       end;
     end
@@ -2093,7 +2124,7 @@ begin
     begin
       for I := 0 to E.Packages.Count - 1 do Chosen.Add(TCatalogPackage(E.Packages[I]).Name);
       if not Assigned(OnChoosePackages) or not OnChoosePackages(Chosen) or (Chosen.Count = 0) then
-        raise EPkgError.Create('The source holds several package files: ' + All + '. Name the ones to install with --package.');
+        raise EPkgError.CreateFmt(rsSourceHoldsSeveral, [All, '--package']);
     end;
     Plan := TInstallPlan.Create;
     Plan.Entries.Add(E);
@@ -2106,7 +2137,7 @@ begin
       Needs.Clear;
       LPKRequires(PackageFile(P), Needs);
       for S in Needs do
-        if not Present(Known, S, '', Build = nil) then Log('Note: ' + P.Name + ' requires ' + S + ', which this installation does not have. Install it first.');
+        if not Present(Known, S, '', Build = nil) then Log(Format(rsNoteRequiresMissing, [P.Name, S]));
     end;
     ReviewLinks(Plan, Build, Known, Options);
     InstallPlanned(Plan, Build, Known, Options);
@@ -2160,7 +2191,7 @@ begin
   if not (D is TJSONArray) then
   begin
     D.Free;
-    raise EPkgError.Create('Invalid holds file: ' + HoldsFile);
+    raise EPkgError.CreateFmt(rsInvalidHoldsFile, [HoldsFile]);
   end;
   Result := TJSONArray(D);
 end;
@@ -2203,7 +2234,7 @@ begin
         if (O.Arrays['users'].Count > 0) and (SameText(Name, O.Get('name', '')) or (Name = O.Get('key', '')) or (Name = O.Get('site', '') + '|' + O.Get('key', ''))) then
         begin
           if Found and ((Site <> O.Get('site', '')) or (Key <> O.Get('key', ''))) then
-            raise EPkgError.Create('More than one installed entry is named ' + Name + '. Use site|key.');
+            raise EPkgError.CreateFmt(rsSeveralInstalledNamed, [Name, 'site|key']);
           Found := True;
           Site := O.Get('site', '');
           Key := O.Get('key', '');
@@ -2216,7 +2247,7 @@ begin
   finally
     Files.Free;
   end;
-  if not Found then raise EPkgError.Create('No matching managed installation: ' + Name);
+  if not Found then raise EPkgError.CreateFmt(rsNoMatchingInstallation, [Name]);
   LockState;
   try
     List := Holds;
@@ -2231,9 +2262,9 @@ begin
   finally
     UnlockState;
   end;
-  if Held then Log(Shown + ' is held: update and outdated leave it where it is.')
+  if Held then Log(Format(rsIsHeld, [Shown, 'update', 'outdated']))
   else
-    Log(Shown + ' is no longer held.');
+    Log(Format(rsNoLongerHeld, [Shown]));
 end;
 
 { Moves a build's use of a release aside when an update replaces it, so a
@@ -2265,7 +2296,7 @@ begin
       U.Add('replaced_by', NewCommit);
       Previous.Add(U);
     end;
-    Log('Keep ' + ExtractFileDir(ManifestFile) + ' for a rollback.');
+    Log(Format(rsKeepForRollback, [ExtractFileDir(ManifestFile)]));
     if DryRun then Exit;
     WriteJSON(ManifestFile, O);
     // An older release kept for this build's rollback is no longer needed for it.
@@ -2373,7 +2404,7 @@ begin
   if Build <> nil then ID := Build.Identity
   else if FPCOnly then ID := 'fpc'
   else
-    raise EUsage.Create('Choose a Lazarus build or use --fpc');
+    raise EUsage.CreateFmt(rsChooseBuildOrFpc, ['--fpc']);
   BeginMutation(DryRun);
   InUse := TStringList.Create;
   try
@@ -2401,7 +2432,7 @@ begin
           D.Free;
         end;
       end;
-      if Kept.Count = 0 then raise EPkgError.Create('No earlier release of ' + Name + ' is kept for this installation. An update keeps one until it is cleaned up.');
+      if Kept.Count = 0 then raise EPkgError.CreateFmt(rsNoEarlierReleaseKept, [Name]);
       // The release in use now is the one not being replaced: an update that
       // stopped halfway leaves the release it replaced in use as well.
       for S in InUse do if Kept.IndexOfName(S) < 0 then NowFile := S;
@@ -2426,7 +2457,7 @@ begin
       OldCommit := O.Get('commit', '');
       Previous := O.Arrays['previous'];
       Users := O.Arrays['users'];
-      Log('Roll ' + O.Get('name', '') + ' back to ' + O.Get('tag', '') + ' ' + Copy(OldCommit, 1, 12) + ' in ' + ExtractFileDir(OldFile));
+      Log(Format(rsRollBack, [O.Get('name', ''), O.Get('tag', ''), Copy(OldCommit, 1, 12), ExtractFileDir(OldFile)]));
       for I := Previous.Count - 1 downto 0 do
       begin
         U := Previous.Objects[I];
@@ -2434,7 +2465,7 @@ begin
         Filename := U.Get('file', '');
         while (Filename <> '') and (Filename[1] = '/') do Delete(Filename, 1, 1);
         Filename := ExtractFileDir(OldFile) + PathDelim + NativePath(Filename);
-        if not FileExists(Filename) then raise EPkgError.Create('Package file missing from the kept release: ' + Filename);
+        if not FileExists(Filename) then raise EPkgError.CreateFmt(rsPackageFileMissingFromKept, [Filename]);
         // The use is recorded before lazbuild can make the link, as in an
         // install.  The kept entry stays until every link is made, so a
         // failed rollback can be tried again.
@@ -2481,14 +2512,14 @@ begin
     end;
     if Build = nil then
     begin
-      Log('Regenerate ' + Store.Root + PathDelim + 'fpc-units.cfg');
+      Log(Format(rsRegenerate, [Store.Root + PathDelim + 'fpc-units.cfg']));
       if not DryRun then Store.WriteCompilerConfig;
     end
     else
-      Log('Lazarus keeps its link to the newer release too. When it still opens that one, remove the link in Lazarus Package Links.');
-    if Hints then Log('Run "' + CommandName + ' hold ' + Name + '" to keep update from moving it forward again.')
+      Log(rsLazarusKeepsNewerLink);
+    if Hints then Log(Format(rsRunHoldToKeep, [CommandName + ' hold ' + Name, 'update']))
     else
-      Log('Hold it to keep Update all from moving it forward again.');
+      Log(rsHoldToKeepUpdateAll);
   finally
     InUse.Free;
     EndMutation(DryRun);
@@ -2501,16 +2532,17 @@ var
   S: string;
   Rows: TJSONArray;
   I, Failed: integer;
-  First: string;
+  FirstSite, FirstError: string;
 begin
-  if (Trim(AUnit) = '') or HasControls(AUnit) then raise EUsage.Create('Name a unit');
+  if (Trim(AUnit) = '') or HasControls(AUnit) then raise EUsage.Create(rsNameAUnit);
   Result := TJSONArray.Create;
   Sites := LoadSites;
   try
     try
-      if Sites.Count = 0 then raise EPkgError.Create('No sites configured. Use ' + CommandName + ' site add <url>.');
+      if Sites.Count = 0 then raise EPkgError.CreateFmt(rsNoSitesConfigured, [CommandName + ' site add <url>']);
       Failed := 0;
-      First := '';
+      FirstSite := '';
+      FirstError := '';
       for S in Sites do
       try
         Rows := FetchUnits(S, Trim(AUnit), SiteWantsAll(S), Store.Fetcher);
@@ -2523,11 +2555,15 @@ begin
         on X: Exception do
         begin
           Inc(Failed);
-          if First = '' then First := S + ': ' + X.Message;
-          Log('Could not ask ' + S + ': ' + X.Message);
+          if FirstSite = '' then
+          begin
+            FirstSite := S;
+            FirstError := X.Message;
+          end;
+          Log(Format(rsCouldNotAskSite, [S, X.Message]));
         end;
       end;
-      if Failed = Sites.Count then raise EPkgError.Create('No site could be asked. ' + First);
+      if Failed = Sites.Count then raise EPkgError.CreateFmt(rsNoSiteCouldBeAsked, [FirstSite, FirstError]);
     except
       Result.Free;
       raise;
@@ -2562,12 +2598,12 @@ begin
         Exit;
       end;
     end;
-    if CountInstall(E, Store.Fetcher) then Log('Counted this install of ' + E.Name + ' at ' + E.Site + '.')
+    if CountInstall(E, Store.Fetcher) then Log(Format(rsCountedInstall, [E.Name, E.Site]))
     else
-      Log('The install was not counted: the site did not confirm it.');
+      Log(rsInstallNotCountedUnconfirmed);
   except
     // Counting never fails an install.
-    on X: Exception do Log('The install was not counted: ' + X.Message);
+    on X: Exception do Log(Format(rsInstallNotCounted, [X.Message]));
   end;
 end;
 

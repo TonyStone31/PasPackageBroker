@@ -36,7 +36,10 @@ type
 
 implementation
 
-{$R *.lfm}
+uses
+  pcwStrings;
+
+  {$R *.lfm}
 
 { Where a build was found, with the name of a build in place of its ID:
   "used by Lazarus 4.0" for a compiler that build uses. }
@@ -45,9 +48,9 @@ var
   I: integer;
 begin
   Result := Source;
-  if Pos('used by ', Source) <> 1 then Exit;
+  if Pos(SourceBuild + ' ', Source) <> 1 then Exit;
   for I := 0 to Builds.Count - 1 do
-    if TBuild(Builds[I]).ID = Copy(Source, 9, MaxInt) then Exit('used by ' + TBuild(Builds[I]).Name);
+    if TBuild(Builds[I]).ID = Copy(Source, Length(SourceBuild) + 2, MaxInt) then Exit(Format(rswUsedByBuild, [TBuild(Builds[I]).Name]));
 end;
 
 procedure TPcwBuildsForm.ShowList(Builds: TObjectList; Busy: boolean);
@@ -70,7 +73,7 @@ begin
       Item := BuildList.Items.Add;
       if B.Directory <> '' then Item.Caption := B.Name
       else
-        Item.Caption := 'Compiler only';
+        Item.Caption := rswCompilerOnly;
       if B.Directory <> '' then Item.SubItems.Add(B.Version)
       else
         Item.SubItems.Add('');
@@ -85,10 +88,10 @@ begin
   finally
     BuildList.Items.EndUpdate;
   end;
-  if Busy then NoteLabel.Caption := 'Looking for Lazarus builds and compilers.'
-  else if Builds.Count = 0 then NoteLabel.Caption := 'Nothing was found. Add a Lazarus build by its folder or from an fpcupdeluxe.ini.'
+  if Busy then NoteLabel.Caption := rswLookingForBuilds
+  else if Builds.Count = 0 then NoteLabel.Caption := rswNoBuildsFound
   else
-    NoteLabel.Caption := 'Only this list changes here. Nothing in a Lazarus folder is touched.';
+    NoteLabel.Caption := rswOnlyThisListChanges;
   UpdateButtons;
 end;
 

@@ -53,7 +53,7 @@ function PortfolioOfBuild(Engine: TBroker; Build: TBuild; Left: TStrings): strin
 
 implementation
 
-uses jsonparser, pcResolve;
+uses jsonparser, pcResolve, pcStrings;
 
 function EntryRecord(E: TCatalogEntry): TJSONObject;
 var
@@ -91,7 +91,7 @@ procedure PortfolioInit(const Filename: string);
 var
   None: TFPList;
 begin
-  if FileExists(Filename) then raise EPkgError.Create('There is a portfolio file already: ' + Filename);
+  if FileExists(Filename) then raise EPkgError.CreateFmt(rsPortfolioExists, [Filename]);
   None := TFPList.Create;
   try
     WriteText(Filename, PortfolioText(None));
@@ -109,9 +109,10 @@ var
   I: integer;
   C: char;
 
-  procedure Need(Good: boolean; const What: string);
+// Message takes the file name and the package's number.
+  procedure Need(Good: boolean; const Message: string);
   begin
-    if not Good then raise EPkgError.Create('Portfolio file ' + Filename + ', package ' + IntToStr(I + 1) + ': ' + What);
+    if not Good then raise EPkgError.CreateFmt(Message, [Filename, I + 1]);
   end;
 
   function Hex(const S: string; Least, Most: integer): boolean;
@@ -121,24 +122,24 @@ var
   end;
 
 begin
-  if not FileExists(Filename) then raise EPkgError.Create('No portfolio file: ' + Filename + '. Make one with: ' + CommandName + ' portfolio init');
+  if not FileExists(Filename) then raise EPkgError.CreateFmt(rsNoPortfolioFile, [Filename, CommandName + ' portfolio init']);
   try
     Data := ReadJSON(Filename);
   except
-    on X: Exception do raise EPkgError.Create('The portfolio file is not JSON: ' + Filename);
+    on X: Exception do raise EPkgError.CreateFmt(rsPortfolioNotJSON, [Filename]);
   end;
   Result := TObjectList.Create(True);
   try
     try
-      if not (Data is TJSONObject) then raise EPkgError.Create('The portfolio file must be a JSON object: ' + Filename);
+      if not (Data is TJSONObject) then raise EPkgError.CreateFmt(rsPortfolioNotObject, [Filename]);
       if TJSONObject(Data).Get('format', 0) > PortfolioFormat then
-        raise EPkgError.Create('The portfolio file has a newer format. Upgrade ' + ProductName + '.');
-      if TJSONObject(Data).Get('format', 0) <> PortfolioFormat then raise EPkgError.Create('The portfolio file format must be ' + IntToStr(PortfolioFormat));
+        raise EPkgError.CreateFmt(rsPortfolioNewerFormat, [ProductName]);
+      if TJSONObject(Data).Get('format', 0) <> PortfolioFormat then raise EPkgError.CreateFmt(rsPortfolioFormatMustBe, [PortfolioFormat]);
       List := TJSONObject(Data).Get('packages', TJSONArray(nil));
-      if List = nil then raise EPkgError.Create('The portfolio file has no packages array');
+      if List = nil then raise EPkgError.Create(rsPortfolioNoPackagesArray);
       for I := 0 to List.Count - 1 do
       begin
-        Need(List[I] is TJSONObject, 'not an object');
+        Need(List[I] is TJSONObject, rsPortfolioPackageNotObject);
         O := TJSONObject(List[I]);
         E := TCatalogEntry.Create;
         Result.Add(E);
@@ -155,16 +156,16 @@ begin
         E.ZipURL := O.Get('zip', '');
         E.Size := O.Get('size', int64(0));
         E.SHA256 := LowerCase(O.Get('sha256', ''));
-        Need((E.Key <> '') and (E.Name <> ''), 'needs key and name');
-        Need(not (HasControls(E.Key) or HasControls(E.Name) or HasControls(E.Tag) or HasControls(E.ZipURL)), 'control character in a name or address');
-        Need(Hex(E.Commit, 12, 64), 'the commit is missing or not hexadecimal');
-        Need(Hex(E.SHA256, 64, 64), 'the SHA-256 is missing or malformed');
-        Need(E.Size > 0, 'the size is missing');
-        Need((LowerCase(Copy(E.ZipURL, 1, 8)) = 'https://') or (LowerCase(Copy(E.ZipURL, 1, 7)) = 'http://'), 'the zip address is missing');
+        Need((E.Key <> '') and (E.Name <> ''), rsPortfolioPackageNeedsKey);
+        Need(not (HasControls(E.Key) or HasControls(E.Name) or HasControls(E.Tag) or HasControls(E.ZipURL)), rsPortfolioPackageControl);
+        Need(Hex(E.Commit, 12, 64), rsPortfolioPackageCommit);
+        Need(Hex(E.SHA256, 64, 64), rsPortfolioPackageSHA);
+        Need(E.Size > 0, rsPortfolioPackageSize);
+        Need((LowerCase(Copy(E.ZipURL, 1, 8)) = 'https://') or (LowerCase(Copy(E.ZipURL, 1, 7)) = 'http://'), rsPortfolioPackageZip);
         E.Folder := FolderName(E.Name, E.ID);
-        Need(O.Get('packages', TJSONArray(nil)) <> nil, 'no packages');
+        Need(O.Get('packages', TJSONArray(nil)) <> nil, rsPortfolioPackageNoPackages);
         ReadPackages(E, O.Arrays['packages']);
-        Need(E.Packages.Count > 0, 'no packages');
+        Need(E.Packages.Count > 0, rsPortfolioPackageNoPackages);
       end;
     except
       Result.Free;
@@ -244,13 +245,13 @@ var
         Dep := ChooseProvider(Engine.Catalog, R.Name, R.Minimum, P.Entry.Site, nil, '', nil, Others, Why);
         // A copy nobody reviewed is recorded as ranked; installing the portfolio asks before it is fetched.
         if (Dep <> nil) and Dep.Entry.IsApplication then
-          Engine.LogAs(lkWarning, 'Requirement ' + R.Name + ': only applications carry it, and their package files are mostly copies. Recorded ' +
-            Dep.Entry.Name + ' (' + Dep.Entry.Key + '), the first in the usual order. Check that it is the one you want.')
+          Engine.LogAs(lkWarning, Format(rsRecordedApplication, [R.Name, Dep.Entry.Name, Dep.Entry.Key]))
         else if (Dep <> nil) and not Dep.Entry.Offered then
-          Engine.LogAs(lkWarning, 'Requirement ' + R.Name + ': only projects their site has not reviewed carry it. Recorded ' + Dep.Entry.Name +
-            ' (' + Dep.Entry.Key + '), the first in the usual order; installing the portfolio asks before it is fetched.')
-        else if (Dep <> nil) and (Others > 0) then
-          Engine.Log('Requirement ' + R.Name + ': recorded from ' + Dep.Entry.Name + ' (' + Dep.Entry.Key + '); ' + OthersText(Others));
+          Engine.LogAs(lkWarning, Format(rsRecordedUnreviewed, [R.Name, Dep.Entry.Name, Dep.Entry.Key]))
+        else if (Dep <> nil) and (Others = 1) then
+          Engine.Log(Format(rsRecordedFromOneOther, [R.Name, Dep.Entry.Name, Dep.Entry.Key]))
+        else if (Dep <> nil) and (Others > 1) then
+          Engine.Log(Format(rsRecordedFromOthers, [R.Name, Dep.Entry.Name, Dep.Entry.Key, Others]));
       end;
       if Dep <> nil then Need(Dep);
     end;
@@ -273,8 +274,8 @@ begin
       Wanted := Release;
     end;
     if Engine.Catalog.IsWithdrawn(Wanted.Site, Wanted.Key, Wanted.Commit, Note, Since) then
-      raise EPkgError.Create('Release ' + Wanted.Tag + ' of ' + Wanted.Name + ' was withdrawn by its site: ' + WithStop(Note) + ' It was not recorded.');
-    if Wanted.Packages.Count = 0 then raise EPkgError.Create('Entry has no installable packages: ' + Wanted.Name);
+      raise EPkgError.CreateFmt(rsWithdrawnNotRecorded, [Wanted.Tag, Wanted.Name, WithStop(Note)]);
+    if Wanted.Packages.Count = 0 then raise EPkgError.CreateFmt(rsNoInstallablePackages, [Wanted.Name]);
     Found := False;
     for I := 0 to Wanted.Packages.Count - 1 do
       if (Package = '') or SameText(TCatalogPackage(Wanted.Packages[I]).Name, Package) then
@@ -282,7 +283,7 @@ begin
         Need(TCatalogPackage(Wanted.Packages[I]));
         Found := True;
       end;
-    if not Found then raise EPkgError.Create('Package not found: ' + Package);
+    if not Found then raise EPkgError.CreateFmt(rsPackageNotFound, [Package]);
     // One record per entry, in the order the packages have to be linked.
     for I := 0 to Order.Count - 1 do
     begin
@@ -298,7 +299,7 @@ begin
         if P.Entry = E then Names.Add(LowerCase(P.Name));
       end;
       Added.Add(CopyEntry(E, Names));
-      if not E.Offered then Engine.Log('Note: ' + E.Name + ' is not reviewed by its site.');
+      if not E.Offered then Engine.Log(Format(rsNoteNotReviewed, [E.Name]));
     end;
     // What was in the file stays, except an entry that is recorded again.
     for I := 0 to Existing.Count - 1 do
@@ -312,7 +313,7 @@ begin
     begin
       All.Add(Added[I]);
       E := TCatalogEntry(Added[I]);
-      Engine.Log('Recorded ' + E.Name + ' ' + E.Tag + ' ' + Copy(E.Commit, 1, 12) + ' in ' + Filename);
+      Engine.Log(Format(rsRecordedIn, [E.Name, E.Tag, Copy(E.Commit, 1, 12), Filename]));
     end;
     WriteText(Filename, PortfolioText(All));
   finally
@@ -337,7 +338,7 @@ begin
   try
     if Entries.Count = 0 then
     begin
-      Engine.Log('The portfolio file names no package: ' + Filename);
+      Engine.Log(Format(rsPortfolioNamesNoPackage, [Filename]));
       Exit;
     end;
     for I := 0 to Entries.Count - 1 do List.Add(Entries[I]);
@@ -350,7 +351,7 @@ end;
 
 function TargetName(Build: TBuild): string;
 begin
-  if Build = nil then Exit('your compiler');
+  if Build = nil then Exit(rsYourCompiler);
   if Build.Directory = '' then
   begin
     if Build.CompilerVersion <> '' then Result := 'FPC ' + Build.CompilerVersion
@@ -381,34 +382,32 @@ begin
     else
       Inc(Untested);
   end;
-  if Rows.Count = 1 then Result := '1 package: '
-  else
-    Result := IntToStr(Rows.Count) + ' packages: ';
-  if Rows.Count = 0 then Exit('No packages.');
+  if Rows.Count = 0 then Exit(rsNoPackages);
   // The first part names the installation, whichever part that is.
   Words := '';
-  if Works = 1 then Words := '1 works'
-  else if Works > 1 then Words := IntToStr(Works) + ' work';
+  if Works = 1 then Words := Format(rsSummaryOneWorksWith, [Target])
+  else if Works > 1 then Words := Format(rsSummaryWorkWith, [Works, Target]);
   if Untested > 0 then
   begin
-    if Words <> '' then Words := Words + ', ';
-    Words := Words + IntToStr(Untested) + ' not tested';
+    if Words = '' then Words := Format(rsSummaryNotTestedWith, [Untested, Target])
+    else
+      Words := Format(rsSummaryListItem, [Words, Format(rsSummaryNotTested, [Untested])]);
   end;
   if Fails = 1 then
   begin
-    if Words <> '' then Words := Words + ', ';
-    Words := Words + '1 fails';
+    if Words = '' then Words := Format(rsSummaryOneFailsWith, [Target])
+    else
+      Words := Format(rsSummaryListItem, [Words, rsSummaryOneFails]);
   end
   else if Fails > 1 then
   begin
-    if Words <> '' then Words := Words + ', ';
-    Words := Words + IntToStr(Fails) + ' fail';
+    if Words = '' then Words := Format(rsSummaryFailWith, [Fails, Target])
+    else
+      Words := Format(rsSummaryListItem, [Words, Format(rsSummaryFail, [Fails])]);
   end;
-  I := Pos(',', Words);
-  if I = 0 then Words := Words + ' with ' + Target
+  if Rows.Count = 1 then Result := Format(rsSummaryOnePackage, [Words])
   else
-    Insert(' with ' + Target, Words, I);
-  Result := Result + Words + '.';
+    Result := Format(rsSummaryPackages, [Rows.Count, Words]);
 end;
 
 function PortfolioCheck(Engine: TBroker; const Filename: string; Build: TBuild; const Widgetset: string): TJSONArray;
@@ -447,7 +446,7 @@ begin
           else
           begin
             Other := True;
-            Text := 'installed is ' + Row.Get('tag', '') + ' ' + Copy(Row.Get('commit', ''), 1, 12);
+            Text := Format(rsInstalledIs, [Row.Get('tag', ''), Copy(Row.Get('commit', ''), 1, 12)]);
           end;
         end;
         // Every package the file names has to be in use, not only the release.
@@ -463,25 +462,25 @@ begin
         if Engine.Catalog.IsWithdrawn(E.Site, E.Key, E.Commit, Note, Since) then
         begin
           State := 'withdrawn';
-          if Note = '' then Note := 'no reason given';
-          Text := 'withdrawn by its site: ' + Note;
+          if Note = '' then Note := rsNoReasonGiven;
+          Text := Format(rsWithdrawnBySite, [Note]);
         end
         else if Same and (Missing = '') then State := 'ok'
         else if Same then
         begin
           State := 'missing';
-          Text := 'not linked: ' + Missing;
+          Text := Format(rsNotLinked, [Missing]);
         end
         else if Other then State := 'different'
         else
         begin
           State := 'missing';
-          Text := 'not installed';
+          Text := rsNotInstalled;
         end;
         // How the release stands with this installation, by the reports in the index.
         Tested := 'untested';
         Newest := '';
-        TestedText := 'not tested with yours';
+        TestedText := rsNotTestedWithYours;
         Info.Built := 0;
         Info.Failed := 0;
         Listed := nil;
@@ -496,12 +495,12 @@ begin
             if Info.State = tsWorks then
             begin
               Tested := 'works';
-              TestedText := 'works with yours';
+              TestedText := rsWorksWithYours;
             end
             else if Info.State = tsFails then
             begin
               Tested := 'fails';
-              TestedText := 'fails with yours';
+              TestedText := rsFailsWithYours;
             end;
           end
           else
@@ -510,12 +509,12 @@ begin
             if Info.State = tsWorks then
             begin
               Newest := 'works';
-              TestedText := 'this version not tested; newest works with yours';
+              TestedText := rsNewestWorksWithYours;
             end
             else if Info.State = tsFails then
             begin
               Newest := 'fails';
-              TestedText := 'this version not tested; newest fails with yours';
+              TestedText := rsNewestFailsWithYours;
             end;
             Info.Built := 0;
             Info.Failed := 0;
@@ -604,7 +603,7 @@ begin
         begin
           // A use recorded under another name: the file it names is kept.
           Filename := O.Get('name', '');
-          if Left <> nil then Left.Add(Row.Get('name', '') + ' of ' + Filename);
+          if Left <> nil then Left.Add(Format(rsPackageOfEntry, [Row.Get('name', ''), Filename]));
         end;
       finally
         D.Free;

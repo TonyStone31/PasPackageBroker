@@ -38,7 +38,18 @@ const
   ArchiveLimit = 512 * 1024 * 1024;
 
 type
-  EPkgError = class(Exception);
+  // What an antivirus did, when that made an operation fail.
+  TAntivirusHit = (ahNone, ahBlocked, ahGone);
+
+  EPkgError = class(Exception)
+  public
+    Antivirus: TAntivirusHit;
+    // The HTTP status of a site's answer that made it fail, 0 for none.
+    Status: integer;
+    constructor CreateAntivirus(Hit: TAntivirusHit; const Msg: string);
+    constructor CreateStatus(AStatus: integer; const Msg: string);
+  end;
+
   EUsage = class(EPkgError);
   // A file written a moment ago is gone or cannot be opened: an antivirus took it.
   EVanished = class(EPkgError)
@@ -164,7 +175,7 @@ procedure SplitArguments(const Text: string; Args: TStrings);
 
 implementation
 
-uses jsonparser, fpsha256, Process, StrUtils, Character, {$ifdef unix}BaseUnix, termio,{$endif} DateUtils;
+uses jsonparser, fpsha256, Process, StrUtils, Character, {$ifdef unix}BaseUnix, termio,{$endif} DateUtils, pcStrings;
 
   {$ifdef windows}
 // Declared here: the Windows unit has its own DeleteFile and CreateDir.
@@ -195,6 +206,18 @@ function SetNamedSecurityInfoW(Name: pwidechar; Kind, Info: longword; Owner, Gro
 var
   StateGuard: TRTLCriticalSection;
   StateDepth: integer;
+
+constructor EPkgError.CreateAntivirus(Hit: TAntivirusHit; const Msg: string);
+begin
+  inherited Create(Msg);
+  Antivirus := Hit;
+end;
+
+constructor EPkgError.CreateStatus(AStatus: integer; const Msg: string);
+begin
+  inherited Create(Msg);
+  Status := AStatus;
+end;
 
 function FoldCase(const S: string): string;
 begin
@@ -315,16 +338,16 @@ end;
 function AntivirusName: string;
 begin
   {$ifdef windows}
-  Result := 'Windows Defender (or your antivirus)';
+  Result := rsAntivirusWindows;
   {$else}
-  Result := 'Your antivirus or another program';
+  Result := rsAntivirusOther;
   {$endif}
 end;
 
 function AntivirusMore: string;
 begin
   {$ifdef windows}
-  Result := ' Windows Security names what it found under Protection history.';
+  Result := ' ' + rsProtectionHistory;
   {$else}
   Result := '';
   {$endif}
@@ -451,7 +474,7 @@ begin
   {$endif}
   end;
   Filename := '';
-  raise EPkgError.Create('Cannot create a file in ' + Folder);
+  raise EPkgError.CreateFmt(rsCannotCreateFileIn, [Folder]);
 end;
 
 function NewPrivateFolder(const Parent, Prefix: string): string;
@@ -463,7 +486,7 @@ begin
     Result := IncludeTrailingPathDelimiter(Parent) + Prefix + RandomLetters;
     if CreateDir(Result) then Exit;
   end;
-  raise EPkgError.Create('Cannot create a folder in ' + Parent);
+  raise EPkgError.CreateFmt(rsCannotCreateFolderIn, [Parent]);
 end;
 
 function MoveOver(const Source, Target: string): boolean;
@@ -647,14 +670,14 @@ begin
   try
     if StateDepth = 0 then
     begin
-      if not ForceDirectories(ConfigRoot) then raise EPkgError.Create('Cannot create ' + ConfigRoot);
+      if not ForceDirectories(ConfigRoot) then raise EPkgError.CreateFmt(rsCannotCreate, [ConfigRoot]);
       Started := GetTickCount64;
       while not CreateDir(StateLockFolder) do
       begin
         // A change takes a moment.  A lock a minute old was left by a program that stopped.
         if StateLockAge > 60 then RemoveDir(StateLockFolder)
         else if GetTickCount64 - Started > 10000 then
-          raise EPkgError.Create('Another ' + ProductName + ' is changing the settings. Try again. Lock: ' + StateLockFolder)
+          raise EPkgError.CreateFmt(rsAnotherChangesSettings, [ProductName, StateLockFolder])
         else
           Sleep(20);
       end;
@@ -712,7 +735,7 @@ begin
     end;
     Inc(I);
   end;
-  if Quote <> #0 then raise EPkgError.Create('Unmatched quote in launch arguments');
+  if Quote <> #0 then raise EPkgError.Create(rsUnmatchedQuote);
   if Started then Args.Add(Token);
 end;
 
@@ -829,7 +852,7 @@ begin
   if not (Data is TJSONObject) then
   begin
     Data.Free;
-    raise EPkgError.Create('Invalid settings file: ' + SettingsFile);
+    raise EPkgError.CreateFmt(rsInvalidSettingsFile, [SettingsFile]);
   end;
   Result := TJSONObject(Data);
 end;
@@ -868,7 +891,7 @@ var
 begin
   S := OpenForReading(Filename);
   try
-    if S.Size > ArchiveLimit then raise EPkgError.Create('File exceeds size cap: ' + Filename);
+    if S.Size > ArchiveLimit then raise EPkgError.CreateFmt(rsFileExceedsSizeCap, [Filename]);
     SetLength(Result, S.Size);
     if Length(Result) > 0 then S.ReadBuffer(Result[1], Length(Result));
   finally
@@ -883,7 +906,7 @@ var
 begin
   CheckNoLinks(ExtractFileDir(ExpandFileName(Filename)));
   if not ForceDirectories(ExtractFileDir(ExpandFileName(Filename))) then
-    raise EPkgError.Create('Cannot create folder for ' + Filename);
+    raise EPkgError.CreateFmt(rsCannotCreateFolderFor, [Filename]);
   S := NewPrivateFile(ExtractFileDir(ExpandFileName(Filename)), '.write-', OwnerOnly, Temp);
   try
     try
@@ -894,7 +917,7 @@ begin
       FileClose(S.Handle);
       S.Free;
     end;
-    if not MoveOver(Temp, Filename) then raise EPkgError.Create('Cannot replace ' + Filename);
+    if not MoveOver(Temp, Filename) then raise EPkgError.CreateFmt(rsCannotReplace, [Filename]);
   finally
     if FileExists(Temp) then DeleteFile(Temp);
   end;
@@ -963,7 +986,7 @@ var
     C: char;
   begin
     Result := P;
-    for C in P do if not (C in ['0'..'9']) then raise EPkgError.Create('Invalid numeric version: ' + P);
+    for C in P do if not (C in ['0'..'9']) then raise EPkgError.CreateFmt(rsInvalidNumericVersion, [P]);
     while (Length(Result) > 0) and (Result[1] = '0') do Delete(Result, 1, 1);
   end;
 
@@ -1034,16 +1057,16 @@ var
 begin
   if (S = '') and AllowEmpty then Exit;
   if (S = '') or (S[1] in ['/', '\']) or (Pos(':', S) > 0) or (Pos('\', S) > 0) then
-    raise EPkgError.Create('Unsafe relative path: ' + S);
-  for C in S do if Ord(C) < 32 then raise EPkgError.Create('Control character in path');
+    raise EPkgError.CreateFmt(rsUnsafeRelativePath, [S]);
+  for C in S do if Ord(C) < 32 then raise EPkgError.Create(rsControlCharacterInPath);
   for P in S.Split('/') do
   begin
-    if (P = '..') or (P = '.') then raise EPkgError.Create('Unsafe path component: ' + S);
+    if (P = '..') or (P = '.') then raise EPkgError.CreateFmt(rsUnsafePathComponent, [S]);
     if P = '' then Continue;
-    if (P[Length(P)] in ['.', ' ']) or (Length(P) > 255) then raise EPkgError.Create('Unsafe path component: ' + S);
+    if (P[Length(P)] in ['.', ' ']) or (Length(P) > 255) then raise EPkgError.CreateFmt(rsUnsafePathComponent, [S]);
     Stem := UpperCase(P.Split('.')[0]);
     if (Stem = 'CON') or (Stem = 'PRN') or (Stem = 'AUX') or (Stem = 'NUL') or ((Length(Stem) = 4) and ((Copy(Stem, 1, 3) = 'COM') or
-      (Copy(Stem, 1, 3) = 'LPT')) and (Stem[4] in ['1'..'9'])) then raise EPkgError.Create('Reserved device name in path: ' + S);
+      (Copy(Stem, 1, 3) = 'LPT')) and (Stem[4] in ['1'..'9'])) then raise EPkgError.CreateFmt(rsReservedDeviceName, [S]);
   end;
 end;
 
@@ -1053,8 +1076,8 @@ var
 begin
   SafeRelative(S);
   for C in S do if not (C in ['a'..'z', 'A'..'Z', '0'..'9', '-', '_', '.']) then
-      raise EPkgError.Create('Unsafe folder name: ' + S);
-  if S[Length(S)] = '.' then raise EPkgError.Create('Unsafe folder name: ' + S);
+      raise EPkgError.CreateFmt(rsUnsafeFolderName, [S]);
+  if S[Length(S)] = '.' then raise EPkgError.CreateFmt(rsUnsafeFolderName, [S]);
 end;
 
 procedure CheckNoLinks(const Path: string);
@@ -1069,10 +1092,10 @@ begin
   begin
     {$ifdef unix}
     if (fpLStat(P, Info) = 0) and FPS_ISLNK(Info.st_mode) then
-      raise EPkgError.Create('Symbolic link in storage path: ' + P);
+      raise EPkgError.CreateFmt(rsSymbolicLinkInStorage, [P]);
     {$else}
     if (FileGetAttr(P) <> -1) and ((FileGetAttr(P) and LinkAttribute) <> 0) then
-      raise EPkgError.Create('Link in storage path: ' + P);
+      raise EPkgError.CreateFmt(rsLinkInStorage, [P]);
     {$endif}
     if ExtractFileDir(P) = P then Break;
     P := ExtractFileDir(P);
@@ -1092,12 +1115,12 @@ begin
       P := IncludeTrailingPathDelimiter(Path) + SR.Name;
       CheckNoLinks(P);
       if (SR.Attr and faDirectory) <> 0 then DeleteTree(P)
-      else if not DeleteFile(P) then raise EPkgError.Create('Cannot delete ' + P);
+      else if not DeleteFile(P) then raise EPkgError.CreateFmt(rsCannotDelete, [P]);
     until FindNext(SR) <> 0;
   finally
     FindClose(SR);
   end;
-  if DirectoryExists(Path) and not RemoveDir(Path) then raise EPkgError.Create('Cannot remove ' + Path);
+  if DirectoryExists(Path) and not RemoveDir(Path) then raise EPkgError.CreateFmt(rsCannotRemove, [Path]);
 end;
 
 function CommandText(const Exe: string; Args: TStrings): string;
@@ -1225,7 +1248,7 @@ begin
   {$endif}
   try
     {$ifdef windows}
-    if Job = 0 then raise EPkgError.Create('Cannot make a job object to hold ' + ExtractFileName(Exe) + ': ' + SysErrorMessage(GetLastOSError));
+    if Job = 0 then raise EPkgError.CreateFmt(rsCannotMakeJobObject, [ExtractFileName(Exe), SysErrorMessage(GetLastOSError)]);
     {$endif}
     P.Executable := Exe;
     P.Parameters.Assign(Args);
@@ -1268,7 +1291,7 @@ begin
     except
       on X: Exception do
         if AntivirusError(GetLastOSError) then
-          raise EPkgError.Create(AntivirusName + ' blocked ' + Exe + ': it may carry malware.' + AntivirusMore)
+          raise EPkgError.CreateAntivirus(ahBlocked, Format(rsBlockedMayCarryMalware, [AntivirusName, Exe]) + AntivirusMore)
         else
           raise;
     end;
@@ -1278,7 +1301,7 @@ begin
       Pair := SysErrorMessage(GetLastOSError);
       P.Terminate(1);
       P.WaitOnExit;
-      raise EPkgError.Create('Cannot hold ' + ExtractFileName(Exe) + ' in a job object, so it was not run: ' + Pair);
+      raise EPkgError.CreateFmt(rsCannotHoldInJobObject, [ExtractFileName(Exe), Pair]);
     end;
     P.Resume;
     {$endif}

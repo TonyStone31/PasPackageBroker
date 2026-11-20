@@ -1,0 +1,5823 @@
+msgid ""
+msgstr "Content-Type: text/plain; charset=UTF-8"
+
+#: pcstrings.rsaddbuildwith
+#, object-pascal-format
+msgid "Add one with: %s builds add --lazarus <dir>"
+msgstr ""
+
+#: pcstrings.rsaddedbuild
+#, object-pascal-format
+msgid "Added %s"
+msgstr ""
+
+#: pcstrings.rsaddsitewith
+#, object-pascal-format
+msgid "Add one with: %s site add <url>"
+msgstr ""
+
+#: pcstrings.rsaddtofpccfg
+msgid "Add this line to fpc.cfg:"
+msgstr ""
+
+#: pcstrings.rsallapplies
+msgid "--all applies to site add"
+msgstr ""
+
+#: pcstrings.rsallowcommandsapplies
+msgid "--allow-commands, --allow-unreviewed, --widgetset and --report apply to install, update and portfolio install"
+msgstr ""
+
+#: pcstrings.rsallowwithdrawnapplies
+msgid "--allow-withdrawn applies to portfolio install"
+msgstr ""
+
+#: pcstrings.rsallversionsapplies
+msgid "--all-versions applies to clean"
+msgstr ""
+
+#: pcstrings.rsalreadyinlazarus
+#, object-pascal-format
+msgid "%s is already in this Lazarus, from %s: used as it is."
+msgstr ""
+
+#: pcstrings.rsambiguousdependency
+#, object-pascal-format
+msgid "Ambiguous dependency across entries: %s"
+msgstr ""
+
+#: pcstrings.rsandmorecount
+#, object-pascal-format
+msgid "and %d more"
+msgstr ""
+
+#: pcstrings.rsandmoreentries
+#, object-pascal-format
+msgid "  and %d more"
+msgstr ""
+
+#: pcstrings.rsandonemoreentry
+msgid "  and 1 more"
+msgstr ""
+
+#: pcstrings.rsanotherchangessettings
+#, object-pascal-format
+msgid "Another %s is changing the settings. Try again. Lock: %s"
+msgstr ""
+
+#: pcstrings.rsanswerlinenotreviewed
+#, object-pascal-format
+msgid "  %s  %s  %d stars  not reviewed  [%s]"
+msgstr ""
+
+#: pcstrings.rsanswerlinereviewed
+#, object-pascal-format
+msgid "  %s  %s  %d stars  reviewed  [%s]"
+msgstr ""
+
+#: pcstrings.rsantivirusother
+msgid "Your antivirus or another program"
+msgstr ""
+
+#: pcstrings.rsantiviruswindows
+msgid "Windows Defender (or your antivirus)"
+msgstr ""
+
+#: pcstrings.rsarchivefiletakenawaywhilewritten
+msgid "A file of the archive was taken away while it was written."
+msgstr ""
+
+#: pcstrings.rsarchivegoneafterdownload
+#, object-pascal-format
+msgid "The archive of %s was gone right after it was downloaded. An antivirus may have removed it. Nothing was installed."
+msgstr ""
+
+#: pcstrings.rsarchiveholdslink
+#, object-pascal-format
+msgid "The archive holds a link, which is not unpacked: %s. Nothing was installed."
+msgstr ""
+
+#: pcstrings.rsarchivenotfetched
+#, object-pascal-format
+msgid "The archive of %s could not be fetched: %s"
+msgstr ""
+
+#: pcstrings.rsarchiverequestfailed
+#, object-pascal-format
+msgid "Archive request failed: HTTP %d"
+msgstr ""
+
+#: pcstrings.rsarchivesizemismatch
+#, object-pascal-format
+msgid "Archive size mismatch for %s"
+msgstr ""
+
+#: pcstrings.rsaskbuildcommands
+#, object-pascal-format
+msgid "Let lazbuild run the %d build commands listed above? [y/N] "
+msgstr ""
+
+#: pcstrings.rsaskcount
+msgid "Count this install for the package's popularity? Nothing about you is sent or kept. [y/N] "
+msgstr ""
+
+#: pcstrings.rsaskonebuildcommand
+msgid "Let lazbuild run the 1 build command listed above? [y/N] "
+msgstr ""
+
+#: pcstrings.rsaskonesource
+msgid "Fetch the 1 entry listed above that is not reviewed or comes from another site? [y/N] "
+msgstr ""
+
+#: pcstrings.rsaskrebuildide
+msgid "Rebuild the selected Lazarus IDE with design-time packages? [y/N] "
+msgstr ""
+
+#: pcstrings.rsaskreplace
+#, object-pascal-format
+msgid "Use the catalog's copy of %s instead? [y/N] "
+msgstr ""
+
+#: pcstrings.rsasksources
+#, object-pascal-format
+msgid "Fetch the %d entries listed above that are not reviewed or come from another site? [y/N] "
+msgstr ""
+
+#: pcstrings.rsaskunlisted
+msgid "Fetch and install it anyway? [y/N] "
+msgstr ""
+
+#: pcstrings.rsaskwhichpackages
+msgid "Install which package files? Numbers with spaces between them, or all: "
+msgstr ""
+
+#: pcstrings.rsauditclean
+msgid "Nothing installed is withdrawn or removed, by the saved indexes. Run refresh for the newest ones."
+msgstr ""
+
+#: pcstrings.rsblockedarchiveafterdownload
+#, object-pascal-format
+msgid "%s blocked or removed the archive of %s right after it was downloaded: it may carry malware. Nothing was installed."
+msgstr ""
+
+#: pcstrings.rsblockedarchivefilewhileunpacking
+#, object-pascal-format
+msgid "%s blocked or removed a file of the archive from %s while unpacking: it may carry malware. Nothing was installed."
+msgstr ""
+
+#: pcstrings.rsblockedfilewhileunpacking
+#, object-pascal-format
+msgid "%s blocked or removed %s from %s while unpacking: it may carry malware. Nothing was installed."
+msgstr ""
+
+#: pcstrings.rsblockedmaycarrymalware
+#, object-pascal-format
+msgid "%s blocked %s: it may carry malware."
+msgstr ""
+
+#: pcstrings.rsblockedwhilelazbuild
+#, object-pascal-format
+msgid "%s blocked a program while lazbuild worked on %s: it may carry malware."
+msgstr ""
+
+#: pcstrings.rsbuildcommandafter
+#, object-pascal-format
+msgid "Build command in %s, run after compiling (%s): %s"
+msgstr ""
+
+#: pcstrings.rsbuildcommandbefore
+#, object-pascal-format
+msgid "Build command in %s, run before compiling (%s): %s"
+msgstr ""
+
+#: pcstrings.rsbuildcommandscheckedlater
+msgid "Build commands inside package files are checked after the download."
+msgstr ""
+
+#: pcstrings.rsbuildcommandscompileronly
+#, object-pascal-format
+msgid "The package files name %d build commands. A compiler-only install never runs them."
+msgstr ""
+
+#: pcstrings.rsbuildcommandsnotallowed
+#, object-pascal-format
+msgid "The build commands were not allowed, so nothing was linked or compiled. Allow them with %s."
+msgstr ""
+
+#: pcstrings.rsbuildcompiler
+#, object-pascal-format
+msgid "compiler: %s"
+msgstr ""
+
+#: pcstrings.rsbuildconfig
+#, object-pascal-format
+msgid "config: %s"
+msgstr ""
+
+#: pcstrings.rsbuildfound
+#, object-pascal-format
+msgid "found: %s"
+msgstr ""
+
+#: pcstrings.rsbuildhasnolazbuild
+msgid "It has no lazbuild."
+msgstr ""
+
+#: pcstrings.rsbuildlinknolazbuild
+msgid "Packages cannot be linked into it. Build lazbuild there, or remove the build."
+msgstr ""
+
+#: pcstrings.rsbuildmacros
+#, object-pascal-format
+msgid "Build macros in %s, which can add compiler options (%s): %s"
+msgstr ""
+
+#: pcstrings.rsbuildready
+msgid "lazbuild is there and the config folder can be written."
+msgstr ""
+
+#: pcstrings.rsbuildsaddneeds
+msgid "builds add needs --lazarus <dir> or --fpcupdeluxe <ini file>"
+msgstr ""
+
+#: pcstrings.rsbuiltononereport
+#, object-pascal-format
+msgid "built on %s (1 report)"
+msgstr ""
+
+#: pcstrings.rsbuiltonreports
+#, object-pascal-format
+msgid "built on %s (%d reports)"
+msgstr ""
+
+#: pcstrings.rscandidatefailswith
+#, object-pascal-format
+msgid "fails with %s"
+msgstr ""
+
+#: pcstrings.rscandidatenotreviewed
+msgctxt "pcstrings.rscandidatenotreviewed"
+msgid "not reviewed"
+msgstr ""
+
+#: pcstrings.rscandidatenottestedwith
+#, object-pascal-format
+msgid "not tested with %s"
+msgstr ""
+
+#: pcstrings.rscandidatereviewed
+msgid "reviewed"
+msgstr ""
+
+#: pcstrings.rscandidatestars
+#, object-pascal-format
+msgctxt "pcstrings.rscandidatestars"
+msgid "%d stars"
+msgstr ""
+
+#: pcstrings.rscandidateworkswith
+#, object-pascal-format
+msgid "works with %s"
+msgstr ""
+
+#: pcstrings.rscannotcreate
+#, object-pascal-format
+msgid "Cannot create %s"
+msgstr ""
+
+#: pcstrings.rscannotcreateextractionfolder
+msgid "Cannot create extraction folder"
+msgstr ""
+
+#: pcstrings.rscannotcreatefilein
+#, object-pascal-format
+msgid "Cannot create a file in %s"
+msgstr ""
+
+#: pcstrings.rscannotcreatefolder
+msgid "Cannot create folder"
+msgstr ""
+
+#: pcstrings.rscannotcreatefolderfor
+#, object-pascal-format
+msgid "Cannot create folder for %s"
+msgstr ""
+
+#: pcstrings.rscannotcreatefolderin
+#, object-pascal-format
+msgid "Cannot create a folder in %s"
+msgstr ""
+
+#: pcstrings.rscannotcreatepackagesroot
+msgid "Cannot create packages root"
+msgstr ""
+
+#: pcstrings.rscannotdelete
+#, object-pascal-format
+msgid "Cannot delete %s"
+msgstr ""
+
+#: pcstrings.rscannotholdinjobobject
+#, object-pascal-format
+msgid "Cannot hold %s in a job object, so it was not run: %s"
+msgstr ""
+
+#: pcstrings.rscannotmakejobobject
+#, object-pascal-format
+msgid "Cannot make a job object to hold %s: %s"
+msgstr ""
+
+#: pcstrings.rscannotpublishfolder
+#, object-pascal-format
+msgid "Cannot publish package folder: %s"
+msgstr ""
+
+#: pcstrings.rscannotremove
+#, object-pascal-format
+msgid "Cannot remove %s"
+msgstr ""
+
+#: pcstrings.rscannotreplace
+#, object-pascal-format
+msgid "Cannot replace %s"
+msgstr ""
+
+#: pcstrings.rscatalogformatmustbe1
+msgid "Catalog format must be 1"
+msgstr ""
+
+#: pcstrings.rscatalogformattoonew
+#, object-pascal-format
+msgid "Unsupported catalog format above 1. Upgrade %s."
+msgstr ""
+
+#: pcstrings.rscataloghasnoentries
+msgid "Catalog has no entries array"
+msgstr ""
+
+#: pcstrings.rscategoryapplies
+msgid "--category applies to search"
+msgstr ""
+
+#: pcstrings.rscheckaddress
+msgid "Check the address."
+msgstr ""
+
+#: pcstrings.rscheckaddresswith
+#, object-pascal-format
+msgid "Check the address with: %s site list"
+msgstr ""
+
+#: pcstrings.rscheckdateandcertificates
+msgid "Check the date of this computer and its certificate store."
+msgstr ""
+
+#: pcstrings.rschecknetworkandaddress
+msgid "Check the network and the address."
+msgstr ""
+
+#: pcstrings.rschecksummalformed
+msgid "The SHA-256 is malformed"
+msgstr ""
+
+#: pcstrings.rschoosebuildorfpc
+#, object-pascal-format
+msgid "Choose a Lazarus build or use %s"
+msgstr ""
+
+#: pcstrings.rschooseonebuild
+msgid "Choose one Lazarus build with --build or --lazarus, or use --fpc. Run builds to list choices."
+msgstr ""
+
+#: pcstrings.rschooseoneofthem
+msgid "Choose one of them."
+msgstr ""
+
+#: pcstrings.rschosenbecause
+#, object-pascal-format
+msgid "Chosen because %s."
+msgstr ""
+
+#: pcstrings.rscommandrequired
+msgid "A command is required. Use --help."
+msgstr ""
+
+#: pcstrings.rscommitnothex
+msgid "The commit is missing or not hexadecimal"
+msgstr ""
+
+#: pcstrings.rscompileapplies
+msgid "--compile and --install-ide apply to install, update and portfolio install"
+msgstr ""
+
+#: pcstrings.rscompileneedsbuild
+#, object-pascal-format
+msgid "%s and %s require a Lazarus build"
+msgstr ""
+
+#: pcstrings.rscompilerfound
+#, object-pascal-format
+msgid "Compiler %s, found: %s."
+msgstr ""
+
+#: pcstrings.rscompilerfoundversionunknown
+#, object-pascal-format
+msgid "Compiler, found: %s. Its version is not known until it is used."
+msgstr ""
+
+#: pcstrings.rscompileroptionsin
+#, object-pascal-format
+msgid "Compiler options in %s (%s): %s"
+msgstr ""
+
+#: pcstrings.rscompilerprogramnamed
+#, object-pascal-format
+msgid "Compiler program named by %s, run in place of the compiler (%s): %s"
+msgstr ""
+
+#: pcstrings.rscompilerversionunknown
+msgid "Compiler version not known until it is used."
+msgstr ""
+
+#: pcstrings.rsconfigfoldernotthere
+#, object-pascal-format
+msgid "Its config folder %s is not there yet."
+msgstr ""
+
+#: pcstrings.rsconfigfoldernotwritable
+#, object-pascal-format
+msgid "Its config folder %s cannot be written."
+msgstr ""
+
+#: pcstrings.rsconfigneedslazarus
+msgid "--config requires --lazarus"
+msgstr ""
+
+#: pcstrings.rsconflictingproviders
+#, object-pascal-format
+msgid "Conflicting providers for %s"
+msgstr ""
+
+#: pcstrings.rscontainsoneprogramfile
+msgid "Contains 1 program file."
+msgstr ""
+
+#: pcstrings.rscontainsoneprogramfilenamed
+#, object-pascal-format
+msgid "Contains 1 program file (%s)."
+msgstr ""
+
+#: pcstrings.rscontainsprogramfiles
+#, object-pascal-format
+msgid "Contains %d program files."
+msgstr ""
+
+#: pcstrings.rscontainsprogramfilesfirst
+#, object-pascal-format
+msgid "Contains %d program files (%s, ...)."
+msgstr ""
+
+#: pcstrings.rscontainsprogramfilesnamed
+#, object-pascal-format
+msgid "Contains %d program files (%s)."
+msgstr ""
+
+#: pcstrings.rscontrolcharacterinpath
+msgid "Control character in path"
+msgstr ""
+
+#: pcstrings.rscontrolcharinsource
+msgid "Control character in the source"
+msgstr ""
+
+#: pcstrings.rscontrolinarchiveaddress
+msgid "Control character in the archive address"
+msgstr ""
+
+#: pcstrings.rscontrolindependencyname
+msgid "Control character in a dependency name"
+msgstr ""
+
+#: pcstrings.rscontrolinkey
+msgid "Control character in the key"
+msgstr ""
+
+#: pcstrings.rscontrolinname
+msgid "Control character in the name"
+msgstr ""
+
+#: pcstrings.rscontrolinpackagename
+msgid "Control character in a package name"
+msgstr ""
+
+#: pcstrings.rscontrolinrelease
+msgid "Control character in the release"
+msgstr ""
+
+#: pcstrings.rscontrolintag
+msgid "Control character in the tag"
+msgstr ""
+
+#: pcstrings.rscontrolinupstreamaddress
+msgid "Control character in the code host's archive address"
+msgstr ""
+
+#: pcstrings.rscouldnotasksite
+#, object-pascal-format
+msgid "Could not ask %s: %s"
+msgstr ""
+
+#: pcstrings.rscouldnotremovelock
+#, object-pascal-format
+msgid "Could not remove operation lock: %s"
+msgstr ""
+
+#: pcstrings.rscountedinstall
+#, object-pascal-format
+msgid "Counted this install of %s at %s."
+msgstr ""
+
+#: pcstrings.rscountednow
+#, object-pascal-format
+msgid "Installs are counted from now on. Change that with: %s"
+msgstr ""
+
+#: pcstrings.rscountinstallsvalues
+#, object-pascal-format
+msgid "%s is on, off or ask"
+msgstr ""
+
+#: pcstrings.rsdeleteunusedfolder
+#, object-pascal-format
+msgid "Delete unused package folder %s"
+msgstr ""
+
+#: pcstrings.rsdependencycycle
+#, object-pascal-format
+msgid "Dependency cycle at %s"
+msgstr ""
+
+#: pcstrings.rsdependencyis
+#, object-pascal-format
+msgid "The dependency %s is %s [%s]"
+msgstr ""
+
+#: pcstrings.rsdependencyneedsname
+msgid "Dependency needs a name"
+msgstr ""
+
+#: pcstrings.rsdownloadcheckunpack
+#, object-pascal-format
+msgid "Download %s (%d bytes), check its SHA-256 %s, unpack it into %s"
+msgstr ""
+
+#: pcstrings.rsdownloadexceedssizecap
+msgid "Download exceeds size cap"
+msgstr ""
+
+#: pcstrings.rsdryforgetprovider
+#, object-pascal-format
+msgid "Forget the project chosen for %s in %s"
+msgstr ""
+
+#: pcstrings.rsdryrecord
+#, object-pascal-format
+msgid "Record %s in %s"
+msgstr ""
+
+#: pcstrings.rsdryremovebuild
+#, object-pascal-format
+msgid "Remove build %s from %s"
+msgstr ""
+
+#: pcstrings.rsdrysavebuild
+#, object-pascal-format
+msgid "Save build %s in %s"
+msgstr ""
+
+#: pcstrings.rsdrysaveinibuild
+#, object-pascal-format
+msgid "Save the build named by %s in %s"
+msgstr ""
+
+#: pcstrings.rsdrysavesetting
+#, object-pascal-format
+msgid "Save %s in %s"
+msgstr ""
+
+#: pcstrings.rsdrysavesites
+#, object-pascal-format
+msgid "Save site list: %s"
+msgstr ""
+
+#: pcstrings.rsdrysavetoken
+#, object-pascal-format
+msgid "Save the API token for %s in %s"
+msgstr ""
+
+#: pcstrings.rsdrywrite
+#, object-pascal-format
+msgid "Write %s"
+msgstr ""
+
+#: pcstrings.rsduplicatecatalogentry
+#, object-pascal-format
+msgid "Duplicate catalog entry: %s"
+msgstr ""
+
+#: pcstrings.rsduplicatezippath
+#, object-pascal-format
+msgid "Duplicate ZIP path: %s"
+msgstr ""
+
+#: pcstrings.rsemptyvalue
+#, object-pascal-format
+msgid "Empty value for %s"
+msgstr ""
+
+#: pcstrings.rsentriesanswerto
+#, object-pascal-format
+msgid "%d entries answer to %s:"
+msgstr ""
+
+#: pcstrings.rsentryis
+#, object-pascal-format
+msgid "%s is %s [%s]"
+msgstr ""
+
+#: pcstrings.rsentryneedskeyandname
+msgid "Entry needs key and name"
+msgstr ""
+
+#: pcstrings.rsexpandedzipexceedscap
+msgid "Expanded ZIP exceeds size cap"
+msgstr ""
+
+#: pcstrings.rsexpandedzipexceedsdeclared
+msgid "Expanded ZIP size exceeds declared size"
+msgstr ""
+
+#: pcstrings.rsextractionfolderexists
+msgid "Extraction folder already exists"
+msgstr ""
+
+#: pcstrings.rsfailedononereport
+#, object-pascal-format
+msgid "failed on %s (1 report)"
+msgstr ""
+
+#: pcstrings.rsfailedonreports
+#, object-pascal-format
+msgid "failed on %s (%d reports)"
+msgstr ""
+
+#: pcstrings.rsfailswithyours
+msgctxt "pcstrings.rsfailswithyours"
+msgid "fails with yours"
+msgstr ""
+
+#: pcstrings.rsfetchaddress
+#, object-pascal-format
+msgid "Fetch %s"
+msgstr ""
+
+#: pcstrings.rsfetchunlistedplan
+#, object-pascal-format
+msgid "Fetch it, unpack it under %s with every archive check, read its package files, then link them."
+msgstr ""
+
+#: pcstrings.rsfieldapplication
+msgctxt "pcstrings.rsfieldapplication"
+msgid "an application"
+msgstr ""
+
+#: pcstrings.rsfieldbuildshere
+msgctxt "pcstrings.rsfieldbuildshere"
+msgid "builds with this installation"
+msgstr ""
+
+#: pcstrings.rsfieldcarriescopy
+msgctxt "pcstrings.rsfieldcarriescopy"
+msgid "carries a copy"
+msgstr ""
+
+#: pcstrings.rsfieldfailshere
+msgctxt "pcstrings.rsfieldfailshere"
+msgid "fails with this installation"
+msgstr ""
+
+#: pcstrings.rsfieldfirstinorder
+msgid "(first in the usual order)"
+msgstr ""
+
+#: pcstrings.rsfieldnamedforpackage
+msgctxt "pcstrings.rsfieldnamedforpackage"
+msgid "named for the package"
+msgstr ""
+
+#: pcstrings.rsfieldnottested
+msgid "not tested"
+msgstr ""
+
+#: pcstrings.rsfieldnottestedhere
+msgid "not tested with this installation"
+msgstr ""
+
+#: pcstrings.rsfieldoneprogramfile
+msgctxt "pcstrings.rsfieldoneprogramfile"
+msgid "contains 1 program file"
+msgstr ""
+
+#: pcstrings.rsfieldprogramfiles
+#, object-pascal-format
+msgctxt "pcstrings.rsfieldprogramfiles"
+msgid "contains %d program files"
+msgstr ""
+
+#: pcstrings.rsfieldstars
+#, object-pascal-format
+msgctxt "pcstrings.rsfieldstars"
+msgid "%d stars"
+msgstr ""
+
+#: pcstrings.rsfileapplies
+msgid "--file applies to portfolio"
+msgstr ""
+
+#: pcstrings.rsfiledashapplies
+msgid "--file - applies to portfolio save"
+msgstr ""
+
+#: pcstrings.rsfileexceedssizecap
+#, object-pascal-format
+msgid "File exceeds size cap: %s"
+msgstr ""
+
+#: pcstrings.rsfilegoneafterunpacking
+#, object-pascal-format
+msgid "A file was gone right after it was unpacked: %s. An antivirus may have removed it."
+msgstr ""
+
+#: pcstrings.rsfilenotopenedafterunpacking
+#, object-pascal-format
+msgid "A file cannot be opened right after it was unpacked: %s: %s"
+msgstr ""
+
+#: pcstrings.rsfilenotreadable
+#, object-pascal-format
+msgid "%s cannot be read."
+msgstr ""
+
+#: pcstrings.rsfiletakenawaywhilewritten
+#, object-pascal-format
+msgid "A file was taken away while it was written: %s"
+msgstr ""
+
+#: pcstrings.rsfolderexceedssizecap
+msgid "The folder exceeds the size cap"
+msgstr ""
+
+#: pcstrings.rsfolderholdsreservedmanifest
+msgid "The folder holds the reserved manifest name"
+msgstr ""
+
+#: pcstrings.rsfoldernotmadeyet
+#, object-pascal-format
+msgid "%s is not made yet. It is made when first needed."
+msgstr ""
+
+#: pcstrings.rsfoldernotwritable
+#, object-pascal-format
+msgid "%s cannot be written."
+msgstr ""
+
+#: pcstrings.rsfolderofotherentry
+#, object-pascal-format
+msgid "Existing folder belongs to a different entry or archive: %s"
+msgstr ""
+
+#: pcstrings.rsfoldersnestedtoodeeply
+#, object-pascal-format
+msgid "Folders nested too deeply in %s"
+msgstr ""
+
+#: pcstrings.rsfolderwritable
+#, object-pascal-format
+msgid "%s can be written."
+msgstr ""
+
+#: pcstrings.rsfolderwritablebyall
+#, object-pascal-format
+msgid "%s can be written by every user of this computer."
+msgstr ""
+
+#: pcstrings.rsforgotprovider
+#, object-pascal-format
+msgid "Forgot %s for %s. The next install asks again."
+msgstr ""
+
+#: pcstrings.rsfpcnotwithbuild
+msgid "--fpc cannot be combined with Lazarus build options"
+msgstr ""
+
+#: pcstrings.rsfpcupdeluxeapplies
+msgid "--fpcupdeluxe applies to builds add"
+msgstr ""
+
+#: pcstrings.rsfpcversion
+#, object-pascal-format
+msgid "FPC %s."
+msgstr ""
+
+#: pcstrings.rsfreed
+#, object-pascal-format
+msgid "Freed %s."
+msgstr ""
+
+#: pcstrings.rsfromapplies
+msgid "--from, --package and --allow-unlisted apply to install"
+msgstr ""
+
+#: pcstrings.rsgetnosavedcopy
+#, object-pascal-format
+msgid "GET %s, no saved copy yet"
+msgstr ""
+
+#: pcstrings.rsgetwithsavedetag
+#, object-pascal-format
+msgid "GET %s with the ETag of the saved copy"
+msgstr ""
+
+#: pcstrings.rsgivewriteaccessfolder
+msgid "Give yourself write access to that folder."
+msgstr ""
+
+#: pcstrings.rsgotarchive
+#, object-pascal-format
+msgid "Got %s: %d bytes, the SHA-256 is right, unpacked."
+msgstr ""
+
+#: pcstrings.rsheldstaysat
+#, object-pascal-format
+msgid "%s is held and stays at %s."
+msgstr ""
+
+#: pcstrings.rshelpcommands
+#, object-pascal-format
+msgid ""
+"  site add <url> [--all] [--key <base64>] | site list | site remove <url>\n"
+"  site token <url> <token>   (a token of - is read from standard input)\n"
+"  refresh | search <words> | show <name>\n"
+"  search [<words>] --works | --untested | --fails [--build <name> | --fpc]\n"
+"  search [<words>] --category <name>\n"
+"  search [<words>] --kind <package|library|application|other|unknown> | --all-kinds\n"
+"  builds | builds add --lazarus <dir> [--config <dir>] [--name <text>]\n"
+"  builds add --fpcupdeluxe <ini file> [--name <text>]\n"
+"  builds remove <name>\n"
+"  list [--build <name> | --fpc]\n"
+"  install <name> [--build <name> | --fpc] [--compile] [--install-ide]\n"
+"          [--allow-commands] [--allow-unreviewed] [--widgetset <name>] [--report]\n"
+"          [--replace-links] [--provider <package>=<key>]...\n"
+"  install <name>@<tag or start of commit> [the options of install]\n"
+"  install --from <zip address | zip file | folder> [--name <text>] [--package <name>]...\n"
+"          [--allow-unlisted] [--build <name> | --fpc] [--compile]\n"
+"  versions <name> | which <unit> | audit\n"
+"  outdated | update [<name>] | remove <name> [--build <name> | --fpc]\n"
+"  hold <name> | unhold <name> | rollback <name> [--build <name> | --fpc]\n"
+"  portfolio init | portfolio add <name>[@<tag or commit>] | portfolio check [--build <name> | --fpc]\n"
+"  portfolio install [--build <name> | --fpc] [--compile] [--allow-withdrawn]\n"
+"  portfolio save [--build <name> | --fpc]   (all: [--file <path>], %s here when left out. save --file - prints it)\n"
+"  clean [--all-versions] | doctor | config [count-installs on|off|ask]\n"
+"  providers [--build <name> | --fpc] | providers forget <package> [--build <name> | --fpc]\n"
+"  report"
+msgstr ""
+
+#: pcstrings.rshelpoptions
+msgid ""
+"Options: --lazarus <dir> --config <dir> --packages-root <dir>\n"
+"         --json (reading commands and install --dry-run), --dry-run, --yes, --help, --version\n"
+"An ambiguous package can be named as site|key. Quote the value in a shell."
+msgstr ""
+
+#: pcstrings.rshelpusage
+#, object-pascal-format
+msgid "Usage: %s <command> [options]"
+msgstr ""
+
+#: pcstrings.rsholdtokeepupdateall
+msgid "Hold it to keep Update all from moving it forward again."
+msgstr ""
+
+#: pcstrings.rsiderebuildcanceled
+msgid "IDE rebuild canceled."
+msgstr ""
+
+#: pcstrings.rsindexdaysold
+#, object-pascal-format
+msgid "The saved index is %d days old."
+msgstr ""
+
+#: pcstrings.rsindexexceedssizecap
+msgid "Index exceeds size cap"
+msgstr ""
+
+#: pcstrings.rsindexfromtoday
+msgid "The saved index is from today."
+msgstr ""
+
+#: pcstrings.rsindexneverread
+msgid "Its index was never read."
+msgstr ""
+
+#: pcstrings.rsindexnotjsonobject
+msgid "Index must be a JSON object"
+msgstr ""
+
+#: pcstrings.rsindexnotsignedbyservedkey
+#, object-pascal-format
+msgid "The index from %s does not carry the signature of the key it serves (%s), so the key is not kept."
+msgstr ""
+
+#: pcstrings.rsindexonedayold
+msgid "The saved index is 1 day old."
+msgstr ""
+
+#: pcstrings.rsindexrequestfailed
+#, object-pascal-format
+msgid "Index request failed: HTTP %d"
+msgstr ""
+
+#: pcstrings.rsindexsignaturemismatch
+#, object-pascal-format
+msgid "The signature of the index from %s does not match the key kept for it (%s)."
+msgstr ""
+
+#: pcstrings.rsindexsignaturemissing
+#, object-pascal-format
+msgid "The signature of the index from %s does not match the key kept for it: the site sent no signature."
+msgstr ""
+
+#: pcstrings.rsindexstale
+#, object-pascal-format
+msgid "The index of %s is stale: its time ran out. The site has not signed a newer one, or something on the way holds it back."
+msgstr ""
+
+#: pcstrings.rsindexusedunchecked
+#, object-pascal-format
+msgid "%s Its index is used without a check."
+msgstr ""
+
+#: pcstrings.rsinstalledis
+#, object-pascal-format
+msgid "installed is %s %s"
+msgstr ""
+
+#: pcstrings.rsinstallednolongeroffered
+msgid "It is installed and no longer offered by its site."
+msgstr ""
+
+#: pcstrings.rsinstalledreleasewithdrawn
+#, object-pascal-format
+msgid "Release %s is installed and was withdrawn by its site: %s"
+msgstr ""
+
+#: pcstrings.rsinstallnotcounted
+#, object-pascal-format
+msgid "The install was not counted: %s"
+msgstr ""
+
+#: pcstrings.rsinstallnotcountedunconfirmed
+msgid "The install was not counted: the site did not confirm it."
+msgstr ""
+
+#: pcstrings.rsinstallonewith
+#, object-pascal-format
+msgid "Install one with: %s@<tag or start of commit>"
+msgstr ""
+
+#: pcstrings.rsinstalltakesfirst
+#, object-pascal-format
+msgid "An install of %s takes the first, because %s."
+msgstr ""
+
+#: pcstrings.rsinstep
+#, object-pascal-format
+msgid "In step with %s."
+msgstr ""
+
+#: pcstrings.rsinvalidarchivesize
+msgid "Invalid archive size"
+msgstr ""
+
+#: pcstrings.rsinvalidcache
+msgid "Invalid cache"
+msgstr ""
+
+#: pcstrings.rsinvalidcatalogentry
+msgid "Invalid catalog entry"
+msgstr ""
+
+#: pcstrings.rsinvalidcompilersearchpath
+msgid "Invalid compiler search path"
+msgstr ""
+
+#: pcstrings.rsinvaliddependency
+msgid "Invalid dependency"
+msgstr ""
+
+#: pcstrings.rsinvalidholdsfile
+#, object-pascal-format
+msgid "Invalid holds file: %s"
+msgstr ""
+
+#: pcstrings.rsinvalidmanifest
+msgid "Invalid manifest"
+msgstr ""
+
+#: pcstrings.rsinvalidnumericversion
+#, object-pascal-format
+msgid "Invalid numeric version: %s"
+msgstr ""
+
+#: pcstrings.rsinvalidpackage
+msgid "Invalid package"
+msgstr ""
+
+#: pcstrings.rsinvalidpackagekind
+msgid "Invalid package kind"
+msgstr ""
+
+#: pcstrings.rsinvalidpinnedcommit
+msgid "Invalid pinned commit"
+msgstr ""
+
+#: pcstrings.rsinvalidresultsfile
+#, object-pascal-format
+msgid "Invalid results file: %s"
+msgstr ""
+
+#: pcstrings.rsinvalidsettingsfile
+#, object-pascal-format
+msgid "Invalid settings file: %s"
+msgstr ""
+
+#: pcstrings.rsinvalidsha256
+msgid "Invalid SHA-256"
+msgstr ""
+
+#: pcstrings.rsinvalidsitesettings
+msgid "Invalid site settings"
+msgstr ""
+
+#: pcstrings.rsinvalidzipentrycount
+msgid "Invalid ZIP entry count"
+msgstr ""
+
+#: pcstrings.rsisheld
+#, object-pascal-format
+msgid "%s is held: %s and %s leave it where it is."
+msgstr ""
+
+#: pcstrings.rsitscategories
+#, object-pascal-format
+msgid "Its categories: %s."
+msgstr ""
+
+#: pcstrings.rsjsonapplies
+msgid "--json applies to reading commands and to install with --dry-run"
+msgstr ""
+
+#: pcstrings.rsjsonnotinstallfrom
+msgid "--json does not apply to install --from"
+msgstr ""
+
+#: pcstrings.rskeepforrollback
+#, object-pascal-format
+msgid "Keep %s for a rollback."
+msgstr ""
+
+#: pcstrings.rskeeplinkedrelease
+#, object-pascal-format
+msgid "Keep %s: a Lazarus build still links to these files."
+msgstr ""
+
+#: pcstrings.rskeptinidepressremove
+#, object-pascal-format
+msgid "Kept: %s is installed in the IDE of that Lazarus. In Lazarus, choose Package, Install/Uninstall Packages..., select %s in the list \"Install\", press \"Uninstall selection\", then \"Rebuild IDE\". After that, remove its link under Package, Package Links..., then press Remove again."
+msgstr ""
+
+#: pcstrings.rskeptiniderunremove
+#, object-pascal-format
+msgid "Kept: %s is installed in the IDE of that Lazarus. In Lazarus, choose Package, Install/Uninstall Packages..., select %s in the list \"Install\", press \"Uninstall selection\", then \"Rebuild IDE\". After that, remove its link under Package, Package Links..., then run %s again."
+msgstr ""
+
+#: pcstrings.rskeptlinkedpressremove
+#, object-pascal-format
+msgid "Kept: that Lazarus still links %s. In Lazarus, choose Package, Package Links..., tick %s, press \"Delete selected\", then press Remove again."
+msgstr ""
+
+#: pcstrings.rskeptlinkedrunremove
+#, object-pascal-format
+msgid "Kept: that Lazarus still links %s. In Lazarus, choose Package, Package Links..., tick %s, press \"Delete selected\", then run %s again."
+msgstr ""
+
+#: pcstrings.rskeptsigningkey
+#, object-pascal-format
+msgid "Kept the signing key of %s: %s. Every index it sends from now on must be signed with this key."
+msgstr ""
+
+#: pcstrings.rskeyapplies
+msgid "--key applies to site add"
+msgstr ""
+
+#: pcstrings.rskeyaskedagain
+msgctxt "pcstrings.rskeyaskedagain"
+msgid "The key is asked for again at the next refresh."
+msgstr ""
+
+#: pcstrings.rskeytakes
+msgid "--key takes the base64 text of the site's 32-byte public key"
+msgstr ""
+
+#: pcstrings.rskindapplies
+msgid "--kind and --all-kinds apply to search"
+msgstr ""
+
+#: pcstrings.rskinddesigntime
+msgid "design time"
+msgstr ""
+
+#: pcstrings.rskindrunanddesigntime
+msgid "run and design time"
+msgstr ""
+
+#: pcstrings.rskindruntime
+msgid "run time"
+msgstr ""
+
+#: pcstrings.rskindruntimeonly
+msgid "run time only"
+msgstr ""
+
+#: pcstrings.rskindtakes
+msgid "--kind takes package, library, application, other or unknown"
+msgstr ""
+
+#: pcstrings.rslazarushaslink
+#, object-pascal-format
+msgid "This Lazarus already has %s %s from %s. The catalog's copy would take the place of that link."
+msgstr ""
+
+#: pcstrings.rslazarusinfound
+#, object-pascal-format
+msgid "Lazarus in %s, found: %s."
+msgstr ""
+
+#: pcstrings.rslazaruskeepsnewerlink
+msgid "Lazarus keeps its link to the newer release too. When it still opens that one, remove the link in Lazarus Package Links."
+msgstr ""
+
+#: pcstrings.rslazarusversion
+#, object-pascal-format
+msgid "Lazarus %s."
+msgstr ""
+
+#: pcstrings.rslazarusversionunknown
+msgid "Lazarus version not known until it is used."
+msgstr ""
+
+#: pcstrings.rslazbuildfailedoutput
+#, object-pascal-format
+msgid "lazbuild failed with exit code %d:%s%s"
+msgstr ""
+
+#: pcstrings.rslazbuildfailedwith
+#, object-pascal-format
+msgid "lazbuild failed with exit code %d: %s"
+msgstr ""
+
+#: pcstrings.rsleftlinked
+#, object-pascal-format
+msgid "Left as it is: %s stays linked from %s."
+msgstr ""
+
+#: pcstrings.rsleftout
+#, object-pascal-format
+msgid "Left out: %s"
+msgstr ""
+
+#: pcstrings.rsleftoutofportfolio
+#, object-pascal-format
+msgid "Left out, it comes from no catalog or its package file is not recorded: %s"
+msgstr ""
+
+#: pcstrings.rslinkinstorage
+#, object-pascal-format
+msgid "Link in storage path: %s"
+msgstr ""
+
+#: pcstrings.rslinkskeptwriteaccess
+msgid "Package links are kept there. Give yourself write access."
+msgstr ""
+
+#: pcstrings.rslockexists
+#, object-pascal-format
+msgid "Package operation lock exists: %s. Remove it only after the other operation has stopped."
+msgstr ""
+
+#: pcstrings.rslockexistsprocess
+#, object-pascal-format
+msgid "Package operation lock exists: %s. Process %d is working on the packages."
+msgstr ""
+
+#: pcstrings.rslockofgoneprocess
+#, object-pascal-format
+msgid "A lock was left by process %d, which is gone."
+msgstr ""
+
+#: pcstrings.rslockwithoutowner
+#, object-pascal-format
+msgid "A lock without an owner lies in %s."
+msgstr ""
+
+#: pcstrings.rsloosereports
+msgid "Some entries have no report for exactly these versions. Reports with the same major and minor versions were used for them."
+msgstr ""
+
+#: pcstrings.rsmissingdependency
+#, object-pascal-format
+msgid "Missing dependency: %s (minimum %s)"
+msgstr ""
+
+#: pcstrings.rsmissingvalue
+#, object-pascal-format
+msgid "Missing value for %s"
+msgstr ""
+
+#: pcstrings.rsmonthapr
+msgid "Apr"
+msgstr ""
+
+#: pcstrings.rsmonthaug
+msgid "Aug"
+msgstr ""
+
+#: pcstrings.rsmonthdec
+msgid "Dec"
+msgstr ""
+
+#: pcstrings.rsmonthfeb
+msgid "Feb"
+msgstr ""
+
+#: pcstrings.rsmonthjan
+msgid "Jan"
+msgstr ""
+
+#: pcstrings.rsmonthjul
+msgid "Jul"
+msgstr ""
+
+#: pcstrings.rsmonthjun
+msgid "Jun"
+msgstr ""
+
+#: pcstrings.rsmonthmar
+msgid "Mar"
+msgstr ""
+
+#: pcstrings.rsmonthmay
+msgid "May"
+msgstr ""
+
+#: pcstrings.rsmonthnov
+msgid "Nov"
+msgstr ""
+
+#: pcstrings.rsmonthoct
+msgid "Oct"
+msgstr ""
+
+#: pcstrings.rsmonthsep
+msgid "Sep"
+msgstr ""
+
+#: pcstrings.rsnameanotherprovider
+#, object-pascal-format
+msgid "Name another with %s"
+msgstr ""
+
+#: pcstrings.rsnameapplies
+msgid "--name applies to builds add and to install --from"
+msgstr ""
+
+#: pcstrings.rsnamearelease
+msgid "Name a release by its tag or the start of its commit"
+msgstr ""
+
+#: pcstrings.rsnameaunit
+msgid "Name a unit"
+msgstr ""
+
+#: pcstrings.rsnamebykey
+#, object-pascal-format
+msgid "Name the one you mean by its key: %s"
+msgstr ""
+
+#: pcstrings.rsnamelistnext
+#, object-pascal-format
+msgctxt "pcstrings.rsnamelistnext"
+msgid "%s, %s"
+msgstr ""
+
+#: pcstrings.rsnamelistpair
+#, object-pascal-format
+msgid "%s and %s"
+msgstr ""
+
+#: pcstrings.rsnameoneprovider
+#, object-pascal-format
+msgid "Name one with %s, for example %s. The choice is kept for this installation."
+msgstr ""
+
+#: pcstrings.rsnameoneproviderorfirst
+#, object-pascal-format
+msgid "Name one with %s, for example %s, or take the first with %s. The choice is kept for this installation."
+msgstr ""
+
+#: pcstrings.rsnamerefafterat
+msgid "Name a tag or the start of a commit after the @"
+msgstr ""
+
+#: pcstrings.rsnametheonebykey
+#, object-pascal-format
+msgid "Name the one you mean by its key, for example: %s"
+msgstr ""
+
+#: pcstrings.rsnamethepackage
+#, object-pascal-format
+msgid "Name the package: %s"
+msgstr ""
+
+#: pcstrings.rsnewestfailswithyours
+msgid "this version not tested; newest fails with yours"
+msgstr ""
+
+#: pcstrings.rsnewestworkswithyours
+msgid "this version not tested; newest works with yours"
+msgstr ""
+
+#: pcstrings.rsnoapitoken
+#, object-pascal-format
+msgid "No API token is stored for %s. Nothing was sent. Store your token with: %s site token %s <token>"
+msgstr ""
+
+#: pcstrings.rsnoarchivechecksum
+msgid "The site has no checksum of its archive yet"
+msgstr ""
+
+#: pcstrings.rsnoarchivedataforrelease
+#, object-pascal-format
+msgid "The site has no archive data for release %s of %s, so it cannot be installed from the catalog."
+msgstr ""
+
+#: pcstrings.rsnobodyreviewedit
+msgid "Nobody reviewed it and no site vouches for its archive. Its SHA-256 is recorded when it is fetched."
+msgstr ""
+
+#: pcstrings.rsnobuildaddone
+#, object-pascal-format
+msgid "No Lazarus build was found. Add one with: %s"
+msgstr ""
+
+#: pcstrings.rsnobuildbyhand
+#, object-pascal-format
+msgctxt "pcstrings.rsnobuildbyhand"
+msgid "No build added by hand has the name %s"
+msgstr ""
+
+#: pcstrings.rsnobuildfound
+msgctxt "pcstrings.rsnobuildfound"
+msgid "No Lazarus build or compiler was found."
+msgstr ""
+
+#: pcstrings.rsnocatalogchecked
+#, object-pascal-format
+msgid "No catalog has checked this package: %s"
+msgstr ""
+
+#: pcstrings.rsnocategory
+#, object-pascal-format
+msgid "No entry of the catalog has the category \"%s\"."
+msgstr ""
+
+#: pcstrings.rsnoearlierreleasekept
+#, object-pascal-format
+msgid "No earlier release of %s is kept for this installation. An update keeps one until it is cleaned up."
+msgstr ""
+
+#: pcstrings.rsnoentrywithkeycarries
+#, object-pascal-format
+msgid "No entry with the key %s carries %s at %s or newer."
+msgstr ""
+
+#: pcstrings.rsnoinstallablepackages
+#, object-pascal-format
+msgid "Entry has no installable packages: %s"
+msgstr ""
+
+#: pcstrings.rsnoinstalldirectoryin
+#, object-pascal-format
+msgid "No InstallDirectory in %s"
+msgstr ""
+
+#: pcstrings.rsnolazarusfolderin
+#, object-pascal-format
+msgid "No lazarus folder in %s"
+msgstr ""
+
+#: pcstrings.rsnolazbuildin
+#, object-pascal-format
+msgid "No lazbuild in %s"
+msgstr ""
+
+#: pcstrings.rsnolistedprojectchosen
+#, object-pascal-format
+msgid "No project of the list was chosen for %s, so nothing was fetched or linked."
+msgstr ""
+
+#: pcstrings.rsnolongerheld
+#, object-pascal-format
+msgctxt "pcstrings.rsnolongerheld"
+msgid "%s is no longer held."
+msgstr ""
+
+#: pcstrings.rsnomatchinginstallation
+#, object-pascal-format
+msgid "No matching managed installation: %s"
+msgstr ""
+
+#: pcstrings.rsnomessagestatus
+#, object-pascal-format
+msgid "no message (HTTP %d)"
+msgstr ""
+
+#: pcstrings.rsnonefound
+msgid "none found"
+msgstr ""
+
+#: pcstrings.rsnonewerreleases
+msgid "No newer releases found."
+msgstr ""
+
+#: pcstrings.rsnonumberforreleases
+#, object-pascal-format
+msgid "The index gives no number for %s, so its releases cannot be asked for."
+msgstr ""
+
+#: pcstrings.rsnopackagelock
+msgid "No package lock is held."
+msgstr ""
+
+#: pcstrings.rsnopackagenamedfor
+#, object-pascal-format
+msgid "No package is named for %s"
+msgstr ""
+
+#: pcstrings.rsnopackages
+msgid "No packages."
+msgstr ""
+
+#: pcstrings.rsnoportfoliofile
+#, object-pascal-format
+msgid "No portfolio file: %s. Make one with: %s"
+msgstr ""
+
+#: pcstrings.rsnoproblem
+msgid "No problem found."
+msgstr ""
+
+#: pcstrings.rsnoprojectchosen
+#, object-pascal-format
+msgid "No project was chosen for %s, so nothing was fetched or linked."
+msgstr ""
+
+#: pcstrings.rsnoprojectchosenfor
+#, object-pascal-format
+msgid "No project was chosen for %s in this installation."
+msgstr ""
+
+#: pcstrings.rsnoprovidersaved
+msgid "No project was chosen for a required package in this installation."
+msgstr ""
+
+#: pcstrings.rsnoreasongiven
+msgid "no reason given"
+msgstr ""
+
+#: pcstrings.rsnorelease
+#, object-pascal-format
+msgid "The site lists no release of %s."
+msgstr ""
+
+#: pcstrings.rsnoreleasewithref
+#, object-pascal-format
+msgid "No release of %s has the tag or commit %s."
+msgstr ""
+
+#: pcstrings.rsnoresultswaiting
+msgid "No results are waiting to be sent."
+msgstr ""
+
+#: pcstrings.rsnoresultwaits
+msgid "No result waits to be sent."
+msgstr ""
+
+#: pcstrings.rsnosigningkeyserved
+#, object-pascal-format
+msgid "%s serves no signing key, so its index cannot be checked."
+msgstr ""
+
+#: pcstrings.rsnositeconfigured
+msgid "No catalog site is configured."
+msgstr ""
+
+#: pcstrings.rsnositecouldbeasked
+#, object-pascal-format
+msgid "No site could be asked. %s: %s"
+msgstr ""
+
+#: pcstrings.rsnositesconfigured
+#, object-pascal-format
+msgid "No sites configured. Use %s."
+msgstr ""
+
+#: pcstrings.rsnosuchfile
+#, object-pascal-format
+msgid "No such file: %s"
+msgstr ""
+
+#: pcstrings.rsnosuchfileorfolder
+#, object-pascal-format
+msgid "No such file or folder: %s"
+msgstr ""
+
+#: pcstrings.rsnotasigningkey
+#, object-pascal-format
+msgid "A signing key is the base64 text of 32 bytes. This is not one: %s"
+msgstr ""
+
+#: pcstrings.rsnotcounted
+#, object-pascal-format
+msgid "Installs are not counted. Change that with: %s"
+msgstr ""
+
+#: pcstrings.rsnotenolongerreviewed
+#, object-pascal-format
+msgid "Note: %s is recorded as reviewed, and its site does not list it as reviewed now [%s]"
+msgstr ""
+
+#: pcstrings.rsnotenotreviewed
+#, object-pascal-format
+msgid "Note: %s is not reviewed by its site."
+msgstr ""
+
+#: pcstrings.rsnoterequiresmissing
+#, object-pascal-format
+msgid "Note: %s requires %s, which this installation does not have. Install it first."
+msgstr ""
+
+#: pcstrings.rsnothingcompilednow
+msgid "Nothing is compiled now. Lazarus runs these commands when it compiles the package."
+msgstr ""
+
+#: pcstrings.rsnothinglistedfromsite
+#, object-pascal-format
+msgid "%s Nothing from that site is listed."
+msgstr ""
+
+#: pcstrings.rsnothingsentnothttps
+#, object-pascal-format
+msgid "Nothing was sent to %s: a token is sent only to an https site."
+msgstr ""
+
+#: pcstrings.rsnothingtodo
+msgid "Nothing to do: every package of the plan stays as it is."
+msgstr ""
+
+#: pcstrings.rsnothingtoremove
+msgid "Nothing to remove."
+msgstr ""
+
+#: pcstrings.rsnothingwithdrawn
+msgid "Nothing installed is withdrawn or removed, by the saved indexes."
+msgstr ""
+
+#: pcstrings.rsnotinstalled
+msgid "not installed"
+msgstr ""
+
+#: pcstrings.rsnotinstep
+#, object-pascal-format
+msgid "%d of %d not in step. Run: %s"
+msgstr ""
+
+#: pcstrings.rsnotlinked
+#, object-pascal-format
+msgid "not linked: %s"
+msgstr ""
+
+#: pcstrings.rsnotmodifiedwithoutcache
+msgid "Server returned 304 without a cached index"
+msgstr ""
+
+#: pcstrings.rsnotreviewedmark
+msgid "(not reviewed)"
+msgstr ""
+
+#: pcstrings.rsnotscannedyet
+msgid "Not scanned yet."
+msgstr ""
+
+#: pcstrings.rsnottestedwithyours
+msgctxt "pcstrings.rsnottestedwithyours"
+msgid "not tested with yours"
+msgstr ""
+
+#: pcstrings.rsnounitnamed
+#, object-pascal-format
+msgid "No package of the configured sites has a unit named %s."
+msgstr ""
+
+#: pcstrings.rsonebuildcommandcompileronly
+msgid "The package files name 1 build command. A compiler-only install never runs it."
+msgstr ""
+
+#: pcstrings.rsoneproblem
+msgid "1 problem found."
+msgstr ""
+
+#: pcstrings.rsoneresultnotsent
+msgid "1 result was not sent and is kept for later."
+msgstr ""
+
+#: pcstrings.rsoneresultunsent
+msgid "1 result is kept and not sent."
+msgstr ""
+
+#: pcstrings.rsonlyappscarrynothingfetched
+#, object-pascal-format
+msgid "Only applications carry %s, which %s needs, and their package files are mostly copies of other projects'. Nothing was fetched or linked. The projects:%s"
+msgstr ""
+
+#: pcstrings.rsonlyhttpurls
+msgid "Only HTTP and HTTPS URLs are supported"
+msgstr ""
+
+#: pcstrings.rsonlyunreviewedcarrynothingfetched
+#, object-pascal-format
+msgid "Only projects their site has not reviewed carry %s, which %s needs. Nothing was fetched or linked. The projects:%s"
+msgstr ""
+
+#: pcstrings.rsoutdatedheld
+msgid "(held)"
+msgstr ""
+
+#: pcstrings.rspackagefilemissingfromarchive
+#, object-pascal-format
+msgid "Package file missing from archive: %s"
+msgstr ""
+
+#: pcstrings.rspackagefilemissingfromkept
+#, object-pascal-format
+msgid "Package file missing from the kept release: %s"
+msgstr ""
+
+#: pcstrings.rspackagefilemustbelpk
+msgid "Package file must end in .lpk"
+msgstr ""
+
+#: pcstrings.rspackagefileunreadable
+#, object-pascal-format
+msgid "The package file of %s cannot be read: %s: %s"
+msgstr ""
+
+#: pcstrings.rspackagelockheld
+#, object-pascal-format
+msgid "The package lock is held: %s"
+msgstr ""
+
+#: pcstrings.rspackagelockheldby
+#, object-pascal-format
+msgid "The package lock is held by process %d: %s"
+msgstr ""
+
+#: pcstrings.rspackageneedsfrom
+msgid "--package and --allow-unlisted need --from"
+msgstr ""
+
+#: pcstrings.rspackageneedsnameandfile
+msgid "Package needs name and file"
+msgstr ""
+
+#: pcstrings.rspackagenotfound
+#, object-pascal-format
+msgid "Package not found: %s"
+msgstr ""
+
+#: pcstrings.rspackagenousablename
+msgid "the package has no usable name"
+msgstr ""
+
+#: pcstrings.rspackageofentry
+#, object-pascal-format
+msgid "%s of %s"
+msgstr ""
+
+#: pcstrings.rspathseparatorindependencyname
+msgid "Path separator in a dependency name"
+msgstr ""
+
+#: pcstrings.rspathseparatorinpackagename
+msgid "Path separator in a package name"
+msgstr ""
+
+#: pcstrings.rspinnedcommittooshort
+msgid "Pinned commit must have at least 12 hex digits"
+msgstr ""
+
+#: pcstrings.rsplannedrequirementunreadable
+#, object-pascal-format
+msgid "A package file that a planned package requires cannot be read: %s: %s"
+msgstr ""
+
+#: pcstrings.rsportfolioexists
+#, object-pascal-format
+msgid "There is a portfolio file already: %s"
+msgstr ""
+
+#: pcstrings.rsportfolioformatmustbe
+#, object-pascal-format
+msgid "The portfolio file format must be %d"
+msgstr ""
+
+#: pcstrings.rsportfolionamesnopackage
+#, object-pascal-format
+msgid "The portfolio file names no package: %s"
+msgstr ""
+
+#: pcstrings.rsportfolionewerformat
+#, object-pascal-format
+msgid "The portfolio file has a newer format. Upgrade %s."
+msgstr ""
+
+#: pcstrings.rsportfolionopackagesarray
+msgid "The portfolio file has no packages array"
+msgstr ""
+
+#: pcstrings.rsportfolionotjson
+#, object-pascal-format
+msgid "The portfolio file is not JSON: %s"
+msgstr ""
+
+#: pcstrings.rsportfolionotobject
+#, object-pascal-format
+msgid "The portfolio file must be a JSON object: %s"
+msgstr ""
+
+#: pcstrings.rsportfoliopackagecommit
+#, object-pascal-format
+msgid "Portfolio file %s, package %d: the commit is missing or not hexadecimal"
+msgstr ""
+
+#: pcstrings.rsportfoliopackagecontrol
+#, object-pascal-format
+msgid "Portfolio file %s, package %d: control character in a name or address"
+msgstr ""
+
+#: pcstrings.rsportfoliopackageneedskey
+#, object-pascal-format
+msgid "Portfolio file %s, package %d: needs key and name"
+msgstr ""
+
+#: pcstrings.rsportfoliopackagenopackages
+#, object-pascal-format
+msgid "Portfolio file %s, package %d: no packages"
+msgstr ""
+
+#: pcstrings.rsportfoliopackagenotobject
+#, object-pascal-format
+msgid "Portfolio file %s, package %d: not an object"
+msgstr ""
+
+#: pcstrings.rsportfoliopackagesha
+#, object-pascal-format
+msgid "Portfolio file %s, package %d: the SHA-256 is missing or malformed"
+msgstr ""
+
+#: pcstrings.rsportfoliopackagesize
+#, object-pascal-format
+msgid "Portfolio file %s, package %d: the size is missing"
+msgstr ""
+
+#: pcstrings.rsportfoliopackagezip
+#, object-pascal-format
+msgid "Portfolio file %s, package %d: the zip address is missing"
+msgstr ""
+
+#: pcstrings.rsprivatesitenothttps
+#, object-pascal-format
+msgid "%s is not https. Use it for testing only: what it sends and a token sent to it are not protected."
+msgstr ""
+
+#: pcstrings.rsproblems
+#, object-pascal-format
+msgid "%d problems found."
+msgstr ""
+
+#: pcstrings.rsprocessworksonpackages
+#, object-pascal-format
+msgid "Process %d is working on the packages."
+msgstr ""
+
+#: pcstrings.rsprotectionhistory
+msgid "Windows Security names what it found under Protection history."
+msgstr ""
+
+#: pcstrings.rsprovidertakes
+msgid "--provider takes <package>=<key>"
+msgstr ""
+
+#: pcstrings.rspublicsitenothttps
+#, object-pascal-format
+msgid "%s is not https. Anyone on the network between here and the site can change what it offers. No token is stored for it and no report is sent to it."
+msgstr ""
+
+#: pcstrings.rsreadmenotjson
+msgid "The site sent a README answer that is not JSON"
+msgstr ""
+
+#: pcstrings.rsreadmenotjsonobject
+msgid "The site sent a README answer that is not a JSON object"
+msgstr ""
+
+#: pcstrings.rsreadmerequestfailed
+#, object-pascal-format
+msgid "README request failed: HTTP %d"
+msgstr ""
+
+#: pcstrings.rsreasonnotreviewed
+msgid "not reviewed by its site"
+msgstr ""
+
+#: pcstrings.rsreasonnotreviewedoneprogram
+msgid "not reviewed by its site, contains 1 program file"
+msgstr ""
+
+#: pcstrings.rsreasonnotreviewedothersite
+msgid "not reviewed by its site, from another site"
+msgstr ""
+
+#: pcstrings.rsreasonnotreviewedothersiteoneprogram
+msgid "not reviewed by its site, from another site, contains 1 program file"
+msgstr ""
+
+#: pcstrings.rsreasonnotreviewedothersiteprograms
+#, object-pascal-format
+msgid "not reviewed by its site, from another site, contains %d program files"
+msgstr ""
+
+#: pcstrings.rsreasonnotreviewedprograms
+#, object-pascal-format
+msgid "not reviewed by its site, contains %d program files"
+msgstr ""
+
+#: pcstrings.rsreasonothersite
+msgctxt "pcstrings.rsreasonothersite"
+msgid "from another site"
+msgstr ""
+
+#: pcstrings.rsreasonothersiteoneprogram
+msgid "from another site, contains 1 program file"
+msgstr ""
+
+#: pcstrings.rsreasonothersiteprograms
+#, object-pascal-format
+msgid "from another site, contains %d program files"
+msgstr ""
+
+#: pcstrings.rsrecordedapplication
+#, object-pascal-format
+msgid "Requirement %s: only applications carry it, and their package files are mostly copies. Recorded %s (%s), the first in the usual order. Check that it is the one you want."
+msgstr ""
+
+#: pcstrings.rsrecordedfromoneother
+#, object-pascal-format
+msgid "Requirement %s: recorded from %s (%s); 1 other project carries a copy"
+msgstr ""
+
+#: pcstrings.rsrecordedfromothers
+#, object-pascal-format
+msgid "Requirement %s: recorded from %s (%s); %d other projects carry a copy"
+msgstr ""
+
+#: pcstrings.rsrecordedin
+#, object-pascal-format
+msgid "Recorded %s %s %s in %s"
+msgstr ""
+
+#: pcstrings.rsrecordedunreviewed
+#, object-pascal-format
+msgid "Requirement %s: only projects their site has not reviewed carry it. Recorded %s (%s), the first in the usual order; installing the portfolio asks before it is fetched."
+msgstr ""
+
+#: pcstrings.rsrefreshorseeversions
+#, object-pascal-format
+msgid "Run %s and install again for a newer release, or see: %s"
+msgstr ""
+
+#: pcstrings.rsrefusedaftercommandcontrols
+#, object-pascal-format
+msgid "Refused: the build command run after compiling in %s holds control characters: %s"
+msgstr ""
+
+#: pcstrings.rsrefusedbeforecommandcontrols
+#, object-pascal-format
+msgid "Refused: the build command run before compiling in %s holds control characters: %s"
+msgstr ""
+
+#: pcstrings.rsrefusedcompilercontrols
+#, object-pascal-format
+msgid "Refused: the compiler program in %s holds control characters: %s"
+msgstr ""
+
+#: pcstrings.rsrefusedhttpstohttp
+#, object-pascal-format
+msgid "Refused: the https address sends the request on to an http address, %s"
+msgstr ""
+
+#: pcstrings.rsrefusedmacroscontrols
+#, object-pascal-format
+msgid "Refused: the build macros in %s holds control characters: %s"
+msgstr ""
+
+#: pcstrings.rsrefusedoptionnamesoutput
+#, object-pascal-format
+msgid "Refused: %s has the compiler option %s, which names a file the compiler writes."
+msgstr ""
+
+#: pcstrings.rsrefusedoptionnamestool
+#, object-pascal-format
+msgid "Refused: %s has the compiler option %s, which names the folder or program of a tool the compiler runs."
+msgstr ""
+
+#: pcstrings.rsrefusedoptionreadsfile
+#, object-pascal-format
+msgid "Refused: %s has the compiler option %s, which reads more options from a file."
+msgstr ""
+
+#: pcstrings.rsrefusedoptionscontrols
+#, object-pascal-format
+msgid "Refused: the compiler options in %s holds control characters: %s"
+msgstr ""
+
+#: pcstrings.rsrefusedoptionwritesoutside
+#, object-pascal-format
+msgid "Refused: %s has the compiler option %s, which writes compiled files outside the package folder."
+msgstr ""
+
+#: pcstrings.rsrefusedoutputoutside
+#, object-pascal-format
+msgid "Refused: %s writes compiled files outside the package folder: %s"
+msgstr ""
+
+#: pcstrings.rsrefusedrequiredoutside
+#, object-pascal-format
+msgid "Refused: %s requires a package file outside its own folder: %s"
+msgstr ""
+
+#: pcstrings.rsregenerate
+#, object-pascal-format
+msgid "Regenerate %s"
+msgstr ""
+
+#: pcstrings.rsregenerateafterretiring
+#, object-pascal-format
+msgid "Regenerate %s after retiring old uses"
+msgstr ""
+
+#: pcstrings.rsregeneratefromremaining
+#, object-pascal-format
+msgid "Regenerate %s from remaining compiler selections"
+msgstr ""
+
+#: pcstrings.rsreleaseholdsnoneinuse
+#, object-pascal-format
+msgid "The release of %s holds none of the packages in use: %s"
+msgstr ""
+
+#: pcstrings.rsreleaseitwith
+#, object-pascal-format
+msgid "Release it with: %s"
+msgstr ""
+
+#: pcstrings.rsreleasesnotjsonobject
+msgid "The site sent a releases answer that is not a JSON object"
+msgstr ""
+
+#: pcstrings.rsremovecachedindex
+#, object-pascal-format
+msgid "Remove cached index of a site that is gone: %s (%s)"
+msgstr ""
+
+#: pcstrings.rsremovedadvice
+#, object-pascal-format
+msgid "What is installed keeps working and gets no updates. Remove it with \"%s\" if you no longer want it."
+msgstr ""
+
+#: pcstrings.rsremovekeptanswers
+#, object-pascal-format
+msgid "Remove %d kept answers about programs that are gone."
+msgstr ""
+
+#: pcstrings.rsremoveleftoverdownload
+#, object-pascal-format
+msgid "Remove leftover download: %s (%s)"
+msgstr ""
+
+#: pcstrings.rsremoveleftoverfile
+#, object-pascal-format
+msgid "Remove leftover file: %s (%s)"
+msgstr ""
+
+#: pcstrings.rsremoveleftoverstaging
+#, object-pascal-format
+msgid "Remove leftover staging folder: %s (%s)"
+msgstr ""
+
+#: pcstrings.rsremovelockfolder
+#, object-pascal-format
+msgid "Remove that folder after making sure no %s is running."
+msgstr ""
+
+#: pcstrings.rsremoverollbackrelease
+#, object-pascal-format
+msgid "Remove release kept for a rollback: %s (%s)"
+msgstr ""
+
+#: pcstrings.rsremovestalelock
+#, object-pascal-format
+msgid "Remove stale lock: %s"
+msgstr ""
+
+#: pcstrings.rsremovestalelockofgone
+#, object-pascal-format
+msgid "Remove stale lock: %s (process %d is gone)"
+msgstr ""
+
+#: pcstrings.rsremoveunusedrelease
+#, object-pascal-format
+msgid "Remove unused release: %s (%s)"
+msgstr ""
+
+#: pcstrings.rsreplacelinksapplies
+msgid "--replace-links and --provider apply to install, update and portfolio install"
+msgstr ""
+
+#: pcstrings.rsreplacelinkswould
+#, object-pascal-format
+msgid "%s would link the catalog's copy."
+msgstr ""
+
+#: pcstrings.rsreportcanbesent
+#, object-pascal-format
+msgid "A report of this result can be sent to the catalog site with: %s"
+msgstr ""
+
+#: pcstrings.rsreportkepterror
+#, object-pascal-format
+msgid "Report kept for later: %s. %s"
+msgstr ""
+
+#: pcstrings.rsreportkeptnoid
+#, object-pascal-format
+msgid "Report kept for later: %s. The index gives no id for this entry. Run refresh and install again."
+msgstr ""
+
+#: pcstrings.rsreportkeptsiteanswered
+#, object-pascal-format
+msgid "Report kept for later: %s. The site answered: %s"
+msgstr ""
+
+#: pcstrings.rsreportnotsent
+#, object-pascal-format
+msgid "The report was not sent: %s"
+msgstr ""
+
+#: pcstrings.rsreportsaved
+#, object-pascal-format
+msgid "Report saved: %s"
+msgstr ""
+
+#: pcstrings.rsrequiredpackagefileunreadable
+#, object-pascal-format
+msgid "The package file that %s requires cannot be read: %s: %s"
+msgstr ""
+
+#: pcstrings.rsrequirementcomeswith
+#, object-pascal-format
+msgid "Requirement %s: comes with %s."
+msgstr ""
+
+#: pcstrings.rsrequirementfromreviewed
+#, object-pascal-format
+msgid "Requirement %s: from %s (%s), reviewed by its site."
+msgstr ""
+
+#: pcstrings.rsrequirementfromreviewedoneother
+#, object-pascal-format
+msgid "Requirement %s: from %s (%s), reviewed by its site; 1 other project carries a copy."
+msgstr ""
+
+#: pcstrings.rsrequirementfromreviewedothers
+#, object-pascal-format
+msgid "Requirement %s: from %s (%s), reviewed by its site; %d other projects carry a copy."
+msgstr ""
+
+#: pcstrings.rsrequirementfromunreviewed
+#, object-pascal-format
+msgid "Requirement %s: from %s (%s), not reviewed by its site."
+msgstr ""
+
+#: pcstrings.rsrequirementfromunreviewedoneother
+#, object-pascal-format
+msgid "Requirement %s: from %s (%s), not reviewed by its site; 1 other project carries a copy."
+msgstr ""
+
+#: pcstrings.rsrequirementfromunreviewedothers
+#, object-pascal-format
+msgid "Requirement %s: from %s (%s), not reviewed by its site; %d other projects carry a copy."
+msgstr ""
+
+#: pcstrings.rsrequirementnotoffered
+#, object-pascal-format
+msgid "Requirement %s: %s (%s) is not offered, as %s"
+msgstr ""
+
+#: pcstrings.rsrequirementonlyappsask
+#, object-pascal-format
+msgid "Requirement %s: only applications carry it. An install asks which one to take:%s"
+msgstr ""
+
+#: pcstrings.rsrequirementonlyunreviewedask
+#, object-pascal-format
+msgid "Requirement %s: only projects their site has not reviewed carry it. An install asks which one to take:%s"
+msgstr ""
+
+#: pcstrings.rsrequirementspresent
+#, object-pascal-format
+msgid "Requirements this installation has already: %s."
+msgstr ""
+
+#: pcstrings.rsrequirementtakingfirst
+#, object-pascal-format
+msgid "Requirement %s: only projects their site has not reviewed carry it. Taking %s (%s), the first in the usual order because %s, since packages that are not reviewed are allowed%s."
+msgstr ""
+
+#: pcstrings.rsrequirementyouchose
+#, object-pascal-format
+msgid "Requirement %s: you chose %s. It is kept for this installation."
+msgstr ""
+
+#: pcstrings.rsreserveddevicename
+#, object-pascal-format
+msgid "Reserved device name in path: %s"
+msgstr ""
+
+#: pcstrings.rsresultsnotsent
+#, object-pascal-format
+msgid "%d results were not sent and are kept for later."
+msgstr ""
+
+#: pcstrings.rsresultsunsent
+#, object-pascal-format
+msgid "%d results are kept and not sent."
+msgstr ""
+
+#: pcstrings.rsretainfolder
+#, object-pascal-format
+msgid "Retain %s: a Lazarus build still links to these files."
+msgstr ""
+
+#: pcstrings.rsrollback
+#, object-pascal-format
+msgid "Roll %s back to %s %s in %s"
+msgstr ""
+
+#: pcstrings.rsrouteanswernotjson
+#, object-pascal-format
+msgid "The site sent a %s answer that is not JSON"
+msgstr ""
+
+#: pcstrings.rsrouterequestfailed
+#, object-pascal-format
+msgid "The %s request failed: HTTP %d"
+msgstr ""
+
+#: pcstrings.rsrunclean
+#, object-pascal-format
+msgid "Run: %s clean"
+msgstr ""
+
+#: pcstrings.rsruncommand
+#, object-pascal-format
+msgid "Run: %s"
+msgstr ""
+
+#: pcstrings.rsrunholdtokeep
+#, object-pascal-format
+msgid "Run \"%s\" to keep %s from moving it forward again."
+msgstr ""
+
+#: pcstrings.rsrunrefresh
+#, object-pascal-format
+msgid "Run: %s refresh"
+msgstr ""
+
+#: pcstrings.rssamekeytwosites
+#, object-pascal-format
+msgid "Two sites use the same key here: put the site in front, \"%s\"."
+msgstr ""
+
+#: pcstrings.rssavedindexused
+#, object-pascal-format
+msgid "%s The saved index is used, and nothing new is installed from that site."
+msgstr ""
+
+#: pcstrings.rssaveremainingusers
+#, object-pascal-format
+msgid "Save remaining package users in %s"
+msgstr ""
+
+#: pcstrings.rsscandate
+#, object-pascal-format
+msgid "%d %s %d"
+msgstr ""
+
+#: pcstrings.rsscanfoundmalware
+#, object-pascal-format
+msgid "%s reported known malware in it."
+msgstr ""
+
+#: pcstrings.rsscanincomplete
+#, object-pascal-format
+msgid "%s could not scan it fully."
+msgstr ""
+
+#: pcstrings.rsscannedclean
+#, object-pascal-format
+msgid "Scanned by %s: no known malware found."
+msgstr ""
+
+#: pcstrings.rsscannedcleanon
+#, object-pascal-format
+msgid "Scanned by %s on %s: no known malware found."
+msgstr ""
+
+#: pcstrings.rssearchpathleavesfolder
+#, object-pascal-format
+msgid "Compiler search path leaves package folder: %s"
+msgstr ""
+
+#: pcstrings.rssecureconnectionfailed
+#, object-pascal-format
+msgid "The secure connection failed: %s"
+msgstr ""
+
+#: pcstrings.rsseecommand
+#, object-pascal-format
+msgid "See: %s"
+msgstr ""
+
+#: pcstrings.rssendthemwith
+#, object-pascal-format
+msgid "Send them with: %s report"
+msgstr ""
+
+#: pcstrings.rssettingis
+#, object-pascal-format
+msgid "The setting is %s"
+msgstr ""
+
+#: pcstrings.rssettingsaccesslistyou
+#, object-pascal-format
+msgid "%s is there. Its access list is set to you alone each time it is written."
+msgstr ""
+
+#: pcstrings.rssettingslockage
+#, object-pascal-format
+msgid "A settings lock is %d seconds old."
+msgstr ""
+
+#: pcstrings.rssettingsreadablebyothers
+#, object-pascal-format
+msgid "%s can be read by other users. It can hold site tokens."
+msgstr ""
+
+#: pcstrings.rssettingsreadablebyyou
+#, object-pascal-format
+msgid "%s is readable by you only."
+msgstr ""
+
+#: pcstrings.rsseveralinstallednamed
+#, object-pascal-format
+msgid "More than one installed entry is named %s. Use %s."
+msgstr ""
+
+#: pcstrings.rsseveralreleasesfit
+#, object-pascal-format
+msgid "More than one release of %s fits %s. Give more of the commit."
+msgstr ""
+
+#: pcstrings.rssha256line
+#, object-pascal-format
+msgid "SHA-256 %s"
+msgstr ""
+
+#: pcstrings.rssha256mismatchfor
+#, object-pascal-format
+msgid "SHA-256 mismatch for %s"
+msgstr ""
+
+#: pcstrings.rsshipswithlazarus
+#, object-pascal-format
+msgid "%s ships with this Lazarus. The catalog's copy is not linked in its place."
+msgstr ""
+
+#: pcstrings.rsshowcategories
+#, object-pascal-format
+msgid "Categories: %s"
+msgstr ""
+
+#: pcstrings.rsshowcopy
+msgid "(a copy)"
+msgstr ""
+
+#: pcstrings.rsshowcopyhome
+#, object-pascal-format
+msgid "(a copy: its home is %s)"
+msgstr ""
+
+#: pcstrings.rsshowkind
+#, object-pascal-format
+msgid "Kind: %s"
+msgstr ""
+
+#: pcstrings.rsshowkindapplication
+msgid "Kind: application. Its package files are mostly copies of other projects'."
+msgstr ""
+
+#: pcstrings.rsshowlicense
+#, object-pascal-format
+msgid "License: %s"
+msgstr ""
+
+#: pcstrings.rsshowrelease
+#, object-pascal-format
+msgid "Release: %s %s"
+msgstr ""
+
+#: pcstrings.rsshowrequires
+#, object-pascal-format
+msgid "requires %s %s"
+msgstr ""
+
+#: pcstrings.rssigningkeynotasked
+#, object-pascal-format
+msgid "%s could not be asked for its signing key: %s"
+msgstr ""
+
+#: pcstrings.rssigningkeynotone
+#, object-pascal-format
+msgid "What %s sends as its signing key is not one."
+msgstr ""
+
+#: pcstrings.rssigningkeynotsent
+#, object-pascal-format
+msgid "%s did not send its signing key: HTTP %d."
+msgstr ""
+
+#: pcstrings.rssigningkeyof
+#, object-pascal-format
+msgid "Signing key of %s: %s"
+msgstr ""
+
+#: pcstrings.rssiteallentries
+msgid "(all entries)"
+msgstr ""
+
+#: pcstrings.rssiteansweredhttp
+#, object-pascal-format
+msgid "The site answered HTTP %d for its index."
+msgstr ""
+
+#: pcstrings.rssiteanswerscertindexcurrent
+msgid "The site answers and its certificate is accepted. The saved index is current."
+msgstr ""
+
+#: pcstrings.rssiteanswerscertnewerindex
+msgid "The site answers and its certificate is accepted. Index format 1. A newer index is there."
+msgstr ""
+
+#: pcstrings.rssiteanswersindexcurrent
+msgid "The site answers. The saved index is current."
+msgstr ""
+
+#: pcstrings.rssiteanswersnewerindex
+msgid "The site answers. Index format 1. A newer index is there."
+msgstr ""
+
+#: pcstrings.rssitecopyfallback
+#, object-pascal-format
+msgid "The site's copy of %s could not be had (%s). Fetching %s from its code host instead."
+msgstr ""
+
+#: pcstrings.rssiteindexformat
+#, object-pascal-format
+msgid "The site sends index format %d. This program reads format 1."
+msgstr ""
+
+#: pcstrings.rssitekey
+#, object-pascal-format
+msgid "key %s"
+msgstr ""
+
+#: pcstrings.rssitemustbehttpurl
+msgid "Site must be an HTTP or HTTPS URL without a query or fragment"
+msgstr ""
+
+#: pcstrings.rssitenokey
+msgid "(no signing key kept)"
+msgstr ""
+
+#: pcstrings.rssitenothttps
+msgid "The site is not https."
+msgstr ""
+
+#: pcstrings.rssitesendsnoindex
+msgid "The site answers, but what it sends is not a catalog index."
+msgstr ""
+
+#: pcstrings.rssitetokenstored
+msgid "(token stored)"
+msgstr ""
+
+#: pcstrings.rssiteunreachable
+#, object-pascal-format
+msgid "The site cannot be reached: %s"
+msgstr ""
+
+#: pcstrings.rssitewordsstatus
+#, object-pascal-format
+msgid "%s (HTTP %d)"
+msgstr ""
+
+#: pcstrings.rssizebytes
+#, object-pascal-format
+msgctxt "pcstrings.rssizebytes"
+msgid "%d bytes"
+msgstr ""
+
+#: pcstrings.rssizegb
+#, object-pascal-format
+msgid "%s GB"
+msgstr ""
+
+#: pcstrings.rssizekb
+#, object-pascal-format
+msgid "%s KB"
+msgstr ""
+
+#: pcstrings.rssizemb
+#, object-pascal-format
+msgctxt "pcstrings.rssizemb"
+msgid "%s MB"
+msgstr ""
+
+#: pcstrings.rsskippedunreadablepackagefile
+#, object-pascal-format
+msgid "Skipped a package file that could not be read: %s"
+msgstr ""
+
+#: pcstrings.rssourceholdsnopackage
+msgid "The source holds no package file that can be used."
+msgstr ""
+
+#: pcstrings.rssourceholdsnopackagenamed
+#, object-pascal-format
+msgid "The source holds no package named %s. It holds: %s"
+msgstr ""
+
+#: pcstrings.rssourceholdsseveral
+#, object-pascal-format
+msgid "The source holds several package files: %s. Name the ones to install with %s."
+msgstr ""
+
+#: pcstrings.rssourcesnotallowed
+#, object-pascal-format
+msgid "Entries that are not reviewed or come from another site were not allowed, so nothing was fetched. Allow them with %s."
+msgstr ""
+
+#: pcstrings.rsstartlazarusonce
+msgid "Start that Lazarus once, or lazbuild makes the folder."
+msgstr ""
+
+#: pcstrings.rssummaryfail
+#, object-pascal-format
+msgid "%d fail"
+msgstr ""
+
+#: pcstrings.rssummaryfailwith
+#, object-pascal-format
+msgid "%d fail with %s"
+msgstr ""
+
+#: pcstrings.rssummarylistitem
+#, object-pascal-format
+msgctxt "pcstrings.rssummarylistitem"
+msgid "%s, %s"
+msgstr ""
+
+#: pcstrings.rssummarynottested
+#, object-pascal-format
+msgid "%d not tested"
+msgstr ""
+
+#: pcstrings.rssummarynottestedwith
+#, object-pascal-format
+msgid "%d not tested with %s"
+msgstr ""
+
+#: pcstrings.rssummaryonefails
+msgid "1 fails"
+msgstr ""
+
+#: pcstrings.rssummaryonefailswith
+#, object-pascal-format
+msgid "1 fails with %s"
+msgstr ""
+
+#: pcstrings.rssummaryonepackage
+#, object-pascal-format
+msgid "1 package: %s."
+msgstr ""
+
+#: pcstrings.rssummaryoneworkswith
+#, object-pascal-format
+msgid "1 works with %s"
+msgstr ""
+
+#: pcstrings.rssummarypackages
+#, object-pascal-format
+msgid "%d packages: %s."
+msgstr ""
+
+#: pcstrings.rssummaryworkwith
+#, object-pascal-format
+msgid "%d work with %s"
+msgstr ""
+
+#: pcstrings.rssymboliclinkinstorage
+#, object-pascal-format
+msgid "Symbolic link in storage path: %s"
+msgstr ""
+
+#: pcstrings.rstagheld
+msgid "[held]"
+msgstr ""
+
+#: pcstrings.rstagide
+msgid "[IDE]"
+msgstr ""
+
+#: pcstrings.rstagmanaged
+msgid "[managed]"
+msgstr ""
+
+#: pcstrings.rstagremoved
+msgid "[no longer offered]"
+msgstr ""
+
+#: pcstrings.rstagunlisted
+msgid "[from no catalog]"
+msgstr ""
+
+#: pcstrings.rstagwithdrawn
+msgid "[WITHDRAWN]"
+msgstr ""
+
+#: pcstrings.rstakingoneother
+#, object-pascal-format
+msgid "Taking %s from %s because %s; 1 other project has that name: %s lists them"
+msgstr ""
+
+#: pcstrings.rstakingothers
+#, object-pascal-format
+msgid "Taking %s from %s because %s; %d other projects have that name: %s lists them"
+msgstr ""
+
+#: pcstrings.rstestedfilterapplies
+msgid "--works, --untested and --fails apply to search"
+msgstr ""
+
+#: pcstrings.rstokenempty
+msgid "The token is empty"
+msgstr ""
+
+#: pcstrings.rstokenhasspace
+msgctxt "pcstrings.rstokenhasspace"
+msgid "The token holds a space or control character"
+msgstr ""
+
+#: pcstrings.rstokenhttpsonly
+#, object-pascal-format
+msgctxt "pcstrings.rstokenhttpsonly"
+msgid "A token is stored only for an https site. %s is not one."
+msgstr ""
+
+#: pcstrings.rstokenonlyforhttps
+#, object-pascal-format
+msgctxt "pcstrings.rstokenonlyforhttps"
+msgid "A token is stored only for an https site. %s is not one."
+msgstr ""
+
+#: pcstrings.rstokenstored
+#, object-pascal-format
+msgid "The API token for %s is stored in %s"
+msgstr ""
+
+#: pcstrings.rstookoverlock
+#, object-pascal-format
+msgid "Took over the package lock of a program that has stopped (process %d)."
+msgstr ""
+
+#: pcstrings.rstoomanyfilesin
+#, object-pascal-format
+msgid "Too many files in %s"
+msgstr ""
+
+#: pcstrings.rsunitinpackage
+#, object-pascal-format
+msgid "%s  in package %s of %s"
+msgstr ""
+
+#: pcstrings.rsunitinpackageunreviewed
+#, object-pascal-format
+msgid "%s  in package %s of %s (not reviewed)"
+msgstr ""
+
+#: pcstrings.rsunitsnotjsonarray
+msgid "The site sent a units answer that is not a JSON array"
+msgstr ""
+
+#: pcstrings.rsunknownbuildscommand
+msgid "Unknown builds command"
+msgstr ""
+
+#: pcstrings.rsunknowncommand
+#, object-pascal-format
+msgid "Unknown command: %s"
+msgstr ""
+
+#: pcstrings.rsunknownoption
+#, object-pascal-format
+msgid "Unknown option: %s"
+msgstr ""
+
+#: pcstrings.rsunknownportfoliocommand
+msgid "Unknown portfolio command"
+msgstr ""
+
+#: pcstrings.rsunknownproviderscommand
+msgid "Unknown providers command"
+msgstr ""
+
+#: pcstrings.rsunknownsitecommand
+msgid "Unknown site command"
+msgstr ""
+
+#: pcstrings.rsunlistednotallowed
+#, object-pascal-format
+msgid "A package from outside the catalogs was not allowed, so nothing was fetched. Allow it with %s."
+msgstr ""
+
+#: pcstrings.rsunmappedsearchpath
+#, object-pascal-format
+msgid "Unmapped search path in %s: %s"
+msgstr ""
+
+#: pcstrings.rsunmatchedquote
+msgid "Unmatched quote in launch arguments"
+msgstr ""
+
+#: pcstrings.rsunpackedsizediffers
+#, object-pascal-format
+msgid "An unpacked file has %d bytes where the archive says %d: %s. The archive may be damaged, or another program changed the file."
+msgstr ""
+
+#: pcstrings.rsunpackedsizeunreadable
+#, object-pascal-format
+msgid "The size of an unpacked file cannot be read: %s"
+msgstr ""
+
+#: pcstrings.rsunsafefoldername
+#, object-pascal-format
+msgid "Unsafe folder name: %s"
+msgstr ""
+
+#: pcstrings.rsunsafepathcomponent
+#, object-pascal-format
+msgid "Unsafe path component: %s"
+msgstr ""
+
+#: pcstrings.rsunsaferelativepath
+#, object-pascal-format
+msgid "Unsafe relative path: %s"
+msgstr ""
+
+#: pcstrings.rsupdateusesrecorded
+msgid "update uses the recorded builds for each package"
+msgstr ""
+
+#: pcstrings.rsupgradeproduct
+#, object-pascal-format
+msgid "Upgrade %s."
+msgstr ""
+
+#: pcstrings.rsusebuildorlazarus
+msgid "Use --build or --lazarus"
+msgstr ""
+
+#: pcstrings.rsusefortestingonly
+msgid "Use it for testing only."
+msgstr ""
+
+#: pcstrings.rsusekindorallkinds
+msgid "Use --kind or --all-kinds"
+msgstr ""
+
+#: pcstrings.rsuselazarusorfpcupdeluxe
+msgid "Use --lazarus or --fpcupdeluxe"
+msgstr ""
+
+#: pcstrings.rsuseonetestedfilter
+msgid "Use one of --works, --untested and --fails"
+msgstr ""
+
+#: pcstrings.rsuseunpacked
+#, object-pascal-format
+msgid "Use %s, which is unpacked in %s"
+msgstr ""
+
+#: pcstrings.rsusingbuild
+#, object-pascal-format
+msgid "Using %s in %s (found: %s). Name another with --build or --lazarus."
+msgstr ""
+
+#: pcstrings.rsversioninstallable
+msgctxt "pcstrings.rsversioninstallable"
+msgid "installable"
+msgstr ""
+
+#: pcstrings.rsversionlatest
+msgid "latest"
+msgstr ""
+
+#: pcstrings.rsversionnotinstallable
+msgid "not installable from the catalog"
+msgstr ""
+
+#: pcstrings.rsversionondisk
+msgid "on disk"
+msgstr ""
+
+#: pcstrings.rsversionwithdrawn
+#, object-pascal-format
+msgid "WITHDRAWN: %s"
+msgstr ""
+
+#: pcstrings.rswaitforit
+msgid "Wait for it to finish."
+msgstr ""
+
+#: pcstrings.rswarninginstallednotoffered
+#, object-pascal-format
+msgid "Warning: %s is installed and is no longer offered by its site."
+msgstr ""
+
+#: pcstrings.rswarninginstalledwithdrawn
+#, object-pascal-format
+msgid "Warning: %s %s is installed and was withdrawn by its site: %s"
+msgstr ""
+
+#: pcstrings.rswhensitecopyfails
+#, object-pascal-format
+msgid "When the site's copy cannot be had: %s"
+msgstr ""
+
+#: pcstrings.rswhydoesnotfail
+msgid "it does not fail with this installation"
+msgstr ""
+
+#: pcstrings.rswhyfirstusable
+msgid "it is the first in the usual order whose own requirements can be met"
+msgstr ""
+
+#: pcstrings.rswhyhomemissing
+#, object-pascal-format
+msgid "the site names %s its home, and the index here does not have it"
+msgstr ""
+
+#: pcstrings.rswhymoststars
+msgid "it has the most stars"
+msgstr ""
+
+#: pcstrings.rswhymoststarsbyfar
+msgid "it has the most stars by far"
+msgstr ""
+
+#: pcstrings.rswhymostused
+msgid "it is the most used"
+msgstr ""
+
+#: pcstrings.rswhynamedforit
+msgid "the project is named for it"
+msgstr ""
+
+#: pcstrings.rswhynamedforpackage
+msgid "the project is named for the package"
+msgstr ""
+
+#: pcstrings.rswhynootherproject
+msgid "no other project carries it"
+msgstr ""
+
+#: pcstrings.rswhynothingelse
+msgid "nothing else tells the copies apart"
+msgstr ""
+
+#: pcstrings.rswhyonlyreviewed
+msgid "it is reviewed and the others are not"
+msgstr ""
+
+#: pcstrings.rswhyothersfail
+msgid "the others fail with this installation"
+msgstr ""
+
+#: pcstrings.rswhyreviewed
+msgid "it is a reviewed entry"
+msgstr ""
+
+#: pcstrings.rswhyreviewedsamesite
+msgid "it is a reviewed entry of the same site"
+msgstr ""
+
+#: pcstrings.rswhysamesite
+msgid "it is an entry of the same site"
+msgstr ""
+
+#: pcstrings.rswhysitehome
+msgid "the site names it the package's home"
+msgstr ""
+
+#: pcstrings.rswhyworkshere
+msgid "it works with this installation"
+msgstr ""
+
+#: pcstrings.rswhyyouchoseit
+msgid "you chose it before"
+msgstr ""
+
+#: pcstrings.rswhyyounamedit
+msgid "you named it"
+msgstr ""
+
+#: pcstrings.rswithdrawnadvice
+#, object-pascal-format
+msgid "Run \"%s\" after a refresh for a newer release, pick another with \"%s\", or remove it with \"%s\"."
+msgstr ""
+
+#: pcstrings.rswithdrawnbysite
+#, object-pascal-format
+msgid "withdrawn by its site: %s"
+msgstr ""
+
+#: pcstrings.rswithdrawninstalledanyway
+#, object-pascal-format
+msgid "Warning: release %s of %s was withdrawn by its site (%s). Installed because it was allowed."
+msgstr ""
+
+#: pcstrings.rswithdrawnnothinginstalled
+#, object-pascal-format
+msgid "Release %s of %s was withdrawn by its site: %s Nothing was installed."
+msgstr ""
+
+#: pcstrings.rswithdrawnnotrecorded
+#, object-pascal-format
+msgid "Release %s of %s was withdrawn by its site: %s It was not recorded."
+msgstr ""
+
+#: pcstrings.rswithdrawnrefusedwhenrun
+#, object-pascal-format
+msgid "Refused when run: release %s of %s was withdrawn by its site (%s)."
+msgstr ""
+
+#: pcstrings.rsworkswithyours
+msgctxt "pcstrings.rsworkswithyours"
+msgid "works with yours"
+msgstr ""
+
+#: pcstrings.rswouldfree
+#, object-pascal-format
+msgid "Would free %s."
+msgstr ""
+
+#: pcstrings.rswritecompilerconfig
+#, object-pascal-format
+msgid "Write %s from selected package search paths"
+msgstr ""
+
+#: pcstrings.rswrongargumentcount
+msgid "Wrong number of arguments. Use --help."
+msgstr ""
+
+#: pcstrings.rswroteportfolio
+#, object-pascal-format
+msgid "Wrote %s. Record packages with: %s"
+msgstr ""
+
+#: pcstrings.rswroteportfoliosave
+#, object-pascal-format
+msgid "Wrote %s. Install it elsewhere with: %s"
+msgstr ""
+
+#: pcstrings.rsyouchoseitbefore
+msgid "You chose it for this installation before."
+msgstr ""
+
+#: pcstrings.rsyounamedit
+msgid "You named it."
+msgstr ""
+
+#: pcstrings.rsyourcompiler
+msgctxt "pcstrings.rsyourcompiler"
+msgid "your compiler"
+msgstr ""
+
+#: pcstrings.rszipdeclarestoomany
+#, object-pascal-format
+msgid "The ZIP declares %d entries, more than %d"
+msgstr ""
+
+#: pcstrings.rszipentrydiffers
+msgid "ZIP entry differs from the central directory"
+msgstr ""
+
+#: pcstrings.rszipnotopfolder
+msgid "ZIP has no top folder"
+msgstr ""
+
+#: pcstrings.rszipreservedmanifest
+msgid "ZIP contains reserved manifest name"
+msgstr ""
+
+#: pcstrings.rszipsingletopfolder
+msgid "ZIP must have a single top folder"
+msgstr ""
+
+#: pcstrings.rszipspecialfile
+#, object-pascal-format
+msgid "ZIP contains a special file: %s"
+msgstr ""
+
+#: pcwstrings.rswaddedbuild
+#, object-pascal-format
+msgid "Added %s."
+msgstr ""
+
+#: pcwstrings.rswaddeddefaultsite
+#, object-pascal-format
+msgid "Added the catalog site %s."
+msgstr ""
+
+#: pcwstrings.rswaddedtocompilerpaths
+#, object-pascal-format
+msgid "%s added to the compiler paths of %s"
+msgstr ""
+
+#: pcwstrings.rswaddedtoportfolio
+#, object-pascal-format
+msgid "%s added to %s"
+msgstr ""
+
+#: pcwstrings.rswaddsdesignpackages
+#, object-pascal-format
+msgid "This adds the design-time packages of %s to %s and rebuilds that IDE."
+msgstr ""
+
+#: pcwstrings.rswaddsitefirst
+msgid "Add a catalog site first. Its directions for authors open from here."
+msgstr ""
+
+#: pcwstrings.rswaddsiteforlog
+msgid "Add a catalog site first: the log is sent to one."
+msgstr ""
+
+#: pcwstrings.rswaddsitetosee
+msgctxt "pcwstrings.rswaddsitetosee"
+msgid "Add a catalog site to see the packages it lists."
+msgstr ""
+
+#: pcwstrings.rswaddthecatalog
+#, object-pascal-format
+msgid "Add the %s catalog"
+msgstr ""
+
+#: pcwstrings.rswaddtocompilerpathsbutton
+#, object-pascal-format
+msgid "Add to compiler paths of %s"
+msgstr ""
+
+#: pcwstrings.rswaddtoportfoliofile
+#, object-pascal-format
+msgid "Add %s to this portfolio file"
+msgstr ""
+
+#: pcwstrings.rswallcategories
+msgid "All categories"
+msgstr ""
+
+#: pcwstrings.rswallwaitingreview
+msgid "Every package here is waiting for review. Check the box below to list them."
+msgstr ""
+
+#: pcwstrings.rswalreadylinksown
+#, object-pascal-format
+msgid "%s already links %s %s from a folder of your own:"
+msgstr ""
+
+#: pcwstrings.rswalsofetchtitle
+msgid "Also fetch these?"
+msgstr ""
+
+#: pcwstrings.rswaskagain
+msgid "Ask again"
+msgstr ""
+
+#: pcwstrings.rswaskcountinstall
+msgid "Count this install for the package's popularity? Nothing about you is sent or kept."
+msgstr ""
+
+#: pcwstrings.rswaskedinplace
+#, object-pascal-format
+msgid "%s (asked in place of the buttons)"
+msgstr ""
+
+#: pcwstrings.rswaskingunits
+msgid "Asking the sites which packages have this unit."
+msgstr ""
+
+#: pcwstrings.rswaskinstall
+#, object-pascal-format
+msgid "Install %s into %s?"
+msgstr ""
+
+#: pcwstrings.rswaskremove
+#, object-pascal-format
+msgid "Remove %s from %s?"
+msgstr ""
+
+#: pcwstrings.rswaskrollback
+#, object-pascal-format
+msgid "Roll %s back to %s in %s?"
+msgstr ""
+
+#: pcwstrings.rswbuildswithyours
+#, object-pascal-format
+msgid "Builds with %s"
+msgstr ""
+
+#: pcwstrings.rswbyauthor
+#, object-pascal-format
+msgid "By %s"
+msgstr ""
+
+#: pcwstrings.rswbyowner
+#, object-pascal-format
+msgid "by %s"
+msgstr ""
+
+#: pcwstrings.rswcancel
+msgctxt "pcwstrings.rswcancel"
+msgid "Cancel"
+msgstr ""
+
+#: pcwstrings.rswcanceledcommands
+msgid "Canceled: the build commands were not allowed. Nothing was linked or compiled."
+msgstr ""
+
+#: pcwstrings.rswcanceledentries
+msgid "Canceled: the entries listed were not allowed. Nothing was fetched."
+msgstr ""
+
+#: pcwstrings.rswcancelednopackagefile
+msgid "Canceled: no package file was chosen. Nothing was linked."
+msgstr ""
+
+#: pcwstrings.rswcancelednoproject
+#, object-pascal-format
+msgid "Canceled: no project was chosen for %s. Nothing was fetched or linked."
+msgstr ""
+
+#: pcwstrings.rswcardearlierrelease
+#, object-pascal-format
+msgid "An earlier release, commit %s"
+msgstr ""
+
+#: pcwstrings.rswcardthisrelease
+msgid "This release"
+msgstr ""
+
+#: pcwstrings.rswcataloglists
+#, object-pascal-format
+msgid "The catalog lists %d packages."
+msgstr ""
+
+#: pcwstrings.rswcataloglistsone
+msgid "The catalog lists 1 package."
+msgstr ""
+
+#: pcwstrings.rswcataloglistsoneskipped
+#, object-pascal-format
+msgid "The catalog lists 1 package. %1:d left out, see the log."
+msgstr ""
+
+#: pcwstrings.rswcataloglistsskipped
+#, object-pascal-format
+msgid "The catalog lists %0:d packages. %1:d left out, see the log."
+msgstr ""
+
+#: pcwstrings.rswcatalognotread
+msgid "The catalog has not been read yet. Refresh reads it again."
+msgstr ""
+
+#: pcwstrings.rswchangebutton
+#, object-pascal-format
+msgid "Change  %s"
+msgstr ""
+
+#: pcwstrings.rswchecksetuptext
+msgid "What this program found when it looked at its own folders, its catalog sites and your Lazarus and FPC installations."
+msgstr ""
+
+#: pcwstrings.rswchecksetuptitle
+msgid "Check setup"
+msgstr ""
+
+#: pcwstrings.rswchecksumverified
+msgid "checksum verified on download"
+msgstr ""
+
+#: pcwstrings.rswchoiceforgotten
+#, object-pascal-format
+msgid "The project chosen for %s in %s is forgotten. The next install asks again."
+msgstr ""
+
+#: pcwstrings.rswchoosebuildconfigfolder
+msgid "Choose the config folder of this build"
+msgstr ""
+
+#: pcwstrings.rswchoosebuildforportfolio
+msgid "Choose a Lazarus build or compiler first. A portfolio is installed into one of them."
+msgstr ""
+
+#: pcwstrings.rswchooseinstallationabove
+msgid "Choose an installation above to see what is installed there."
+msgstr ""
+
+#: pcwstrings.rswchooseinstallationbutton
+msgctxt "pcwstrings.rswchooseinstallationbutton"
+msgid "Choose an installation..."
+msgstr ""
+
+#: pcwstrings.rswchooselazarusfolder
+msgid "Choose the Lazarus folder"
+msgstr ""
+
+#: pcwstrings.rswchooseportfoliofile
+msgid "Choose the portfolio file to install from"
+msgstr ""
+
+#: pcwstrings.rswchoosewherefirst
+msgid "Choose where to install first."
+msgstr ""
+
+#: pcwstrings.rswchoosewheretoinstall
+msgid "Choose where to install to see whether it builds with yours."
+msgstr ""
+
+#: pcwstrings.rswchoosewheretoinstallbutton
+msgctxt "pcwstrings.rswchoosewheretoinstallbutton"
+msgid "Choose where to install..."
+msgstr ""
+
+#: pcwstrings.rswcleanedup
+#, object-pascal-format
+msgid "Cleaned up: %s freed"
+msgstr ""
+
+#: pcwstrings.rswcleanuptext
+msgid "Nothing uses these any more. Releases kept for a rollback and anything a Lazarus build still links to are not in the list."
+msgstr ""
+
+#: pcwstrings.rswcleanuptitle
+msgid "Clean up"
+msgstr ""
+
+#: pcwstrings.rswclose
+msgctxt "pcwstrings.rswclose"
+msgid "Close"
+msgstr ""
+
+#: pcwstrings.rswcloseswhenstepends
+msgid "The window closes when the current step ends."
+msgstr ""
+
+#: pcwstrings.rswcolumnarea
+msgid "Area"
+msgstr ""
+
+#: pcwstrings.rswcolumncommit
+msgid "Commit"
+msgstr ""
+
+#: pcwstrings.rswcolumndate
+msgid "Date"
+msgstr ""
+
+#: pcwstrings.rswcolumnfinding
+msgid "Finding"
+msgstr ""
+
+#: pcwstrings.rswcolumnpackagefile
+msgid "Package file"
+msgstr ""
+
+#: pcwstrings.rswcolumnsize
+msgid "Size"
+msgstr ""
+
+#: pcwstrings.rswcolumnstate
+msgid "State"
+msgstr ""
+
+#: pcwstrings.rswcolumntag
+msgid "Tag"
+msgstr ""
+
+#: pcwstrings.rswcolumnwhat
+msgid "What"
+msgstr ""
+
+#: pcwstrings.rswcolumnwhere
+msgid "Where"
+msgstr ""
+
+#: pcwstrings.rswcomesfromreviewed
+#, object-pascal-format
+msgid "%s comes from %s, reviewed."
+msgstr ""
+
+#: pcwstrings.rswcomesfromreviewedbecause
+#, object-pascal-format
+msgid "%s comes from %s, reviewed, because %s."
+msgstr ""
+
+#: pcwstrings.rswcomesfromreviewedchosen
+#, object-pascal-format
+msgid "%s comes from %s, reviewed, as you chose before."
+msgstr ""
+
+#: pcwstrings.rswcomesfromreviewednamed
+#, object-pascal-format
+msgid "%s comes from %s, reviewed, as you named it."
+msgstr ""
+
+#: pcwstrings.rswcomesfromunreviewed
+#, object-pascal-format
+msgid "%s comes from %s, not reviewed yet."
+msgstr ""
+
+#: pcwstrings.rswcomesfromunreviewedbecause
+#, object-pascal-format
+msgid "%s comes from %s, not reviewed yet, because %s."
+msgstr ""
+
+#: pcwstrings.rswcomesfromunreviewedchosen
+#, object-pascal-format
+msgid "%s comes from %s, not reviewed yet, as you chose before."
+msgstr ""
+
+#: pcwstrings.rswcomesfromunreviewednamed
+#, object-pascal-format
+msgid "%s comes from %s, not reviewed yet, as you named it."
+msgstr ""
+
+#: pcwstrings.rswcommandshownonly
+#, object-pascal-format
+msgid "%s, %s (shown, not asked about):"
+msgstr ""
+
+#: pcwstrings.rswcommandsrunwithrights
+msgid "A build command and a compiler program run with your rights. Build macros can add any compiler option. Allow them only if you trust these packages."
+msgstr ""
+
+#: pcwstrings.rswcompilerincludeline
+#, object-pascal-format
+msgid "Your compiler reads these paths once its fpc.cfg has this line: %s"
+msgstr ""
+
+#: pcwstrings.rswcompileronly
+msgid "Compiler only"
+msgstr ""
+
+#: pcwstrings.rswcompilingruns
+msgid "Compiling runs what these package files name:"
+msgstr ""
+
+#: pcwstrings.rswcontainsoneprogram
+msgid "It contains 1 program file."
+msgstr ""
+
+#: pcwstrings.rswcontainsprograms
+#, object-pascal-format
+msgid "It contains %d program files."
+msgstr ""
+
+#: pcwstrings.rswcopyhomenamed
+#, object-pascal-format
+msgid "A copy. The site names %s the home of this package: other packages that need it get it from there."
+msgstr ""
+
+#: pcwstrings.rswcopyofhomepackage
+msgid "A copy of a package another project is the home of."
+msgstr ""
+
+#: pcwstrings.rswcopytheline
+msgid "Copy the line"
+msgstr ""
+
+#: pcwstrings.rswcountedasapplication
+msgid "The site counts this project as an application. Its package files are mostly copies of other projects'."
+msgstr ""
+
+#: pcwstrings.rswcountedbymajorminor
+msgid "counted by major.minor"
+msgstr ""
+
+#: pcwstrings.rswdone
+msgid "Done."
+msgstr ""
+
+#: pcwstrings.rswdontaskagain
+msgid "Don't ask again"
+msgstr ""
+
+#: pcwstrings.rswerrorline
+#, object-pascal-format
+msgid "Error: %s"
+msgstr ""
+
+#: pcwstrings.rswerrorofsite
+#, object-pascal-format
+msgid "Error: %s: %s"
+msgstr ""
+
+#: pcwstrings.rswfactcategories
+msgid "Categories"
+msgstr ""
+
+#: pcwstrings.rswfactcategory
+msgid "Category"
+msgstr ""
+
+#: pcwstrings.rswfactdownload
+msgid "Download"
+msgstr ""
+
+#: pcwstrings.rswfactlicense
+msgid "License"
+msgstr ""
+
+#: pcwstrings.rswfactrating
+msgid "Rating"
+msgstr ""
+
+#: pcwstrings.rswfactrelease
+msgid "Release"
+msgstr ""
+
+#: pcwstrings.rswfactsite
+msgid "Site"
+msgstr ""
+
+#: pcwstrings.rswfailaskinstall
+#, object-pascal-format
+msgid "The install of %0:s into %1:s failed: %2:s Send the log to %3:s so it can be looked at?"
+msgstr ""
+
+#: pcwstrings.rswfailaskinstallcompile
+#, object-pascal-format
+msgid "The install and compile of %0:s in %1:s failed: %2:s Send the log to %3:s so it can be looked at?"
+msgstr ""
+
+#: pcwstrings.rswfailaskinstallide
+#, object-pascal-format
+msgid "The install of %0:s into the IDE of %1:s failed: %2:s Send the log to %3:s so it can be looked at?"
+msgstr ""
+
+#: pcwstrings.rswfailaskportfolio
+#, object-pascal-format
+msgid "The install of what %0:s lists into %1:s failed: %2:s Send the log to %3:s so it can be looked at?"
+msgstr ""
+
+#: pcwstrings.rswfailaskremove
+#, object-pascal-format
+msgid "The removal of %0:s from %1:s failed: %2:s Send the log to %3:s so it can be looked at?"
+msgstr ""
+
+#: pcwstrings.rswfailaskrollback
+#, object-pascal-format
+msgid "The rollback of %0:s in %1:s failed: %2:s Send the log to %3:s so it can be looked at?"
+msgstr ""
+
+#: pcwstrings.rswfailaskupdate
+#, object-pascal-format
+msgid "The update in %1:s failed: %2:s Send the log to %3:s so it can be looked at?"
+msgstr ""
+
+#: pcwstrings.rswfailnoteblocked
+#, object-pascal-format
+msgid "Antivirus removed files from %s%s"
+msgstr ""
+
+#: pcwstrings.rswfailnotegone
+#, object-pascal-format
+msgid "Files of %s%s were gone after unpacking"
+msgstr ""
+
+#: pcwstrings.rswfailnoteinstall
+#, object-pascal-format
+msgid "Install of %0:s into %1:s%2:s failed: %3:s"
+msgstr ""
+
+#: pcwstrings.rswfailnoteinstallcompile
+#, object-pascal-format
+msgid "Install and compile of %0:s in %1:s%2:s failed: %3:s"
+msgstr ""
+
+#: pcwstrings.rswfailnoteinstallide
+#, object-pascal-format
+msgid "Install of %0:s into the IDE of %1:s%2:s failed: %3:s"
+msgstr ""
+
+#: pcwstrings.rswfailnoteportfolio
+#, object-pascal-format
+msgid "Install of what %0:s lists into %1:s%2:s failed: %3:s"
+msgstr ""
+
+#: pcwstrings.rswfailnoteremove
+#, object-pascal-format
+msgid "Removal of %0:s from %1:s%2:s failed: %3:s"
+msgstr ""
+
+#: pcwstrings.rswfailnoterollback
+#, object-pascal-format
+msgid "Rollback of %0:s in %1:s%2:s failed: %3:s"
+msgstr ""
+
+#: pcwstrings.rswfailnoteupdate
+#, object-pascal-format
+msgid "Update in %1:s%2:s failed: %3:s"
+msgstr ""
+
+#: pcwstrings.rswfailswithyours
+#, object-pascal-format
+msgid "Fails with %s: see Tested with"
+msgstr ""
+
+#: pcwstrings.rswfetchandinstall
+msgid "Fetch and install"
+msgstr ""
+
+#: pcwstrings.rswfetchonlyiftrusted
+msgid "Fetch them only if you trust where they come from."
+msgstr ""
+
+#: pcwstrings.rswfindinteresting
+#, object-pascal-format
+msgid "%d find it interesting"
+msgstr ""
+
+#: pcwstrings.rswfoundinstallations
+#, object-pascal-format
+msgid "Found %d installations."
+msgstr ""
+
+#: pcwstrings.rswfoundoneinstallation
+msgid "Found 1 installation."
+msgstr ""
+
+#: pcwstrings.rswhascatalogpackages
+#, object-pascal-format
+msgid "%s has %d packages from catalogs."
+msgstr ""
+
+#: pcwstrings.rswhasdesignparts
+#, object-pascal-format
+msgid "%s has parts for the form designer: \"Install into the IDE...\" puts them on the component palette and rebuilds the IDE. The other two buttons only let your projects use its units."
+msgstr ""
+
+#: pcwstrings.rswhasnodesignparts
+#, object-pascal-format
+msgid "%s has nothing for the form designer. \"%s\" is all it needs: your projects can use its units then."
+msgstr ""
+
+#: pcwstrings.rswhasonecatalogpackage
+#, object-pascal-format
+msgid "%s has 1 package from a catalog."
+msgstr ""
+
+#: pcwstrings.rswhasunit
+#, object-pascal-format
+msgid "has unit %s"
+msgstr ""
+
+#: pcwstrings.rswheadpackage
+msgid "Package"
+msgstr ""
+
+#: pcwstrings.rswheadpackages
+msgid "Packages"
+msgstr ""
+
+#: pcwstrings.rswhidethelist
+msgid "Hide the list"
+msgstr ""
+
+#: pcwstrings.rswhintchooseshown
+msgid "Choose the Lazarus build or compiler whose packages to show."
+msgstr ""
+
+#: pcwstrings.rswhintchoosetarget
+msgid "Choose the Lazarus build or compiler that packages install into."
+msgstr ""
+
+#: pcwstrings.rswhintcompile
+msgid "Install and compile: the same as Install, then this Lazarus compiles the package now, to show whether it builds with yours. Pick it to check a package before you use it. The result is kept as a build report you can send."
+msgstr ""
+
+#: pcwstrings.rswhintcompiler
+#, object-pascal-format
+msgid "Compiler: %s"
+msgstr ""
+
+#: pcwstrings.rswhintcompilerpaths
+msgid "Download the package and write its unit paths to this program's own fpc-units.cfg. Your fpc.cfg is not changed."
+msgstr ""
+
+#: pcwstrings.rswhintconfigfolder
+#, object-pascal-format
+msgid "Config folder: %s"
+msgstr ""
+
+#: pcwstrings.rswhintfound
+#, object-pascal-format
+msgid "Found: %s"
+msgstr ""
+
+#: pcwstrings.rswhintide
+msgid "Install into the IDE: for packages with components for the form designer. Adds them to this Lazarus and rebuilds its IDE, which takes minutes, so they show on the component palette. You are asked first."
+msgstr ""
+
+#: pcwstrings.rswhintinstall
+msgid "Install: download the package and tell this Lazarus where it is, with its own lazbuild. Nothing is compiled yet. Lazarus compiles it when one of your projects uses it."
+msgstr ""
+
+#: pcwstrings.rswhintlazarusfolder
+#, object-pascal-format
+msgid "Lazarus folder: %s"
+msgstr ""
+
+#: pcwstrings.rswhintnoideparts
+msgid "This package has nothing for the form designer, so there is nothing to put into the IDE. \"Install\" is all it needs."
+msgstr ""
+
+#: pcwstrings.rswhintreads
+#, object-pascal-format
+msgid "Reads: %s"
+msgstr ""
+
+#: pcwstrings.rswhintrollback
+msgid "Link the release an update replaced again. Enabled when that release is still on disk."
+msgstr ""
+
+#: pcwstrings.rswhintrollbacktag
+#, object-pascal-format
+msgid "Link %s again, the release an update replaced."
+msgstr ""
+
+#: pcwstrings.rswhintswitchinstallation
+msgctxt "pcwstrings.rswhintswitchinstallation"
+msgid "Each Lazarus and each FPC on this computer keeps its own packages. This switches to another one."
+msgstr ""
+
+#: pcwstrings.rswhold
+msgctxt "pcwstrings.rswhold"
+msgid "Hold"
+msgstr ""
+
+#: pcwstrings.rswinstall
+msgctxt "pcwstrings.rswinstall"
+msgid "Install"
+msgstr ""
+
+#: pcwstrings.rswinstallalsofetches
+msgid "This install also fetches:"
+msgstr ""
+
+#: pcwstrings.rswinstallanyway
+#, object-pascal-format
+msgid "Install it into %s anyway?"
+msgstr ""
+
+#: pcwstrings.rswinstalledandcompiled
+#, object-pascal-format
+msgid "%s installed into %s and compiled"
+msgstr ""
+
+#: pcwstrings.rswinstalledgonemany
+#, object-pascal-format
+msgid "%0:d installed packages are no longer offered by the site: %1:s. What you have keeps working."
+msgstr ""
+
+#: pcwstrings.rswinstalledin
+#, object-pascal-format
+msgid "Installed in %s"
+msgstr ""
+
+#: pcwstrings.rswinstalledinearlierrelease
+#, object-pascal-format
+msgid "Installed in %s · an earlier release, commit %s"
+msgstr ""
+
+#: pcwstrings.rswinstalledinthisrelease
+#, object-pascal-format
+msgid "Installed in %s · this release"
+msgstr ""
+
+#: pcwstrings.rswinstalledinto
+#, object-pascal-format
+msgid "It is installed into %s."
+msgstr ""
+
+#: pcwstrings.rswinstalledintoide
+#, object-pascal-format
+msgid "%s installed into the IDE of %s"
+msgstr ""
+
+#: pcwstrings.rswinstalledpackages
+msgctxt "pcwstrings.rswinstalledpackages"
+msgid "Installed packages"
+msgstr ""
+
+#: pcwstrings.rswinstalledunlisted
+#, object-pascal-format
+msgid "%s installed into %s. It is marked unlisted."
+msgstr ""
+
+#: pcwstrings.rswinstalledwithdrawn
+msgid "The release you have installed was withdrawn by the site."
+msgstr ""
+
+#: pcwstrings.rswinstalledwithdrawnmany
+#, object-pascal-format
+msgid "%0:d installed packages were withdrawn by the site: %1:s. %2:s"
+msgstr ""
+
+#: pcwstrings.rswinstalledwithdrawnnote
+#, object-pascal-format
+msgid "The release you have installed was withdrawn by the site: %s"
+msgstr ""
+
+#: pcwstrings.rswinstallfromportfolio
+#, object-pascal-format
+msgid "Install from a portfolio: %s"
+msgstr ""
+
+#: pcwstrings.rswinstallingalsofetches
+#, object-pascal-format
+msgid "Installing also fetches %s, which is %s. You are asked first."
+msgstr ""
+
+#: pcwstrings.rswinstallinto
+#, object-pascal-format
+msgid "Install into %s"
+msgstr ""
+
+#: pcwstrings.rswinstallscountednow
+msgid "Installs are counted from now on. Change it under Sites."
+msgstr ""
+
+#: pcwstrings.rswinstallslast30
+#, object-pascal-format
+msgid "%d installs in the last 30 days"
+msgstr ""
+
+#: pcwstrings.rswinstallthese
+msgid "Install these"
+msgstr ""
+
+#: pcwstrings.rswinstallthisrelease
+msgid "Install this release"
+msgstr ""
+
+#: pcwstrings.rswisheld
+#, object-pascal-format
+msgid "%s is held. Update all skips it."
+msgstr ""
+
+#: pcwstrings.rswitemapplication
+msgctxt "pcwstrings.rswitemapplication"
+msgid "an application"
+msgstr ""
+
+#: pcwstrings.rswitembuildshere
+msgctxt "pcwstrings.rswitembuildshere"
+msgid "builds with this installation"
+msgstr ""
+
+#: pcwstrings.rswitemcarriescopy
+msgctxt "pcwstrings.rswitemcarriescopy"
+msgid "carries a copy"
+msgstr ""
+
+#: pcwstrings.rswitemcontainsoneprogram
+msgctxt "pcwstrings.rswitemcontainsoneprogram"
+msgid "contains 1 program file"
+msgstr ""
+
+#: pcwstrings.rswitemcontainsprograms
+#, object-pascal-format
+msgctxt "pcwstrings.rswitemcontainsprograms"
+msgid "contains %d program files"
+msgstr ""
+
+#: pcwstrings.rswitemfailshere
+msgctxt "pcwstrings.rswitemfailshere"
+msgid "fails with this installation"
+msgstr ""
+
+#: pcwstrings.rswitemnamedforpackage
+msgctxt "pcwstrings.rswitemnamedforpackage"
+msgid "named for the package"
+msgstr ""
+
+#: pcwstrings.rswitemnottestedhere
+msgid "not tested with it"
+msgstr ""
+
+#: pcwstrings.rswkeepmine
+msgid "Keep mine"
+msgstr ""
+
+#: pcwstrings.rswkeepminemeans
+msgid "\"Keep mine\" leaves your link as it is, and the rest of this install uses your copy."
+msgstr ""
+
+#: pcwstrings.rswkeepopen
+msgid "Keep open"
+msgstr ""
+
+#: pcwstrings.rswkeyaskedagain
+msgctxt "pcwstrings.rswkeyaskedagain"
+msgid "The key is asked for again at the next refresh."
+msgstr ""
+
+#: pcwstrings.rswkeyonsite
+#, object-pascal-format
+msgid "%s on %s"
+msgstr ""
+
+#: pcwstrings.rswlazarusstillholds
+#, object-pascal-format
+msgid "Lazarus still holds %s: its files stay."
+msgstr ""
+
+#: pcwstrings.rswleftout
+#, object-pascal-format
+msgid "Left out %d entries that cannot be installed from here:"
+msgstr ""
+
+#: pcwstrings.rswleftoutasbefore
+#, object-pascal-format
+msgid "Left out %d entries that cannot be installed from here, as before."
+msgstr ""
+
+#: pcwstrings.rswleftoutone
+msgid "Left out 1 entry that cannot be installed from here:"
+msgstr ""
+
+#: pcwstrings.rswleftoutoneasbefore
+msgid "Left out 1 entry that cannot be installed from here, as before."
+msgstr ""
+
+#: pcwstrings.rswlineonclipboard
+msgid "The line is on the clipboard."
+msgstr ""
+
+#: pcwstrings.rswlinesneedlook
+#, object-pascal-format
+msgid "%d lines need a look."
+msgstr ""
+
+#: pcwstrings.rswlinkcataloginstead
+#, object-pascal-format
+msgid "Link the catalog's %s %s (from %s) instead?"
+msgstr ""
+
+#: pcwstrings.rswlistemptynonereviewed
+msgid "This site has not reviewed any package yet, so the list is empty. Check \"Show packages not reviewed yet\" below to list every package it has read and tested."
+msgstr ""
+
+#: pcwstrings.rswlogcut
+#, object-pascal-format
+msgid "The start was cut to the %d KB this site takes."
+msgstr ""
+
+#: pcwstrings.rswlognolongeroffered
+msgid "The log is no longer offered after a failure. Turn it on again under Sites."
+msgstr ""
+
+#: pcwstrings.rswlogsentthanks
+msgid "Log sent, thank you."
+msgstr ""
+
+#: pcwstrings.rswlogsize
+#, object-pascal-format
+msgid "%d KB of log. Your home folder is written as ~."
+msgstr ""
+
+#: pcwstrings.rswlookingforbuilds
+msgid "Looking for Lazarus builds and compilers."
+msgstr ""
+
+#: pcwstrings.rswmembersasked
+#, object-pascal-format
+msgid "%d members asked for this to be offered."
+msgstr ""
+
+#: pcwstrings.rswmenuabout
+#, object-pascal-format
+msgid "About %s"
+msgstr ""
+
+#: pcwstrings.rswmenuaddbuild
+msgid "Add a Lazarus build..."
+msgstr ""
+
+#: pcwstrings.rswmenuaddini
+msgid "Add from an fpcupdeluxe.ini..."
+msgstr ""
+
+#: pcwstrings.rswmenucompileronly
+#, object-pascal-format
+msgid "%s, compiler only"
+msgstr ""
+
+#: pcwstrings.rswmenuinstallfrom
+msgid "Install from a file, folder or address..."
+msgstr ""
+
+#: pcwstrings.rswmenumanage
+msgid "Manage installations..."
+msgstr ""
+
+#: pcwstrings.rswmenurescan
+msgid "Rescan this computer"
+msgstr ""
+
+#: pcwstrings.rswmorenotnamed
+#, object-pascal-format
+msgid "and %d more the site does not name"
+msgstr ""
+
+#: pcwstrings.rswnamesandmore
+#, object-pascal-format
+msgid "%s and %d more"
+msgstr ""
+
+#: pcwstrings.rswnewerreleasesinstalled
+msgid "Newer releases installed."
+msgstr ""
+
+#: pcwstrings.rswnfailed
+#, object-pascal-format
+msgid "%d failed"
+msgstr ""
+
+#: pcwstrings.rswno
+msgid "No"
+msgstr ""
+
+#: pcwstrings.rswnobrowserlink
+#, object-pascal-format
+msgid "Could not open a browser. The link is %s"
+msgstr ""
+
+#: pcwstrings.rswnobrowserpageat
+#, object-pascal-format
+msgid "Could not open a browser. The page is at %s"
+msgstr ""
+
+#: pcwstrings.rswnobuildbyhandnamed
+#, object-pascal-format
+msgctxt "pcwstrings.rswnobuildbyhandnamed"
+msgid "No build added by hand has the name %s"
+msgstr ""
+
+#: pcwstrings.rswnobuildfound
+msgctxt "pcwstrings.rswnobuildfound"
+msgid "No Lazarus build or compiler was found."
+msgstr ""
+
+#: pcwstrings.rswnobuildsfound
+msgid "Nothing was found. Add a Lazarus build by its folder or from an fpcupdeluxe.ini."
+msgstr ""
+
+#: pcwstrings.rswnocatalogchecked
+msgid "No catalog has checked them."
+msgstr ""
+
+#: pcwstrings.rswnolongerheld
+#, object-pascal-format
+msgctxt "pcwstrings.rswnolongerheld"
+msgid "%s is no longer held."
+msgstr ""
+
+#: pcwstrings.rswnoneincategory
+#, object-pascal-format
+msgid "No package of the category %s is left by the choices above. Choose \"All categories\" to see the others."
+msgstr ""
+
+#: pcwstrings.rswnoneinview
+msgid "No package in this view. Choose \"All\" above."
+msgstr ""
+
+#: pcwstrings.rswnoneinviewmatches
+msgid "No package in this view matches the search. Choose \"All\" above to search every package."
+msgstr ""
+
+#: pcwstrings.rswnonematches
+msgid "No package matches the search."
+msgstr ""
+
+#: pcwstrings.rswnopackagefile
+msgid "This entry has no package file to install."
+msgstr ""
+
+#: pcwstrings.rswnoreadme
+msgid "The site has no README for this package."
+msgstr ""
+
+#: pcwstrings.rswnoreportexactly
+#, object-pascal-format
+msgid "No report has exactly %s. Rows in bold have the same major and minor versions."
+msgstr ""
+
+#: pcwstrings.rswnoreportmatches
+#, object-pascal-format
+msgid "No report matches %s yet."
+msgstr ""
+
+#: pcwstrings.rswnosigningkeyyet
+msgid "No signing key is kept for this site yet. It is fetched and kept at the next refresh."
+msgstr ""
+
+#: pcwstrings.rswnotag
+msgid "no tag"
+msgstr ""
+
+#: pcwstrings.rswnothingelsesent
+msgid "Nothing else about you or this computer is sent."
+msgstr ""
+
+#: pcwstrings.rswnothinginstalledkeeps
+#, object-pascal-format
+msgid "Nothing was installed: %s keeps what it has."
+msgstr ""
+
+#: pcwstrings.rswnothinginstalledyet
+#, object-pascal-format
+msgid "Nothing installed from here in %s yet. Pick a package on the Catalog tab, or install from a portfolio below."
+msgstr ""
+
+#: pcwstrings.rswnothingtocleanup
+msgid "Nothing to clean up."
+msgstr ""
+
+#: pcwstrings.rswnothttpschanged
+msgid "This site is not https: what it offers can be changed on the way. No token is stored for it."
+msgstr ""
+
+#: pcwstrings.rswnothttpstesting
+msgid "This site is not https. Use it for testing only."
+msgstr ""
+
+#: pcwstrings.rswnotnow
+msgid "Not now"
+msgstr ""
+
+#: pcwstrings.rswnotokengoeswithlog
+msgid "No API token goes with it."
+msgstr ""
+
+#: pcwstrings.rswnotratedyet
+msgid "Not rated yet"
+msgstr ""
+
+#: pcwstrings.rswnottestedwithyours
+#, object-pascal-format
+msgid "Not tested with %s yet"
+msgstr ""
+
+#: pcwstrings.rswnounitofthatname
+msgid "No listed package has a unit of that name. Unit names are matched as the site knows them."
+msgstr ""
+
+#: pcwstrings.rswonefindsinteresting
+msgid "1 finds it interesting"
+msgstr ""
+
+#: pcwstrings.rswoneinstalledgone
+#, object-pascal-format
+msgid "1 installed package is no longer offered by the site: %1:s. What you have keeps working."
+msgstr ""
+
+#: pcwstrings.rswoneinstalledwithdrawn
+#, object-pascal-format
+msgid "1 installed package was withdrawn by the site: %1:s. %2:s"
+msgstr ""
+
+#: pcwstrings.rswoneinstalllast30
+msgid "1 install in the last 30 days"
+msgstr ""
+
+#: pcwstrings.rswonelineneedslook
+msgid "1 line needs a look."
+msgstr ""
+
+#: pcwstrings.rswonememberasked
+msgid "1 member asked for this to be offered."
+msgstr ""
+
+#: pcwstrings.rswoneothercarriescopy
+msgid "1 other project carries a copy."
+msgstr ""
+
+#: pcwstrings.rswoneothersamename
+msgid "1 other project has the same name."
+msgstr ""
+
+#: pcwstrings.rswonepackage
+msgid "1 package"
+msgstr ""
+
+#: pcwstrings.rswonepackageupdatable
+msgid "1 package can be updated."
+msgstr ""
+
+#: pcwstrings.rswonereport
+msgid "1 report"
+msgstr ""
+
+#: pcwstrings.rswonereportkept
+msgid "1 report was not sent and kept for later."
+msgstr ""
+
+#: pcwstrings.rswonereportkepttoken
+msgid "1 report was not sent and kept for later. Sending needs your API token for the site, set under Sites."
+msgstr ""
+
+#: pcwstrings.rswonestar
+msgid "1 star"
+msgstr ""
+
+#: pcwstrings.rswonestaronhost
+msgid "1 star on its code host"
+msgstr ""
+
+#: pcwstrings.rswonlythislistchanges
+msgid "Only this list changes here. Nothing in a Lazarus folder is touched."
+msgstr ""
+
+#: pcwstrings.rswopensinbrowser
+#, object-pascal-format
+msgid "Opens %s in your browser."
+msgstr ""
+
+#: pcwstrings.rswopenssourceinbrowser
+msgid "Opens the source code and the releases in your browser."
+msgstr ""
+
+#: pcwstrings.rswotherscarrycopy
+#, object-pascal-format
+msgid "%d other projects carry a copy."
+msgstr ""
+
+#: pcwstrings.rswotherssamename
+#, object-pascal-format
+msgid "%d other projects have the same name."
+msgstr ""
+
+#: pcwstrings.rswoutdatedheld
+msgid "It is held, so Update all skips it."
+msgstr ""
+
+#: pcwstrings.rswoutdatednewer
+#, object-pascal-format
+msgid "%s: a newer release is available."
+msgstr ""
+
+#: pcwstrings.rswoutdatedtags
+#, object-pascal-format
+msgid "%s: %s is installed, %s is available."
+msgstr ""
+
+#: pcwstrings.rswpackagefilerunscommands
+msgid "Its package file names what runs at compile time. You are shown it again and asked first."
+msgstr ""
+
+#: pcwstrings.rswpackagefilesetsoptions
+#, object-pascal-format
+msgid "Its package file sets compiler options of its own: %s"
+msgstr ""
+
+#: pcwstrings.rswpackagefilesfound
+msgid "Package files found"
+msgstr ""
+
+#: pcwstrings.rswpackagefilesreadlater
+msgid "Package files are read for build commands after the download, before anything is compiled."
+msgstr ""
+
+#: pcwstrings.rswpackageinstalledinto
+#, object-pascal-format
+msgid "%s installed into %s"
+msgstr ""
+
+#: pcwstrings.rswpackages
+#, object-pascal-format
+msgid "%d packages"
+msgstr ""
+
+#: pcwstrings.rswpackagesupdatable
+#, object-pascal-format
+msgid "%d packages can be updated."
+msgstr ""
+
+#: pcwstrings.rswpillalreadyinstalled
+msgid "already installed"
+msgstr ""
+
+#: pcwstrings.rswpillapplication
+msgid "application"
+msgstr ""
+
+#: pcwstrings.rswpillbuildson
+#, object-pascal-format
+msgid "builds on %d"
+msgstr ""
+
+#: pcwstrings.rswpillbuildsononesetup
+msgid "builds on 1 setup"
+msgstr ""
+
+#: pcwstrings.rswpillbuildsonsetups
+#, object-pascal-format
+msgid "builds on %d setups"
+msgstr ""
+
+#: pcwstrings.rswpillcanrollback
+#, object-pascal-format
+msgid "can roll back to %s"
+msgstr ""
+
+#: pcwstrings.rswpillcontainsprograms
+msgid "contains programs"
+msgstr ""
+
+#: pcwstrings.rswpillfailson
+#, object-pascal-format
+msgid "fails on %d"
+msgstr ""
+
+#: pcwstrings.rswpillfailswithyours
+msgctxt "pcwstrings.rswpillfailswithyours"
+msgid "fails with yours"
+msgstr ""
+
+#: pcwstrings.rswpillheld
+msgid "held"
+msgstr ""
+
+#: pcwstrings.rswpillinide
+msgid "in the IDE"
+msgstr ""
+
+#: pcwstrings.rswpillinstalled
+msgid "installed"
+msgstr ""
+
+#: pcwstrings.rswpillneweravailable
+msgid "newer release available"
+msgstr ""
+
+#: pcwstrings.rswpillnewestfails
+msgid "newest fails with yours"
+msgstr ""
+
+#: pcwstrings.rswpillnewestworks
+msgid "newest works with yours"
+msgstr ""
+
+#: pcwstrings.rswpillnoinstallation
+msgid "no installation chosen"
+msgstr ""
+
+#: pcwstrings.rswpillnolongeronsite
+msgid "no longer on the site"
+msgstr ""
+
+#: pcwstrings.rswpillnotreviewed
+msgctxt "pcwstrings.rswpillnotreviewed"
+msgid "not reviewed"
+msgstr ""
+
+#: pcwstrings.rswpillnotsaved
+msgid "not saved: it comes from no catalog"
+msgstr ""
+
+#: pcwstrings.rswpillnottested
+msgctxt "pcwstrings.rswpillnottested"
+msgid "not tested with yours"
+msgstr ""
+
+#: pcwstrings.rswpillprograms
+msgid "programs"
+msgstr ""
+
+#: pcwstrings.rswpillsavedexactversion
+msgid "saved with this exact version"
+msgstr ""
+
+#: pcwstrings.rswpilltagavailable
+#, object-pascal-format
+msgid "%s available"
+msgstr ""
+
+#: pcwstrings.rswpillunlisted
+msgid "unlisted"
+msgstr ""
+
+#: pcwstrings.rswpillversionnottested
+msgid "this version not tested"
+msgstr ""
+
+#: pcwstrings.rswpillwillbeinstalled
+msgid "will be installed"
+msgstr ""
+
+#: pcwstrings.rswpillwillbelinked
+msgid "will be linked"
+msgstr ""
+
+#: pcwstrings.rswpillwithdrawn
+msgid "withdrawn"
+msgstr ""
+
+#: pcwstrings.rswpillworkswithyours
+msgctxt "pcwstrings.rswpillworkswithyours"
+msgid "works with yours"
+msgstr ""
+
+#: pcwstrings.rswplanonlyunreviewed
+#, object-pascal-format
+msgid "%s is carried only by projects the site has not reviewed (%d). An install asks which one to take, with %s first, and keeps the answer for %s."
+msgstr ""
+
+#: pcwstrings.rswplanreplaceslink
+#, object-pascal-format
+msgid "%s already links %s %s from a folder of your own: %s. An install asks first whether the catalog's copy takes its place."
+msgstr ""
+
+#: pcwstrings.rswportfolioallinstalled
+msgid "Everything the portfolio lists is installed there already."
+msgstr ""
+
+#: pcwstrings.rswportfoliocannotlist
+msgid "A package from a file, folder or address has no catalog that could hand out the same version again, so a portfolio cannot list it."
+msgstr ""
+
+#: pcwstrings.rswportfoliofileanyinstallation
+msgid "The file belongs to no installation: it can be installed into any Lazarus or FPC later."
+msgstr ""
+
+#: pcwstrings.rswportfoliohoweachstands
+msgid "Below is how each package stands with the installation on the button. Choose another with the arrow."
+msgstr ""
+
+#: pcwstrings.rswportfolioinstalled
+#, object-pascal-format
+msgid "What %s lists is installed in %s"
+msgstr ""
+
+#: pcwstrings.rswportfoliomeaning
+msgid "A portfolio is a list of installed packages with their exact versions."
+msgstr ""
+
+#: pcwstrings.rswportfolionoinstallation
+msgid "It belongs to no installation until you install it into one."
+msgstr ""
+
+#: pcwstrings.rswportfolionotreadback
+#, object-pascal-format
+msgid "The portfolio could not be read back: %s"
+msgstr ""
+
+#: pcwstrings.rswportfolioonetoinstall
+msgid "1 package will be installed, with the same questions as any install. \"Not tested\" means nobody has reported a build with these versions yet."
+msgstr ""
+
+#: pcwstrings.rswportfolioonewithdrawn
+msgid "1 version in the file was withdrawn by the site. Nothing is installed while the file names a withdrawn version: put another version of that package in the file first."
+msgstr ""
+
+#: pcwstrings.rswportfoliosavedto
+#, object-pascal-format
+msgid "Portfolio saved to %s"
+msgstr ""
+
+#: pcwstrings.rswportfoliotoinstall
+#, object-pascal-format
+msgid "%d packages will be installed, with the same questions as any install. \"Not tested\" means nobody has reported a build with these versions yet."
+msgstr ""
+
+#: pcwstrings.rswportfoliouse
+msgid "Save it to set up another Lazarus, another machine or a teammate the same way."
+msgstr ""
+
+#: pcwstrings.rswportfoliowithdrawn
+#, object-pascal-format
+msgid "%d versions in the file were withdrawn by the site. Nothing is installed while the file names a withdrawn version: put another version of that package in the file first."
+msgstr ""
+
+#: pcwstrings.rswportfoliowritten
+#, object-pascal-format
+msgid "Portfolio of %s written to %s"
+msgstr ""
+
+#: pcwstrings.rswprovidermore
+#, object-pascal-format
+msgid "%d more projects carry it, listed in the log."
+msgstr ""
+
+#: pcwstrings.rswprovideronemore
+msgid "1 more project carries it, listed in the log."
+msgstr ""
+
+#: pcwstrings.rswprovideronlyapps
+#, object-pascal-format
+msgid "Only applications carry %s, which %s needs. Their package files are mostly copies of other projects'."
+msgstr ""
+
+#: pcwstrings.rswprovideronlyunreviewed
+#, object-pascal-format
+msgid "Only projects the site has not reviewed carry %s, which %s needs."
+msgstr ""
+
+#: pcwstrings.rswproviderwhichone
+#, object-pascal-format
+msgid "Which one should %s take it from? The choice is kept for that installation."
+msgstr ""
+
+#: pcwstrings.rswquestionwithdrawnbuild
+msgid "The question that was waiting was withdrawn: another installation was chosen. Press the button again to ask it anew."
+msgstr ""
+
+#: pcwstrings.rswquestionwithdrawnstep
+msgid "The question that was waiting was withdrawn: another step started. Press the button again to ask it anew."
+msgstr ""
+
+#: pcwstrings.rswratingfrommany
+#, object-pascal-format
+msgid "%s %s from %d members"
+msgstr ""
+
+#: pcwstrings.rswratingfromone
+#, object-pascal-format
+msgid "%s %s from 1 member"
+msgstr ""
+
+#: pcwstrings.rswreadinginstalled
+#, object-pascal-format
+msgid "Reading what is installed in %s."
+msgstr ""
+
+#: pcwstrings.rswreadingreadme
+msgid "Reading the README."
+msgstr ""
+
+#: pcwstrings.rswreadmecopy
+msgid "The site's copy of the project's README"
+msgstr ""
+
+#: pcwstrings.rswreadmecopyof
+#, object-pascal-format
+msgid "The site's copy of %s from the project's repository"
+msgstr ""
+
+#: pcwstrings.rswreadmenotread
+#, object-pascal-format
+msgid "The README could not be read: %s"
+msgstr ""
+
+#: pcwstrings.rswreadmewhere
+#, object-pascal-format
+msgid "Where the site read this README: %s"
+msgstr ""
+
+#: pcwstrings.rswrebuildidetitle
+msgid "Rebuild the Lazarus IDE?"
+msgstr ""
+
+#: pcwstrings.rswrebuildtakesminutes
+msgid "The rebuild can take several minutes. Close that IDE first."
+msgstr ""
+
+#: pcwstrings.rswrebuildtheide
+msgid "Rebuild the IDE"
+msgstr ""
+
+#: pcwstrings.rswreleasecommit
+#, object-pascal-format
+msgid "commit %s"
+msgstr ""
+
+#: pcwstrings.rswreleasehold
+msgid "Release hold"
+msgstr ""
+
+#: pcwstrings.rswreleaseinstalledinto
+#, object-pascal-format
+msgid "It is installed into %s with the same questions as any install."
+msgstr ""
+
+#: pcwstrings.rswreleasesof
+#, object-pascal-format
+msgid "The releases of %s its site knows, newest first."
+msgstr ""
+
+#: pcwstrings.rswreleasetag
+#, object-pascal-format
+msgid "Release %s"
+msgstr ""
+
+#: pcwstrings.rswreleasewithouttag
+msgid "Release without a tag"
+msgstr ""
+
+#: pcwstrings.rswremove
+msgctxt "pcwstrings.rswremove"
+msgid "Remove"
+msgstr ""
+
+#: pcwstrings.rswremoveagain
+msgid "Remove again"
+msgstr ""
+
+#: pcwstrings.rswremovedbuildfromlist
+#, object-pascal-format
+msgid "Removed \"%s\" from the list. Its folders are kept."
+msgstr ""
+
+#: pcwstrings.rswremovedfrom
+#, object-pascal-format
+msgid "%s removed from %s"
+msgstr ""
+
+#: pcwstrings.rswremovingfrees
+#, object-pascal-format
+msgid "Removing them frees %s."
+msgstr ""
+
+#: pcwstrings.rswreplaceowntitle
+msgid "Replace a package of your own?"
+msgstr ""
+
+#: pcwstrings.rswreportfaultorfeature
+msgid "Report a fault or ask for a feature"
+msgstr ""
+
+#: pcwstrings.rswreports
+#, object-pascal-format
+msgid "%d reports"
+msgstr ""
+
+#: pcwstrings.rswreportskept
+#, object-pascal-format
+msgid "%d reports were not sent and kept for later."
+msgstr ""
+
+#: pcwstrings.rswreportskepttoken
+#, object-pascal-format
+msgid "%d reports were not sent and kept for later. Sending needs your API token for the site, set under Sites."
+msgstr ""
+
+#: pcwstrings.rswreportssent
+msgid "Build reports sent."
+msgstr ""
+
+#: pcwstrings.rswreqapplicationasks
+msgid "an application: an install asks which project to take"
+msgstr ""
+
+#: pcwstrings.rswreqasyouchose
+msgid "as you chose"
+msgstr ""
+
+#: pcwstrings.rswreqcomeswithproject
+msgid "comes with this project"
+msgstr ""
+
+#: pcwstrings.rswreqfetchedwith
+#, object-pascal-format
+msgid "will be fetched with %s"
+msgstr ""
+
+#: pcwstrings.rswreqfetchedwithoneother
+#, object-pascal-format
+msgid "will be fetched with %s (1 other project carries a copy)"
+msgstr ""
+
+#: pcwstrings.rswreqfetchedwithothers
+#, object-pascal-format
+msgid "will be fetched with %s (%d other projects carry a copy)"
+msgstr ""
+
+#: pcwstrings.rswreqfromcatalog
+msgid "will be fetched from the catalog"
+msgstr ""
+
+#: pcwstrings.rswreqfromothersite
+msgctxt "pcwstrings.rswreqfromothersite"
+msgid "from another site"
+msgstr ""
+
+#: pcwstrings.rswreqhomemissing
+msgid "a copy: its home is not in the index, so an install asks which project to take"
+msgstr ""
+
+#: pcwstrings.rswreqin
+#, object-pascal-format
+msgid "in %s"
+msgstr ""
+
+#: pcwstrings.rswreqinownfolder
+#, object-pascal-format
+msgid "in %s, from your own folder %s"
+msgstr ""
+
+#: pcwstrings.rswreqitshome
+msgid "its home"
+msgstr ""
+
+#: pcwstrings.rswreqmissing
+msgid "missing: not in the catalog"
+msgstr ""
+
+#: pcwstrings.rswreqnotreviewedasks
+msgid "not reviewed yet: an install asks which project to take"
+msgstr ""
+
+#: pcwstrings.rswreqornewer
+#, object-pascal-format
+msgid "%s %s or newer"
+msgstr ""
+
+#: pcwstrings.rswrequires
+msgid "Requires"
+msgstr ""
+
+#: pcwstrings.rswrequiresnothing
+msgid "Requires nothing else."
+msgstr ""
+
+#: pcwstrings.rswretainedinide
+#, object-pascal-format
+msgid "%0:s is in the IDE of %1:s, so its files stay. In that Lazarus: 1. Package, Install/Uninstall Packages... 2. Select %0:s in the list \"Install\" and press \"Uninstall selection\". 3. Press \"Rebuild IDE\" (\"Save and rebuild IDE\" in older versions). 4. Package, Package Links..., tick %2:s, press \"Delete selected\". 5. Press \"Remove again\" here."
+msgstr ""
+
+#: pcwstrings.rswretainedlinked
+#, object-pascal-format
+msgid "%0:s still links %1:s, so its files stay. In that Lazarus: Package, Package Links..., tick %1:s, press \"Delete selected\". Then press \"Remove again\" here."
+msgstr ""
+
+#: pcwstrings.rswrollback
+msgctxt "pcwstrings.rswrollback"
+msgid "Roll back"
+msgstr ""
+
+#: pcwstrings.rswrolledback
+#, object-pascal-format
+msgid "%s rolled back in %s"
+msgstr ""
+
+#: pcwstrings.rswrowsinboldmatch
+#, object-pascal-format
+msgid "Rows in bold match %s."
+msgstr ""
+
+#: pcwstrings.rswruncommandstitle
+msgid "Run what the package files name?"
+msgstr ""
+
+#: pcwstrings.rswrunthemandcompile
+msgid "Run them and compile"
+msgstr ""
+
+#: pcwstrings.rswsaveportfolio
+msgid "Save portfolio"
+msgstr ""
+
+#: pcwstrings.rswsaveportfolioof
+#, object-pascal-format
+msgid "Save the portfolio of %s"
+msgstr ""
+
+#: pcwstrings.rswsearchpackages
+msgctxt "pcwstrings.rswsearchpackages"
+msgid "Search packages"
+msgstr ""
+
+#: pcwstrings.rswsendlogbutton
+msgctxt "pcwstrings.rswsendlogbutton"
+msgid "Send log..."
+msgstr ""
+
+#: pcwstrings.rswsendreports
+msgctxt "pcwstrings.rswsendreports"
+msgid "Send build reports"
+msgstr ""
+
+#: pcwstrings.rswsendreportscount
+#, object-pascal-format
+msgid "Send build reports (%d)"
+msgstr ""
+
+#: pcwstrings.rswsentwithnote
+#, object-pascal-format
+msgid "Sent with the note and the text below: the program, %s %s, and the line \"%s\"."
+msgstr ""
+
+#: pcwstrings.rswsetupinorder
+msgid "Everything looked at is in order."
+msgstr ""
+
+#: pcwstrings.rswseveralpackagefiles
+msgid "This source holds several package files. Tick the ones to install."
+msgstr ""
+
+#: pcwstrings.rswshow
+msgid "Show"
+msgstr ""
+
+#: pcwstrings.rswshowlog
+msgid "Show log"
+msgstr ""
+
+#: pcwstrings.rswshownof
+#, object-pascal-format
+msgid "%d of %d"
+msgstr ""
+
+#: pcwstrings.rswshowthelist
+msgid "Show the list"
+msgstr ""
+
+#: pcwstrings.rswsigningkeychecked
+#, object-pascal-format
+msgid "Signing key: %s. Every index of this site is checked against it."
+msgstr ""
+
+#: pcwstrings.rswsigningkeycompare
+#, object-pascal-format
+msgid "Signing key: %s. Compare it with the one the site publishes. It is kept when you press OK, and every index of this site is checked against it."
+msgstr ""
+
+#: pcwstrings.rswsitehasnotlooked
+msgid "The site lists this package and has not looked at it yet."
+msgstr ""
+
+#: pcwstrings.rswsitenotreviewedyet
+#, object-pascal-format
+msgid "The site has not reviewed %s yet."
+msgstr ""
+
+#: pcwstrings.rswsitereviewednone
+msgid "The site has not reviewed any package yet."
+msgstr ""
+
+#: pcwstrings.rswsitesavedlog
+msgid "The site saved the log."
+msgstr ""
+
+#: pcwstrings.rswsitesbutton
+msgctxt "pcwstrings.rswsitesbutton"
+msgid "Sites..."
+msgstr ""
+
+#: pcwstrings.rswsitewithdrewrelease
+#, object-pascal-format
+msgid "The site withdrew this release: %s"
+msgstr ""
+
+#: pcwstrings.rswsitewithdrewreleasecannot
+msgid "The site withdrew this release. It cannot be installed."
+msgstr ""
+
+#: pcwstrings.rswsizebytes
+#, object-pascal-format
+msgctxt "pcwstrings.rswsizebytes"
+msgid "%d bytes"
+msgstr ""
+
+#: pcwstrings.rswsizekb
+#, object-pascal-format
+msgid "%d KB"
+msgstr ""
+
+#: pcwstrings.rswsizemb
+#, object-pascal-format
+msgctxt "pcwstrings.rswsizemb"
+msgid "%s MB"
+msgstr ""
+
+#: pcwstrings.rswskippedreasonline
+#, object-pascal-format
+msgid "%s (%d): %s."
+msgstr ""
+
+#: pcwstrings.rswstars
+#, object-pascal-format
+msgctxt "pcwstrings.rswstars"
+msgid "%d stars"
+msgstr ""
+
+#: pcwstrings.rswstarsonhost
+#, object-pascal-format
+msgid "%d stars on its code host"
+msgstr ""
+
+#: pcwstrings.rswstateinstallable
+msgctxt "pcwstrings.rswstateinstallable"
+msgid "installable"
+msgstr ""
+
+#: pcwstrings.rswstatelatest
+msgid "the latest"
+msgstr ""
+
+#: pcwstrings.rswstatenotinstallable
+msgid "not installable: the site has no archive for it"
+msgstr ""
+
+#: pcwstrings.rswstateok
+msgid "ok"
+msgstr ""
+
+#: pcwstrings.rswstateondisk
+msgid "on your disk"
+msgstr ""
+
+#: pcwstrings.rswstateproblem
+msgid "problem"
+msgstr ""
+
+#: pcwstrings.rswstatewarning
+msgid "warning"
+msgstr ""
+
+#: pcwstrings.rswstatewithdrawnnote
+#, object-pascal-format
+msgid "withdrawn: %s"
+msgstr ""
+
+#: pcwstrings.rswstepaddbuildin
+#, object-pascal-format
+msgid "Add the build in %s."
+msgstr ""
+
+#: pcwstrings.rswstepaddbuildini
+#, object-pascal-format
+msgid "Add the build that %s names."
+msgstr ""
+
+#: pcwstrings.rswstepaddtocompilerpaths
+#, object-pascal-format
+msgid "Add %s to the compiler paths of %s."
+msgstr ""
+
+#: pcwstrings.rswstepaddtoportfolio
+#, object-pascal-format
+msgid "Add %s to the portfolio %s."
+msgstr ""
+
+#: pcwstrings.rswstepchecksetup
+msgid "Check the setup."
+msgstr ""
+
+#: pcwstrings.rswstepcleanup
+msgid "Clean up."
+msgstr ""
+
+#: pcwstrings.rswstepinstallcompile
+#, object-pascal-format
+msgid "Install and compile %s in %s."
+msgstr ""
+
+#: pcwstrings.rswstepinstallfromsource
+#, object-pascal-format
+msgid "Install from %s into %s. No catalog has checked it."
+msgstr ""
+
+#: pcwstrings.rswstepinstallinto
+#, object-pascal-format
+msgid "Install %s into %s."
+msgstr ""
+
+#: pcwstrings.rswstepinstallintoide
+#, object-pascal-format
+msgid "Install %s into the IDE of %s."
+msgstr ""
+
+#: pcwstrings.rswstepinstallportfolio
+#, object-pascal-format
+msgid "Install what %s lists into %s."
+msgstr ""
+
+#: pcwstrings.rswsteplookcleanup
+msgid "Look for what a clean up would remove."
+msgstr ""
+
+#: pcwstrings.rswstepreadcatalog
+msgid "Read the catalog."
+msgstr ""
+
+#: pcwstrings.rswstepreadforportfolio
+#, object-pascal-format
+msgid "Read what is installed in %s, for a portfolio."
+msgstr ""
+
+#: pcwstrings.rswstepremove
+#, object-pascal-format
+msgid "Remove %s from %s."
+msgstr ""
+
+#: pcwstrings.rswsteprollback
+#, object-pascal-format
+msgid "Roll %s back in %s."
+msgstr ""
+
+#: pcwstrings.rswstepseeportfolio
+#, object-pascal-format
+msgid "See how %s stands with %s."
+msgstr ""
+
+#: pcwstrings.rswstepsendlog
+#, object-pascal-format
+msgid "Send the log to %s."
+msgstr ""
+
+#: pcwstrings.rswstepsendreports
+msgid "Send build reports."
+msgstr ""
+
+#: pcwstrings.rswstepstillrunning
+msgid "A step is still running and cannot be stopped halfway. The window closes when it ends."
+msgstr ""
+
+#: pcwstrings.rswsteptakefrom
+#, object-pascal-format
+msgid "Take %s from %s (%s) in %s, from now on."
+msgstr ""
+
+#: pcwstrings.rswstepupdate
+#, object-pascal-format
+msgid "Update %s."
+msgstr ""
+
+#: pcwstrings.rswstepupdateall
+msgid "Update every package that has a newer release."
+msgstr ""
+
+#: pcwstrings.rswstepupdatewithdrawn
+msgid "Update the withdrawn package to the release its site offers now."
+msgstr ""
+
+#: pcwstrings.rswtabinstalled
+msgctxt "pcwstrings.rswtabinstalled"
+msgid "Installed"
+msgstr ""
+
+#: pcwstrings.rswtabinstalledcount
+#, object-pascal-format
+msgid "Installed (%d)"
+msgstr ""
+
+#: pcwstrings.rswtakenumbered
+#, object-pascal-format
+msgid "Take %d: %s"
+msgstr ""
+
+#: pcwstrings.rswtokengoeswithlog
+#, object-pascal-format
+msgid "Your API token for %s goes with it, so the site knows the log is yours."
+msgstr ""
+
+#: pcwstrings.rswtokenhasspace
+msgctxt "pcwstrings.rswtokenhasspace"
+msgid "The token holds a space or control character"
+msgstr ""
+
+#: pcwstrings.rswtokenhttpsonly
+msgid "A token is stored only for an https site. Clear this token."
+msgstr ""
+
+#: pcwstrings.rswtypedtextcleaned
+msgid "A path in your home folder or a token was taken out of what you typed. Look again and press Send."
+msgstr ""
+
+#: pcwstrings.rswunitsearchhint
+msgid "A unit name, such as BGRABitmap"
+msgstr ""
+
+#: pcwstrings.rswupdate
+msgctxt "pcwstrings.rswupdate"
+msgid "Update"
+msgstr ""
+
+#: pcwstrings.rswupdateall
+msgctxt "pcwstrings.rswupdateall"
+msgid "Update all"
+msgstr ""
+
+#: pcwstrings.rswusecatalogcopy
+msgid "Use the catalog's copy"
+msgstr ""
+
+#: pcwstrings.rswusedbybuild
+#, object-pascal-format
+msgid "used by %s"
+msgstr ""
+
+#: pcwstrings.rswversion
+#, object-pascal-format
+msgid "Version %s"
+msgstr ""
+
+#: pcwstrings.rswversionsof
+#, object-pascal-format
+msgid "Versions of %s"
+msgstr ""
+
+#: pcwstrings.rswyescountinstalls
+msgid "Yes, count installs"
+msgstr ""
+
+#: pcwstrings.rswyourcompiler
+msgctxt "pcwstrings.rswyourcompiler"
+msgid "your compiler"
+msgstr ""
+
+#: pcwstrings.rswyourfpc
+#, object-pascal-format
+msgid "your FPC %s"
+msgstr ""
+
+#: pcwstrings.rswyourlazarus
+#, object-pascal-format
+msgid "your Lazarus %s"
+msgstr ""
+
+#: pcwstrings.rswyourlazarusfpc
+#, object-pascal-format
+msgid "your Lazarus %s and FPC %s"
+msgstr ""
+
+#: pcwstrings.rswyournamed
+#, object-pascal-format
+msgid "your %s"
+msgstr ""
+
+#: tpcwaboutform.builtlabel.caption
+msgid "Built with Free Pascal, Lazarus and the component packages LazInk and InfoBarToast."
+msgstr ""
+
+#: tpcwaboutform.caption
+msgid "About PasPackageBroker"
+msgstr ""
+
+#: tpcwaboutform.closebutton.caption
+msgctxt "tpcwaboutform.closebutton.caption"
+msgid "Close"
+msgstr ""
+
+#: tpcwaboutform.issueslink.caption
+msgid "Report a fault"
+msgstr ""
+
+#: tpcwaboutform.licenselabel.caption
+msgid "License: 0BSD"
+msgstr ""
+
+#: tpcwaboutform.namelabel.caption
+msgctxt "tpcwaboutform.namelabel.caption"
+msgid "PasPackageBroker"
+msgstr ""
+
+#: tpcwaboutform.projectlink.caption
+msgid "https://github.com"
+msgstr ""
+
+#: tpcwaboutform.summarylabel.caption
+msgid "Installs Lazarus and Free Pascal packages from a catalog site into the installation you choose."
+msgstr ""
+
+#: tpcwaboutform.versionlabel.caption
+msgctxt "tpcwaboutform.versionlabel.caption"
+msgid "Version"
+msgstr ""
+
+#: tpcwaddbuildform.browseconfig.caption
+msgctxt "tpcwaddbuildform.browseconfig.caption"
+msgid "Browse..."
+msgstr ""
+
+#: tpcwaddbuildform.browselazarus.caption
+msgctxt "tpcwaddbuildform.browselazarus.caption"
+msgid "Browse..."
+msgstr ""
+
+#: tpcwaddbuildform.cancelbutton.caption
+msgctxt "tpcwaddbuildform.cancelbutton.caption"
+msgid "Cancel"
+msgstr ""
+
+#: tpcwaddbuildform.caption
+msgid "Add a Lazarus build"
+msgstr ""
+
+#: tpcwaddbuildform.configedit.hint
+msgid "The folder this build keeps its settings in. Package links are added there by its lazbuild."
+msgstr ""
+
+#: tpcwaddbuildform.configedit.texthint
+msgid "Empty: the one this build starts with"
+msgstr ""
+
+#: tpcwaddbuildform.configlabel.caption
+msgctxt "tpcwaddbuildform.configlabel.caption"
+msgid "Config folder"
+msgstr ""
+
+#: tpcwaddbuildform.lazarusedit.hint
+msgid "The folder that holds lazbuild."
+msgstr ""
+
+#: tpcwaddbuildform.lazaruslabel.caption
+msgid "Lazarus folder"
+msgstr ""
+
+#: tpcwaddbuildform.nameedit.texthint
+msgid "Empty: named after the folder"
+msgstr ""
+
+#: tpcwaddbuildform.namelabel.caption
+msgctxt "tpcwaddbuildform.namelabel.caption"
+msgid "Name"
+msgstr ""
+
+#: tpcwaddbuildform.notelabel.caption
+msgid "The build is only added to this program's list. Nothing in the Lazarus folder is changed."
+msgstr ""
+
+#: tpcwaddbuildform.okbutton.caption
+msgid "Add build"
+msgstr ""
+
+#: tpcwbuildsform.addbutton.caption
+msgid "Add..."
+msgstr ""
+
+#: tpcwbuildsform.addbutton.hint
+msgid "Add a Lazarus build by its folder."
+msgstr ""
+
+#: tpcwbuildsform.addinibutton.caption
+msgid "Add from fpcupdeluxe.ini..."
+msgstr ""
+
+#: tpcwbuildsform.addinibutton.hint
+msgid "Add the Lazarus build, config folder and compiler that an fpcupdeluxe.ini names."
+msgstr ""
+
+#: tpcwbuildsform.buildlist.columns[0].caption
+msgctxt "tpcwbuildsform.buildlist.columns[0].caption"
+msgid "Name"
+msgstr ""
+
+#: tpcwbuildsform.buildlist.columns[1].caption
+msgctxt "tpcwbuildsform.buildlist.columns[1].caption"
+msgid "Lazarus"
+msgstr ""
+
+#: tpcwbuildsform.buildlist.columns[2].caption
+msgctxt "tpcwbuildsform.buildlist.columns[2].caption"
+msgid "FPC"
+msgstr ""
+
+#: tpcwbuildsform.buildlist.columns[3].caption
+msgid "Folder"
+msgstr ""
+
+#: tpcwbuildsform.buildlist.columns[4].caption
+msgctxt "tpcwbuildsform.buildlist.columns[4].caption"
+msgid "Config folder"
+msgstr ""
+
+#: tpcwbuildsform.buildlist.columns[5].caption
+msgid "Found"
+msgstr ""
+
+#: tpcwbuildsform.caption
+msgid "Installations"
+msgstr ""
+
+#: tpcwbuildsform.closebutton.caption
+msgctxt "tpcwbuildsform.closebutton.caption"
+msgid "Close"
+msgstr ""
+
+#: tpcwbuildsform.removebutton.caption
+msgctxt "tpcwbuildsform.removebutton.caption"
+msgid "Remove"
+msgstr ""
+
+#: tpcwbuildsform.removebutton.hint
+msgid "Take a build you added yourself off the list. Its folders are kept."
+msgstr ""
+
+#: tpcwbuildsform.rescanbutton.caption
+msgid "Rescan"
+msgstr ""
+
+#: tpcwbuildsform.rescanbutton.hint
+msgid "Look again for Lazarus builds and compilers on this computer."
+msgstr ""
+
+#: tpcwfromform.cancelbutton.caption
+msgctxt "tpcwfromform.cancelbutton.caption"
+msgid "Cancel"
+msgstr ""
+
+#: tpcwfromform.caption
+msgid "Install from a file, folder or address"
+msgstr ""
+
+#: tpcwfromform.filebutton.caption
+msgid "File..."
+msgstr ""
+
+#: tpcwfromform.filedialog.title
+msgid "Choose a zip file"
+msgstr ""
+
+#: tpcwfromform.folderbutton.caption
+msgid "Folder..."
+msgstr ""
+
+#: tpcwfromform.folderdialog.title
+msgid "Choose the folder that holds the package"
+msgstr ""
+
+#: tpcwfromform.okbutton.caption
+msgctxt "tpcwfromform.okbutton.caption"
+msgid "Install"
+msgstr ""
+
+#: tpcwfromform.sourceedit.texthint
+msgid "https://example.org/package.zip"
+msgstr ""
+
+#: tpcwfromform.sourcelabel.caption
+msgid "A zip file, a folder, or the address of a zip file"
+msgstr ""
+
+#: tpcwfromform.warnlabel.caption
+msgid "No catalog has checked this package. Nobody reviewed it, there is no checksum to compare it with, and what it requires is not fetched for you. Install it only if you trust where it comes from."
+msgstr ""
+
+#: tpcwmainform.aboutlink.caption
+msgctxt "tpcwmainform.aboutlink.caption"
+msgid "About"
+msgstr ""
+
+#: tpcwmainform.aboutlink.hint
+msgid "The version, the license and where to report a fault (F1)"
+msgstr ""
+
+#: tpcwmainform.abouttab.caption
+msgctxt "tpcwmainform.abouttab.caption"
+msgid "About"
+msgstr ""
+
+#: tpcwmainform.addportfoliobutton.caption
+msgid "Add to a portfolio file..."
+msgstr ""
+
+#: tpcwmainform.addportfoliobutton.hint
+msgid "A portfolio is a list of installed packages with their exact versions, in a file that sets up another Lazarus, machine or teammate the same way. This adds this package to one."
+msgstr ""
+
+#: tpcwmainform.addsitebutton.caption
+msgid "Add the catalog"
+msgstr ""
+
+#: tpcwmainform.addsitebutton.hint
+msgid "Adds the catalog site this program knows and reads what it lists."
+msgstr ""
+
+#: tpcwmainform.anothersitebutton.caption
+msgid "Add another site..."
+msgstr ""
+
+#: tpcwmainform.anothersitebutton.hint
+msgid "A catalog site lists packages and where to download them. Type the address of one."
+msgstr ""
+
+#: tpcwmainform.appscheck.caption
+msgid "Show applications"
+msgstr ""
+
+#: tpcwmainform.appscheck.hint
+msgid "Applications are programs, not packages to build with. The package files in them are mostly copies of other projects' packages, so the list leaves them out. Check this to list them too."
+msgstr ""
+
+#: tpcwmainform.askbutton.caption
+msgid "Ask on the site"
+msgstr ""
+
+#: tpcwmainform.askbutton.hint
+msgid "Asking for a package to be offered happens on the catalog site. This opens the package's page there."
+msgstr ""
+
+#: tpcwmainform.caption
+msgctxt "tpcwmainform.caption"
+msgid "PasPackageBroker"
+msgstr ""
+
+#: tpcwmainform.catalogtab.caption
+msgid "Catalog"
+msgstr ""
+
+#: tpcwmainform.categorycombo.hint
+msgid "Show only the packages of one category. The number is how many packages of it the other choices here leave in the list."
+msgstr ""
+
+#: tpcwmainform.cleanbutton.caption
+msgid "Clean up..."
+msgstr ""
+
+#: tpcwmainform.cleanbutton.hint
+msgid "Shows what nothing uses any more and how much space it takes. Nothing is removed before you say so."
+msgstr ""
+
+#: tpcwmainform.compilebutton.caption
+msgid "Install and compile"
+msgstr ""
+
+#: tpcwmainform.compilebutton.hint
+msgid "Install and compile: download the package, tell this Lazarus where it is, and compile it now to see that it builds. The result is kept as a build report you can send."
+msgstr ""
+
+#: tpcwmainform.detailemptylabel.caption
+msgid "Select a package on the left to see what it is, what it needs, its README and who has built it."
+msgstr ""
+
+#: tpcwmainform.emptylabel.caption
+msgctxt "tpcwmainform.emptylabel.caption"
+msgid "Add a catalog site to see the packages it lists."
+msgstr ""
+
+#: tpcwmainform.holdbutton.caption
+msgctxt "tpcwmainform.holdbutton.caption"
+msgid "Hold"
+msgstr ""
+
+#: tpcwmainform.holdbutton.hint
+msgid "Keep the selected package at the release it has: Update all skips it until the hold is released."
+msgstr ""
+
+#: tpcwmainform.idebutton.caption
+msgid "Install into the IDE..."
+msgstr ""
+
+#: tpcwmainform.idebutton.hint
+msgid "Install into the IDE: for packages with components for the form designer. Adds them to this Lazarus and rebuilds its IDE, which takes minutes. You are asked first."
+msgstr ""
+
+#: tpcwmainform.inidialog.title
+msgid "Choose an fpcupdeluxe.ini"
+msgstr ""
+
+#: tpcwmainform.installedemptylabel.caption
+msgid "Choose an installation above to see what it holds."
+msgstr ""
+
+#: tpcwmainform.installedlabel.caption
+msgctxt "tpcwmainform.installedlabel.caption"
+msgid "Installed packages"
+msgstr ""
+
+#: tpcwmainform.installedtab.caption
+msgctxt "tpcwmainform.installedtab.caption"
+msgid "Installed"
+msgstr ""
+
+#: tpcwmainform.installedtarget.caption
+msgctxt "tpcwmainform.installedtarget.caption"
+msgid "Choose an installation..."
+msgstr ""
+
+#: tpcwmainform.installedtarget.hint
+msgctxt "tpcwmainform.installedtarget.hint"
+msgid "Each Lazarus and each FPC on this computer keeps its own packages. This switches to another one."
+msgstr ""
+
+#: tpcwmainform.installportfoliobutton.caption
+msgid "Install from a portfolio..."
+msgstr ""
+
+#: tpcwmainform.installportfoliobutton.hint
+msgid "Choose a portfolio file and see how each of its packages stands with this installation. Nothing is installed before you say so."
+msgstr ""
+
+#: tpcwmainform.introlabel.caption
+msgid "Packages for the Lazarus and Free Pascal you already have."
+msgstr ""
+
+#: tpcwmainform.pagebutton.caption
+msgid "Open its page"
+msgstr ""
+
+#: tpcwmainform.pagebutton.hint
+msgid "Opens this package's page on the catalog site in your browser."
+msgstr ""
+
+#: tpcwmainform.picturescheck.caption
+msgid "Show pictures"
+msgstr ""
+
+#: tpcwmainform.picturescheck.hint
+msgid "Load the README's pictures from the internet. Only https addresses are loaded."
+msgstr ""
+
+#: tpcwmainform.portfolionote.caption
+msgid "A portfolio is a list of installed packages with their exact versions. Save it to set up another Lazarus, another machine or a teammate the same way."
+msgstr ""
+
+#: tpcwmainform.primarybutton.caption
+msgctxt "tpcwmainform.primarybutton.caption"
+msgid "Choose where to install..."
+msgstr ""
+
+#: tpcwmainform.ratebutton.caption
+msgid "Rate it on the site"
+msgstr ""
+
+#: tpcwmainform.ratebutton.hint
+msgid "Rating happens on the catalog site. This opens the package's page there in your browser."
+msgstr ""
+
+#: tpcwmainform.readmetab.caption
+msgid "Readme"
+msgstr ""
+
+#: tpcwmainform.refreshbutton.caption
+msgid "Refresh"
+msgstr ""
+
+#: tpcwmainform.refreshbutton.hint
+msgid "Read the catalog again from its sites (F5)."
+msgstr ""
+
+#: tpcwmainform.removebutton.caption
+msgctxt "tpcwmainform.removebutton.caption"
+msgid "Remove"
+msgstr ""
+
+#: tpcwmainform.removebutton.hint
+msgid "Remove the selected package's files. A link that Lazarus still holds is removed in Lazarus first."
+msgstr ""
+
+#: tpcwmainform.reportbutton.caption
+msgctxt "tpcwmainform.reportbutton.caption"
+msgid "Send build reports"
+msgstr ""
+
+#: tpcwmainform.reportbutton.hint
+msgid "A build report says whether a package compiled with your Lazarus and FPC. \"Install and compile\" keeps one. This sends the kept reports to their catalog sites, so others see what works. Nothing is sent until you press it, and it needs your token under Sites."
+msgstr ""
+
+#: tpcwmainform.rollbackbutton.caption
+msgctxt "tpcwmainform.rollbackbutton.caption"
+msgid "Roll back"
+msgstr ""
+
+#: tpcwmainform.saveportfoliobutton.caption
+msgid "Save portfolio..."
+msgstr ""
+
+#: tpcwmainform.saveportfoliobutton.hint
+msgid "Write the packages this installation holds, with their exact versions, to a file. You see the list first."
+msgstr ""
+
+#: tpcwmainform.searchedit.hint
+msgid "Type words from a package's name or summary. With \"by unit\" checked, type the name of a unit instead. Ctrl+F puts the cursor here."
+msgstr ""
+
+#: tpcwmainform.searchedit.texthint
+msgctxt "tpcwmainform.searchedit.texthint"
+msgid "Search packages"
+msgstr ""
+
+#: tpcwmainform.secondlabel.caption
+msgid "Each package is added to the installation you choose, with that Lazarus's own tools. Nothing else is changed."
+msgstr ""
+
+#: tpcwmainform.sendlogbutton.caption
+msgctxt "tpcwmainform.sendlogbutton.caption"
+msgid "Send log..."
+msgstr ""
+
+#: tpcwmainform.sendlogbutton.hint
+msgid "Sends the end of this log to a catalog site, so the people who look after it can see what went wrong. You see the text first and can cut from it."
+msgstr ""
+
+#: tpcwmainform.showallbutton.caption
+msgctxt "tpcwmainform.showallbutton.caption"
+msgid "Show packages not reviewed yet"
+msgstr ""
+
+#: tpcwmainform.showallbutton.hint
+msgid "Lists every package the site has read and tested, also those a person has not checked yet."
+msgstr ""
+
+#: tpcwmainform.sitesbutton.caption
+msgctxt "tpcwmainform.sitesbutton.caption"
+msgid "Sites..."
+msgstr ""
+
+#: tpcwmainform.sitesbutton.hint
+msgid "Catalog sites are where the list of packages comes from. Add or remove sites here, enter your token for sending build reports, and check the setup."
+msgstr ""
+
+#: tpcwmainform.sortcombo.hint
+msgid "The order of the list."
+msgstr ""
+
+#: tpcwmainform.targetbutton.caption
+msgctxt "tpcwmainform.targetbutton.caption"
+msgid "▾"
+msgstr ""
+
+#: tpcwmainform.targetbutton.hint
+msgid "Choose the Lazarus build or compiler to install into. Each Lazarus and each FPC on this computer keeps its own packages."
+msgstr ""
+
+#: tpcwmainform.testedcombo.hint
+msgid "Show only the packages that someone reported to build with the Lazarus and FPC you chose, or all of them."
+msgstr ""
+
+#: tpcwmainform.testedempty.caption
+msgid "Nobody has reported a build of this package yet. \"Install and compile\" keeps a report that you can send."
+msgstr ""
+
+#: tpcwmainform.testedgrid.columns[0].title.caption
+msgctxt "tpcwmainform.testedgrid.columns[0].title.caption"
+msgid "Lazarus"
+msgstr ""
+
+#: tpcwmainform.testedgrid.columns[1].title.caption
+msgctxt "tpcwmainform.testedgrid.columns[1].title.caption"
+msgid "FPC"
+msgstr ""
+
+#: tpcwmainform.testedgrid.columns[2].title.caption
+msgid "System"
+msgstr ""
+
+#: tpcwmainform.testedgrid.columns[3].title.caption
+msgid "Processor"
+msgstr ""
+
+#: tpcwmainform.testedgrid.columns[4].title.caption
+msgid "Widgetset"
+msgstr ""
+
+#: tpcwmainform.testedgrid.columns[5].title.caption
+msgid "Built"
+msgstr ""
+
+#: tpcwmainform.testedgrid.columns[6].title.caption
+msgid "Failed"
+msgstr ""
+
+#: tpcwmainform.testedhelp.caption
+msgctxt "tpcwmainform.testedhelp.caption"
+msgid "?"
+msgstr ""
+
+#: tpcwmainform.testedhelp.hint
+msgid "\"Works with yours\" means someone reported that the package built with the same Lazarus and FPC versions as the installation you chose. \"Fails with yours\" means a build was reported to fail there. \"Not tested with yours\" means nobody has reported either yet, so the package may still build. This is about building. Whether the site has looked at a package is \"reviewed\": see the ? under the list."
+msgstr ""
+
+#: tpcwmainform.testednote.caption
+msgid "Each row is a Lazarus, FPC and system on which someone compiled this package."
+msgstr ""
+
+#: tpcwmainform.testedtab.caption
+msgid "Tested with"
+msgstr ""
+
+#: tpcwmainform.titlelabel.caption
+msgctxt "tpcwmainform.titlelabel.caption"
+msgid "PasPackageBroker"
+msgstr ""
+
+#: tpcwmainform.unitscheck.caption
+msgid "by unit"
+msgstr ""
+
+#: tpcwmainform.unitscheck.hint
+msgid "Search by the name of a unit instead: type a unit name, such as BGRABitmap, to find the packages that contain it. The catalog sites are asked."
+msgstr ""
+
+#: tpcwmainform.unreviewedcheck.caption
+msgctxt "tpcwmainform.unreviewedcheck.caption"
+msgid "Show packages not reviewed yet"
+msgstr ""
+
+#: tpcwmainform.unreviewedcheck.hint
+msgid "The same choice as \"Also list packages not reviewed yet\" under Sites: the sites send these packages too, and the list shows them."
+msgstr ""
+
+#: tpcwmainform.unreviewedhelp.caption
+msgctxt "tpcwmainform.unreviewedhelp.caption"
+msgid "?"
+msgstr ""
+
+#: tpcwmainform.unreviewedhelp.hint
+msgid "\"Reviewed\" means the catalog site's staff looked at the package before offering it. A package that is \"not reviewed\" is listed by the site, and nobody there has checked it yet. This is not about building. Whether a package builds with your Lazarus is \"tested\": see the ? above the list."
+msgstr ""
+
+#: tpcwmainform.updateallbutton.caption
+msgctxt "tpcwmainform.updateallbutton.caption"
+msgid "Update all"
+msgstr ""
+
+#: tpcwmainform.updateallbutton.hint
+msgid "Install every newer release, in each build that uses the package. Held packages are skipped."
+msgstr ""
+
+#: tpcwmainform.updatebutton.caption
+msgctxt "tpcwmainform.updatebutton.caption"
+msgid "Update"
+msgstr ""
+
+#: tpcwmainform.updatebutton.hint
+msgid "Install the newer version of the selected package."
+msgstr ""
+
+#: tpcwmainform.versionlabel.caption
+msgctxt "tpcwmainform.versionlabel.caption"
+msgid "Version"
+msgstr ""
+
+#: tpcwmainform.versionsbutton.caption
+msgid "Other versions..."
+msgstr ""
+
+#: tpcwmainform.versionsbutton.hint
+msgid "The other releases of this package its site knows. One of them can be installed."
+msgstr ""
+
+#: tpcwportfolioform.arrowbutton.caption
+msgctxt "tpcwportfolioform.arrowbutton.caption"
+msgid "▾"
+msgstr ""
+
+#: tpcwportfolioform.arrowbutton.hint
+msgid "Choose another Lazarus build or compiler. The list below is then worked out again for it."
+msgstr ""
+
+#: tpcwportfolioform.caption
+msgid "Portfolio"
+msgstr ""
+
+#: tpcwportfolioform.closebutton.caption
+msgctxt "tpcwportfolioform.closebutton.caption"
+msgid "Close"
+msgstr ""
+
+#: tpcwportfolioform.installbutton.caption
+msgctxt "tpcwportfolioform.installbutton.caption"
+msgid "Install"
+msgstr ""
+
+#: tpcwportfolioform.installbutton.hint
+msgid "Fetch what is missing and add every package of the portfolio to this installation, with the same questions as any install."
+msgstr ""
+
+#: tpcwportfolioform.savebutton.caption
+msgid "Save..."
+msgstr ""
+
+#: tpcwportfolioform.savebutton.hint
+msgid "Choose where to write the portfolio file."
+msgstr ""
+
+#: tpcwreportform.actionbutton.caption
+msgid "Action"
+msgstr ""
+
+#: tpcwreportform.caption
+msgid "Report"
+msgstr ""
+
+#: tpcwreportform.closebutton.caption
+msgctxt "tpcwreportform.closebutton.caption"
+msgid "Close"
+msgstr ""
+
+#: tpcwreportform.copybutton.caption
+msgid "Copy"
+msgstr ""
+
+#: tpcwreportform.copybutton.hint
+msgid "Copy this text to the clipboard."
+msgstr ""
+
+#: tpcwsendlogform.cancelbutton.caption
+msgctxt "tpcwsendlogform.cancelbutton.caption"
+msgid "Cancel"
+msgstr ""
+
+#: tpcwsendlogform.caption
+msgid "Send the log to a catalog site"
+msgstr ""
+
+#: tpcwsendlogform.introlabel.caption
+msgid "The site keeps what you send for the people who look after the catalog, so they can see what went wrong."
+msgstr ""
+
+#: tpcwsendlogform.notelabel.caption
+msgid "What were you doing?"
+msgstr ""
+
+#: tpcwsendlogform.sendbutton.caption
+msgid "Send"
+msgstr ""
+
+#: tpcwsendlogform.sitelabel.caption
+msgid "Send to"
+msgstr ""
+
+#: tpcwsendlogform.textlabel.caption
+msgid "This is sent exactly as shown. Cut anything you do not want to send."
+msgstr ""
+
+#: tpcwsitesform.addbutton.caption
+msgid "Add"
+msgstr ""
+
+#: tpcwsitesform.addressedit.hint
+msgid "The address of a catalog site, starting with https:// or http://"
+msgstr ""
+
+#: tpcwsitesform.addressedit.texthint
+msgid "https://"
+msgstr ""
+
+#: tpcwsitesform.allcheck.caption
+msgid "Also list packages not reviewed yet"
+msgstr ""
+
+#: tpcwsitesform.allcheck.hint
+msgid "A site looks at a package before it offers it. With this checked you also get the packages the selected site lists and has not looked at yet. On for a new site while few packages are reviewed."
+msgstr ""
+
+#: tpcwsitesform.allnote.caption
+msgid "The site has looked at the packages it offers. Most packages are not reviewed yet, so a new site lists them too."
+msgstr ""
+
+#: tpcwsitesform.authorslink.caption
+msgid "Publishing your own component?"
+msgstr ""
+
+#: tpcwsitesform.authorslink.hint
+msgid "Opens the directions for authors on the selected catalog site in your browser."
+msgstr ""
+
+#: tpcwsitesform.cancelbutton.caption
+msgctxt "tpcwsitesform.cancelbutton.caption"
+msgid "Cancel"
+msgstr ""
+
+#: tpcwsitesform.caption
+msgid "Catalog sites"
+msgstr ""
+
+#: tpcwsitesform.checkbutton.caption
+msgid "Check setup..."
+msgstr ""
+
+#: tpcwsitesform.checkbutton.hint
+msgid "Looks at this program's folders, sites and installations and says what is in order. Closes this dialog without storing changes."
+msgstr ""
+
+#: tpcwsitesform.countlabel.caption
+msgid "Counting installs for a package's popularity"
+msgstr ""
+
+#: tpcwsitesform.countnote.caption
+msgid "A count tells the site that a release was installed once more. Nothing about you is sent or kept."
+msgstr ""
+
+#: tpcwsitesform.offerlogcheck.caption
+msgid "After a step fails, offer to send its log to the site"
+msgstr ""
+
+#: tpcwsitesform.offerlogcheck.hint
+msgid "The log is shown to you before anything is sent, and you can cut what you do not want to send."
+msgstr ""
+
+#: tpcwsitesform.okbutton.caption
+msgid "OK"
+msgstr ""
+
+#: tpcwsitesform.removebutton.caption
+msgctxt "tpcwsitesform.removebutton.caption"
+msgid "Remove"
+msgstr ""
+
+#: tpcwsitesform.removebutton.hint
+msgid "Remove the selected site and its token. Installed packages are kept."
+msgstr ""
+
+#: tpcwsitesform.siteslabel.caption
+msgid "Sites"
+msgstr ""
+
+#: tpcwsitesform.tokenedit.hint
+msgid "Your own token from the selected site. You get it on that site, in your account there. Leave it empty to send nothing."
+msgstr ""
+
+#: tpcwsitesform.tokenlabel.caption
+msgid "API token for sending build reports"
+msgstr ""
+
+#: tpcwsitesform.tokennote.caption
+msgid "Reports are sent only when you press \"Send build reports\". The token is kept in your settings file, which only you can read."
+msgstr ""

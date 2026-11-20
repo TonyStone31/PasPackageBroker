@@ -35,11 +35,6 @@ type
     function RowHeight: integer;
   end;
 
-const
-  // What a portfolio is, in the words every place of the window uses.
-  PortfolioMeaning = 'A portfolio is a list of installed packages with their exact versions.';
-  PortfolioUse = 'Save it to set up another Lazarus, another machine or a teammate the same way.';
-
 { Shows how the packages of a portfolio file stand with one installation.
   Rows are the rows of the engine's portfolio check.  Targets are the
   installations to choose from, Current the one the rows are about.
@@ -55,7 +50,10 @@ function ShowPortfolioSave(Owner: TComponent; const Target, Note: string; Rows: 
 
 implementation
 
-{$R *.lfm}
+uses
+  pcStrings, pcwStrings;
+
+  {$R *.lfm}
 
 function ShowPortfolioPlan(Owner: TComponent; const Filename, Target, Summary, Note: string; Rows: TJSONArray; CanInstall: boolean;
   Targets: TStrings; Current: integer; out NewTarget: integer): TModalResult;
@@ -67,10 +65,9 @@ begin
   NewTarget := Current;
   Form := TPcwPortfolioForm.Create(Owner);
   try
-    Form.Caption := 'Install from a portfolio: ' + ExtractFileName(Filename);
-    Form.ExplainLabel.Caption := PortfolioMeaning + ' It belongs to no installation until you install it into one. ' +
-      'Below is how each package stands with the installation on the button. Choose another with the arrow.';
-    Form.InstallButton.Caption := 'Install into ' + Target;
+    Form.Caption := Format(rswInstallFromPortfolio, [ExtractFileName(Filename)]);
+    Form.ExplainLabel.Caption := rswPortfolioMeaning + ' ' + rswPortfolioNoInstallation + ' ' + rswPortfolioHowEachStands;
+    Form.InstallButton.Caption := Format(rswInstallInto, [Target]);
     Form.InstallButton.Enabled := CanInstall;
     Form.SummaryLabel.Caption := Summary;
     Form.NoteLabel.Caption := Note;
@@ -103,15 +100,15 @@ begin
   Form := TPcwPortfolioForm.Create(Owner);
   try
     Form.FSaving := True;
-    Form.Caption := 'Save portfolio';
-    Form.ExplainLabel.Caption := PortfolioMeaning + ' ' + PortfolioUse + ' The file belongs to no installation: it can be installed into any Lazarus or FPC later.';
+    Form.Caption := rswSavePortfolio;
+    Form.ExplainLabel.Caption := rswPortfolioMeaning + ' ' + rswPortfolioUse + ' ' + rswPortfolioFileAnyInstallation;
     Form.InstallButton.Visible := False;
     Form.ArrowButton.Visible := False;
     Kept := 0;
     for I := 0 to Rows.Count - 1 do if not Rows.Objects[I].Get('left', False) then Inc(Kept);
-    if Kept = 1 then Form.SummaryLabel.Caption := Target + ' has 1 package from a catalog.'
+    if Kept = 1 then Form.SummaryLabel.Caption := Format(rswHasOneCatalogPackage, [Target])
     else
-      Form.SummaryLabel.Caption := Target + ' has ' + IntToStr(Kept) + ' packages from catalogs.';
+      Form.SummaryLabel.Caption := Format(rswHasCatalogPackages, [Target, Kept]);
     Form.NoteLabel.Caption := Note;
     Form.SaveButton.Enabled := Kept > 0;
     Form.FData := Rows;
@@ -234,46 +231,46 @@ begin
   H := C.TextHeight('Ag') + Scale96ToFont(4);
   if FSaving then
   begin
-    if Row.Get('left', False) then DrawPill(C, Self, X, Y, H, Right, 'not saved: it comes from no catalog', GrayBase, Selected)
+    if Row.Get('left', False) then DrawPill(C, Self, X, Y, H, Right, rswPillNotSaved, GrayBase, Selected)
     else
-      DrawPill(C, Self, X, Y, H, Right, 'saved with this exact version', GreenBase, Selected);
+      DrawPill(C, Self, X, Y, H, Right, rswPillSavedExactVersion, GreenBase, Selected);
     Exit;
   end;
   // Whether it is known to build with the chosen installation.
   Tested := Row.Get('tested', '');
   Newest := Row.Get('newest', '');
-  if Tested = 'works' then DrawPill(C, Self, X, Y, H, Right, 'works with yours', GreenBase, Selected)
-  else if Tested = 'fails' then DrawPill(C, Self, X, Y, H, Right, 'fails with yours', RedBase, Selected)
+  if Tested = 'works' then DrawPill(C, Self, X, Y, H, Right, rswPillWorksWithYours, GreenBase, Selected)
+  else if Tested = 'fails' then DrawPill(C, Self, X, Y, H, Right, rswPillFailsWithYours, RedBase, Selected)
   else if Newest = 'works' then
   begin
-    DrawPill(C, Self, X, Y, H, Right, 'this version not tested', GrayBase, Selected);
-    DrawPill(C, Self, X, Y, H, Right, 'newest works with yours', GreenBase, Selected);
+    DrawPill(C, Self, X, Y, H, Right, rswPillVersionNotTested, GrayBase, Selected);
+    DrawPill(C, Self, X, Y, H, Right, rswPillNewestWorks, GreenBase, Selected);
   end
   else if Newest = 'fails' then
   begin
-    DrawPill(C, Self, X, Y, H, Right, 'this version not tested', GrayBase, Selected);
-    DrawPill(C, Self, X, Y, H, Right, 'newest fails with yours', RedBase, Selected);
+    DrawPill(C, Self, X, Y, H, Right, rswPillVersionNotTested, GrayBase, Selected);
+    DrawPill(C, Self, X, Y, H, Right, rswPillNewestFails, RedBase, Selected);
   end
   else
-    DrawPill(C, Self, X, Y, H, Right, 'not tested with yours', GrayBase, Selected);
+    DrawPill(C, Self, X, Y, H, Right, rswPillNotTested, GrayBase, Selected);
   // What installing would do with it.
   Stands := Row.Get('state', '');
   Words := '';
-  if Stands = 'ok' then DrawPill(C, Self, X, Y, H, Right, 'already installed', GreenBase, Selected)
+  if Stands = 'ok' then DrawPill(C, Self, X, Y, H, Right, rswPillAlreadyInstalled, GreenBase, Selected)
   else if Stands = 'withdrawn' then
   begin
-    DrawPill(C, Self, X, Y, H, Right, 'withdrawn', RedBase, Selected);
+    DrawPill(C, Self, X, Y, H, Right, rswPillWithdrawn, RedBase, Selected);
     Words := Row.Get('text', '');
   end
   else if Stands = 'different' then
   begin
-    DrawPill(C, Self, X, Y, H, Right, 'will be installed', clHighlight, Selected);
+    DrawPill(C, Self, X, Y, H, Right, rswPillWillBeInstalled, clHighlight, Selected);
     Words := Row.Get('text', '');
   end
-  else if Row.Get('text', '') = 'not installed' then DrawPill(C, Self, X, Y, H, Right, 'will be installed', clHighlight, Selected)
+  else if Row.Get('text', '') = rsNotInstalled then DrawPill(C, Self, X, Y, H, Right, rswPillWillBeInstalled, clHighlight, Selected)
   else
   begin
-    DrawPill(C, Self, X, Y, H, Right, 'will be linked', clHighlight, Selected);
+    DrawPill(C, Self, X, Y, H, Right, rswPillWillBeLinked, clHighlight, Selected);
     Words := Row.Get('text', '');
   end;
   if Words <> '' then

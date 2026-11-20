@@ -6,6 +6,7 @@
 !/build.sh
 !/build-window.sh
 !/build-macos.sh
+!/make-pot.sh
 !/paspackagebroker.lpi
 !/paspackagebroker.lpr
 !/paspackagebroker.rc
@@ -23,6 +24,8 @@
 !/images/
 !/images/*.png
 !/images/README.md
+!/languages/
+!/languages/*.pot
 *SPEC*.md
 /tests/
 /tools/

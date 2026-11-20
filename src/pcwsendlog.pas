@@ -42,7 +42,10 @@ function AskSendLog(Owner: TComponent; Sites: TStrings; var Site, Note: string; 
 
 implementation
 
-{$R *.lfm}
+uses
+  pcwStrings;
+
+  {$R *.lfm}
 
 function AskSendLog(Owner: TComponent; Sites: TStrings; var Site, Note: string; const System, Log: string; out Text: string): boolean;
 var
@@ -114,11 +117,10 @@ begin
   // Once cut for one site, the text stays cut for the next.
   FCut := FCut and FEdited or Cut;
   if TokenAllowed(SiteCombo.Text) and (SiteToken(SiteCombo.Text) <> '') then
-    Signed := 'Your API token for ' + SiteCombo.Text + ' goes with it, so the site knows the log is yours.'
+    Signed := Format(rswTokenGoesWithLog, [SiteCombo.Text])
   else
-    Signed := 'No API token goes with it.';
-  MetaLabel.Caption := 'Sent with the note and the text below: the program, ' + ProductName + ' ' + ProductVersion + ', and the line "' +
-    Printable(FSystem) + '". ' + Signed + ' Nothing else about you or this computer is sent.';
+    Signed := rswNoTokenGoesWithLog;
+  MetaLabel.Caption := Format(rswSentWithNote, [ProductName, ProductVersion, Printable(FSystem)]) + ' ' + Signed + ' ' + rswNothingElseSent;
   TextChange(nil);
 end;
 
@@ -127,8 +129,8 @@ var
   Words: string;
 begin
   if (Sender = TextMemo) and not FFilling then FEdited := True;
-  Words := IntToStr((Length(TextMemo.Text) + 1023) div 1024) + ' KB of log. Your home folder is written as ~.';
-  if FCut then Words := Words + ' The start was cut to the ' + IntToStr(LogRoom(SiteCombo.Text) div 1024) + ' KB this site takes.';
+  Words := Format(rswLogSize, [(Length(TextMemo.Text) + 1023) div 1024]);
+  if FCut then Words := Words + ' ' + Format(rswLogCut, [LogRoom(SiteCombo.Text) div 1024]);
   if FNotice <> '' then Words := FNotice + ' ' + Words;
   SizeLabel.Caption := Words;
   SendButton.Enabled := (SiteCombo.Text <> '') and ((Trim(TextMemo.Text) <> '') or (Trim(NoteEdit.Text) <> ''));
@@ -161,7 +163,7 @@ begin
   end;
   if Cleaned then
   begin
-    FNotice := 'A path in your home folder or a token was taken out of what you typed. Look again and press Send.';
+    FNotice := rswTypedTextCleaned;
     TextChange(nil);
     Exit;
   end;
