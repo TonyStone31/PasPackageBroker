@@ -15,9 +15,21 @@ interface
 uses
   Classes, SysUtils, Contnrs, Forms, Controls, Graphics, StdCtrls, ExtCtrls, ComCtrls, Dialogs, Menus, Buttons, Grids,
   IniPropStorage, LCLType, fpjson, InfoBar, Toast, InkPage, InkMemo, pcCommon, pcIndex, pcBuilds, pcResolve, pcReport, pcEngine,
-  pcwWorker, pcwBuilds;
+  pcwWorker, pcwBuilds, pcwTheme;
 
 type
+  { What the About page worked out for one requirement, kept until the
+    installation or what is known of it changes: a project with many
+    package files asks for the same few again and again, and looking one
+    up reads through the whole catalog. }
+  TRequirementMemo = class
+    State: TRequirementState;
+    Chosen: boolean;
+    Dep: TCatalogPackage;
+    Others: integer;
+    Decided: TDecidedBy;
+  end;
+
   // A README as the site sent it.
   TPcwReadme = class
   public
@@ -45,6 +57,7 @@ type
 
   TPcwMainForm = class(TForm)
     AboutLink: TLabel;
+    LookLink: TLabel;
     AboutTab, CatalogTab, InstalledTab, ReadmeTab, TestedTab: TTabSheet;
     AddSiteButton, AnotherSiteButton, ShowAllButton, CompileButton, IDEButton, InstalledTarget, PageButton, PrimaryButton, RateButton,
     RefreshButton, RemoveButton, ReportButton, SitesButton, TargetButton, UpdateAllButton, UpdateButton: TButton;
@@ -106,6 +119,7 @@ type
     procedure DetailPaintMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: integer);
     procedure HelpClick(Sender: TObject);
     procedure AboutClick(Sender: TObject);
+    procedure LookClick(Sender: TObject);
     procedure CatalogListDrawItem(Control: TWinControl; Index: integer; ARect: TRect; State: TOwnerDrawState);
     procedure CatalogListSelect(Sender: TObject; User: boolean);
     procedure CatalogListMouseUp(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: integer);
@@ -160,6 +174,13 @@ type
     FMatches: array of boolean;
     FPending, FUnsent, FSiteCount, FToldUpdates: integer;
     FWantedBuild: string;
+    // light, dark or the system's colors
+    FLook: TLookChoice;
+    FLookTimer: TTimer;
+    // the About page's answers and card heights, until the page is laid out again
+    FAboutMemo: TStringList;
+    FCardHeights: array of integer;
+    FLookStep: integer;
     // Set when the user picks an installation from the menu.
     FAskChosen: boolean;
     FClosing, FUpdating, FHasBusyPicture, FMoving, FLogQueued, FFilterChosen, FPicturesQueued, FNoticeQueued: boolean;
@@ -277,6 +298,9 @@ type
     function PlaceLinks(W, Row: integer; Place: boolean): integer;
     function PlanKey: string;
     function PictureAllowed(const URL: string): boolean;
+    procedure ShowLook;
+    procedure ForgetAbout;
+    procedure LookTaken(Sender: TObject);
     function TextHeightOf(FontHeight: integer; Style: TFontStyles): integer;
     function RowHeight: integer;
     procedure StartInstall(Compile, IDE, Confirm: boolean);
@@ -309,6 +333,7 @@ implementation
 uses
   {$IFDEF LCLGTK3}LazGObject2, LazGLib2, LazGdk3, LazGtk3, gtk3widgets,{$ENDIF} LCLIntf, Clipbrd, Math, StrUtils, jsonparser, pcPortfolio, pcwSites, pcwAddBuild, pcwReport, pcwFrom, pcwLook, pcwPortfolio, pcwAbout, pcwSendLog,
   InterfaceBase, LCLPlatformDef, LazUTF8, pcwStrings;
+
 
   {$R *.lfm}
 
@@ -587,6 +612,12 @@ var
   Created: QWord;
 begin
   Created := GetTickCount64;
+  // the opening size: room for the tested-with table and a dozen lines of output, on a screen that has it
+  // (in design units: the form is not scaled yet here)
+  Width := Max(Constraints.MinWidth, Min(1180, MulDiv(Screen.WorkAreaWidth, 96, Screen.PixelsPerInch) - 40));
+  Height := Max(Constraints.MinHeight, Min(980, MulDiv(Screen.WorkAreaHeight, 96, Screen.PixelsPerInch) - 60));
+  if Height >= 900 then
+    BottomPanel.Height := 270;
   Caption := ProductName;
   TitleLabel.Caption := ProductName;
   VersionLabel.Caption := '';
@@ -623,6 +654,9 @@ begin
   FCategoryItems := TStringList.Create;
   FSharedNames := TStringList.Create;
   FReadmes := TStringList.Create;
+  FAboutMemo := TStringList.Create;
+  FAboutMemo.Sorted := True;
+  FAboutMemo.OwnsObjects := True;
   FReadmes.OwnsObjects := True;
   FReadmeAsked := TStringList.Create;
   FPictures := TStringList.Create;
@@ -631,6 +665,12 @@ begin
   ForceDirectories(ConfigRoot);
   Geometry.IniFileName := ConfigRoot + PathDelim + 'window.ini';
   FWantedBuild := Geometry.ReadString('Installation', '');
+  // light or dark colors, when this build can change them
+  LookLink.Visible := LookChoiceWorks;
+  FLook := LookChoiceOf(Geometry.ReadString('Look', ''));
+  if LookLink.Visible and (FLook <> lcAuto) then
+    ApplyLookChoice(FLook);
+  ShowLook;
   // The window's size is kept in design units, so it comes back the same
   // on a screen with another density.  The form is not scaled yet here.
   if StrToIntDef(Geometry.ReadString('Width96', ''), 0) > 0 then
@@ -697,6 +737,7 @@ begin
     SecondLabel.Left := TitleLabel.Left;
   end;
   AboutLink.Font.Color := LinkColor;
+  LookLink.Font.Color := LinkColor;
   LoadPicture(OfferImage, 'PCWOFFER');
   LoadPicture(EmptyImage, 'PCWEMPTY');
   LoadPicture(ListEmptyImage, 'PCWEMPTY');
@@ -765,6 +806,7 @@ begin
   FCategoryItems.Free;
   FSharedNames.Free;
   FReadmes.Free;
+  FAboutMemo.Free;
   FReadmeAsked.Free;
   FPictures.Free;
   FPicturesWanted.Free;
@@ -1230,7 +1272,10 @@ begin
       SaveProviderFor(FProviderAsk.Installation, FProviderAsk.Question.Get('package', ''), O.Get('identity', ''));
       AddLogAs(lkStep, Format(rswStepTakeFrom, [FProviderAsk.Question.Get('package', ''), Printable(O.Get('name', '')), Printable(O.Get('key', '')), FProviderAsk.Target]));
       if (SelectedBuild <> nil) and (ChoicesKey(SelectedBuild) = FProviderAsk.Installation) and (FSavedProviders <> nil) then
+      begin
         FSavedProviders.Values[FProviderAsk.Question.Get('package', '')] := O.Get('identity', '');
+        ForgetAbout;
+      end;
       Job := NewJobFor(FProviderAsk.Kind, FProviderAsk);
       Job.Entry := FProviderAsk.Entry;
       Job.Title := FProviderAsk.Title;
@@ -1538,6 +1583,8 @@ var
   Words: string;
 begin
   if not Job.Light then Dec(FPending);
+  // what came back may change what the About page says of requirements
+  if not (Job.Kind in [jkReadme, jkPictures, jkPlan, jkVersions, jkWhich, jkCount, jkSendLog]) then ForgetAbout;
   if Job.Kind = jkReadme then
   begin
     N := FReadmeAsked.IndexOf(Job.Entry);
@@ -2200,6 +2247,7 @@ begin
   FWidgetset := '';
   if (B <> nil) and (B.Directory <> '') then FWidgetset := B.DefaultWidgetset;
   FreeAndNil(FSavedProviders);
+  ForgetAbout;
   try
     // A compiler alone is the engine's use without a build.
     if (B <> nil) and (B.Directory = '') then FSavedProviders := SavedProviders(nil)
@@ -2550,6 +2598,7 @@ begin
     try
       SaveProviderFor(ChoicesKey(SelectedBuild), Category, '');
       if FSavedProviders <> nil then FSavedProviders.Values[Category] := '';
+      ForgetAbout;
       AddLogAs(lkStep, Format(rswChoiceForgotten, [Category, TargetText(SelectedBuild)]));
     except
       on E: Exception do AddLogAs(lkError, Format(rswErrorLine, [E.Message]));
@@ -2609,6 +2658,70 @@ end;
 procedure TPcwMainForm.AboutClick(Sender: TObject);
 begin
   ShowAbout(Self, VersionLabel.Caption);
+end;
+
+{ The link's words for the colors in use. }
+procedure TPcwMainForm.ShowLook;
+begin
+  case FLook of
+    lcLight: LookLink.Caption := rswLookLight;
+    lcDark: LookLink.Caption := rswLookDark;
+    else
+      LookLink.Caption := rswLookAuto;
+  end;
+  LookLink.Hint := rswLookHint;
+end;
+
+{ Auto, light, dark and around again; kept for the next start. }
+procedure TPcwMainForm.LookClick(Sender: TObject);
+begin
+  if FLook = High(TLookChoice) then
+    FLook := Low(TLookChoice)
+  else
+    FLook := Succ(FLook);
+  ApplyLookChoice(FLook);
+  Geometry.WriteString('Look', LookChoiceName(FLook));
+  ShowLook;
+  // the widget set takes the new colors in its idle time: drawn again after that
+  if FLookTimer = nil then
+  begin
+    FLookTimer := TTimer.Create(Self);
+    FLookTimer.OnTimer := @LookTaken;
+  end;
+  FLookStep := 0;
+  FLookTimer.Interval := 150;
+  FLookTimer.Enabled := False;
+  FLookTimer.Enabled := True;
+end;
+
+{ Everything the window draws itself, again with the colors in use now. }
+procedure TPcwMainForm.LookTaken(Sender: TObject);
+
+  procedure Again(Control: TControl);
+  var
+    I: integer;
+  begin
+    Control.Invalidate;
+    if Control is TWinControl then
+      for I := 0 to TWinControl(Control).ControlCount - 1 do
+        Again(TWinControl(Control).Controls[I]);
+  end;
+
+begin
+  // twice: the theme may not have been loaded yet the first time
+  Inc(FLookStep);
+  if FLookStep >= 4 then
+    FLookTimer.Enabled := False;
+  if Odd(FLookStep) then
+  begin
+    ReadLookAgain;
+    Exit;
+  end;
+  // the link colors are worked out from the system's
+  AboutLink.Font.Color := LinkColor;
+  LookLink.Font.Color := LinkColor;
+  LayoutAbout;
+  Again(Self);
 end;
 
 function TPcwMainForm.TextHeightOf(FontHeight: integer; Style: TFontStyles): integer;
@@ -3032,6 +3145,21 @@ var
     K, Right, Others: integer;
     Asked, Comes: boolean;
     Own: string;
+    Memo: TRequirementMemo;
+
+{ The answer for a requirement, worked out once for the page. }
+    function MemoOf(const Wanted: TRequirement): TRequirementMemo;
+    var
+      At: integer;
+      MemoKey: string;
+    begin
+      MemoKey := LowerCase(Wanted.Name) + '|' + Wanted.Minimum + '|' + E.Site + '|' + IntToStr(Ord(CompilerOnly));
+      if FAboutMemo.Find(MemoKey, At) then Exit(TRequirementMemo(FAboutMemo.Objects[At]));
+      Result := TRequirementMemo.Create;
+      Result.State := RequirementState(FCatalog, FKnown, Wanted, CompilerOnly, E.Site);
+      FAboutMemo.AddObject(MemoKey, Result);
+    end;
+
   begin
     Result := ATop + Pad;
     X := M + Pad;
@@ -3078,7 +3206,9 @@ var
       if R.Minimum <> '' then Needs := Format(rswReqOrNewer, [R.Name, R.Minimum]);
       if FKnown = nil then Inc(Result, Marked(X, Result, '·', Muted, Needs, ''))
       else
-        case RequirementState(FCatalog, FKnown, R, CompilerOnly, E.Site) of
+      begin
+        Memo := MemoOf(R);
+        case Memo.State of
           rsPresent:
           begin
             // One the user linked from a folder of their own is used as it is.
@@ -3104,7 +3234,16 @@ var
               if SameText(TCatalogPackage(E.Packages[K]).Name, R.Name) then Comes := True;
             if Comes then Note := rswReqComesWithProject
             else
-              Dep := ChooseProvider(FCatalog, R.Name, R.Minimum, E.Site, B, FWidgetset, nil, Others, Why, Decided, FSavedProviders);
+            begin
+              if not Memo.Chosen then
+              begin
+                Memo.Dep := ChooseProvider(FCatalog, R.Name, R.Minimum, E.Site, B, FWidgetset, nil, Memo.Others, Why, Memo.Decided, FSavedProviders);
+                Memo.Chosen := True;
+              end;
+              Dep := Memo.Dep;
+              Others := Memo.Others;
+              Decided := Memo.Decided;
+            end;
             if Dep <> nil then
             begin
               // The project, then what is known of the choice, as a list.
@@ -3135,6 +3274,7 @@ var
           else
             Inc(Result, Marked(X, Result, CrossMark, Mix(clWindowText, RedBase, 0.75), Needs, rswReqMissing));
         end;
+      end;
     end;
     // What the package file itself asks for, once its archive is unpacked.
     if Planned and (Items <> nil) then
@@ -3505,27 +3645,50 @@ begin
     Put(M, Y, Counted(E.Packages.Count, rswHeadPackage, rswPackages, [E.Packages.Count]), Fore, True);
     Inc(Y, LH + Scale96ToFont(2));
   end;
+  // The cards' heights are kept from the measuring: drawing takes only the
+  // cards in the part of the page being painted, and measures none again.
+  if not Draw then SetLength(FCardHeights, E.Packages.Count);
   for J := 0 to E.Packages.Count - 1 do
   begin
     P := TCatalogPackage(E.Packages[J]);
     CardTop := Y;
     if Draw then
     begin
-      // measured first, so the card can be drawn under its text
-      Draw := False;
-      CardBottom := Card(CardTop);
-      Draw := True;
+      if J <= High(FCardHeights) then CardBottom := CardTop + FCardHeights[J]
+      else
+      begin
+        // measured first, so the card can be drawn under its text
+        Draw := False;
+        CardBottom := Card(CardTop);
+        Draw := True;
+      end;
+      // (the part of the page in view, not the clip: the places to click are noted while drawing)
+      Tall := DetailPaint.ScreenToClient(DetailBox.ClientToScreen(Point(0, 0))).Y;
+      if (CardBottom < Tall - LH) or (CardTop > Tall + DetailBox.ClientHeight + LH) then
+      begin
+        Y := CardBottom + Scale96ToFont(10);
+        Continue;
+      end;
       C.Brush.Style := bsSolid;
       C.Brush.Color := clWindow;
       C.Pen.Color := Edge;
       C.RoundRect(M, CardTop, W - M, CardBottom, Scale96ToFont(10), Scale96ToFont(10));
       C.Brush.Style := bsClear;
     end;
-    Y := Card(CardTop) + Scale96ToFont(10);
+    CardBottom := Card(CardTop);
+    if not Draw then FCardHeights[J] := CardBottom - CardTop;
+    Y := CardBottom + Scale96ToFont(10);
   end;
   if Planned and (E.Packages.Count > 0) and not FPlan.Get('build_commands_checked', False) and (B <> nil) and (B.Directory <> '') then
     Inc(Y, Wrapped(M, Y, W - 2 * M, 2, rswPackageFilesReadLater, Muted));
   Result := Y + Scale96ToFont(6);
+end;
+
+{ What the About page kept of its last measuring is no longer good. }
+procedure TPcwMainForm.ForgetAbout;
+begin
+  FAboutMemo.Clear;
+  SetLength(FCardHeights, 0);
 end;
 
 { Gives the page its size and puts the link buttons on the rating row.

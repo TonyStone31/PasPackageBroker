@@ -38,6 +38,7 @@
       <Unit><Filename Value="src/pcwreport.pas"/><IsPartOfProject Value="True"/><ComponentName Value="PcwReportForm"/><HasResources Value="True"/><ResourceBaseClass Value="Form"/></Unit>
       <Unit><Filename Value="src/pcwportfolio.pas"/><IsPartOfProject Value="True"/><ComponentName Value="PcwPortfolioForm"/><HasResources Value="True"/><ResourceBaseClass Value="Form"/></Unit>
       <Unit><Filename Value="src/pcwlook.pas"/><IsPartOfProject Value="True"/></Unit>
+      <Unit><Filename Value="src/pcwtheme.pas"/><IsPartOfProject Value="True"/></Unit>
       <Unit><Filename Value="src/pcwabout.pas"/><IsPartOfProject Value="True"/><ComponentName Value="PcwAboutForm"/><HasResources Value="True"/><ResourceBaseClass Value="Form"/></Unit>
       <Unit><Filename Value="src/pcwfrom.pas"/><IsPartOfProject Value="True"/><ComponentName Value="PcwFromForm"/><HasResources Value="True"/><ResourceBaseClass Value="Form"/></Unit>
       <Unit><Filename Value="src/pcwsendlog.pas"/><IsPartOfProject Value="True"/><ComponentName Value="PcwSendLogForm"/><HasResources Value="True"/><ResourceBaseClass Value="Form"/></Unit>

@@ -9,6 +9,10 @@ interface
 // The text of the window, for translation.  The forms' own text is in their .lfm files.
 resourcestring
   // pcwMain
+  rswLookAuto = 'Colors: auto';
+  rswLookLight = 'Colors: light';
+  rswLookDark = 'Colors: dark';
+  rswLookHint = 'Light or dark colors, or the ones your system has (auto). Click to change.';
   rswHintFound = 'Found: %s';
   rswHintLazarusFolder = 'Lazarus folder: %s';
   rswHintConfigFolder = 'Config folder: %s';

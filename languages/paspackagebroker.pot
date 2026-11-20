@@ -4029,8 +4029,25 @@ msgstr ""
 msgid "%d KB of log. Your home folder is written as ~."
 msgstr ""
 
+#: pcwstrings.rswlookauto
+msgctxt "pcwstrings.rswlookauto"
+msgid "Colors: auto"
+msgstr ""
+
+#: pcwstrings.rswlookdark
+msgid "Colors: dark"
+msgstr ""
+
+#: pcwstrings.rswlookhint
+msgid "Light or dark colors, or the ones your system has (auto). Click to change."
+msgstr ""
+
 #: pcwstrings.rswlookingforbuilds
 msgid "Looking for Lazarus builds and compilers."
+msgstr ""
+
+#: pcwstrings.rswlooklight
+msgid "Colors: light"
 msgstr ""
 
 #: pcwstrings.rswmembersasked
@@ -5574,6 +5591,11 @@ msgstr ""
 
 #: tpcwmainform.introlabel.caption
 msgid "Packages for the Lazarus and Free Pascal you already have."
+msgstr ""
+
+#: tpcwmainform.looklink.caption
+msgctxt "tpcwmainform.looklink.caption"
+msgid "Colors: auto"
 msgstr ""
 
 #: tpcwmainform.pagebutton.caption

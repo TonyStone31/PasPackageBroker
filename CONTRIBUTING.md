@@ -30,6 +30,7 @@ units use no LCL, so `ppb` builds with the compiler alone.
 | `src/pcwworker.pas` | The window's background jobs. Each job gets its own engine |
 | `src/pcwmain.pas` | The main window. Lists, the detail pane, questions shown in place of the buttons |
 | `src/pcwlook.pas` | Colors and drawing helpers the window units share |
+| `src/pcwtheme.pas` | Light, dark or the system's colors (GTK3 for now) |
 | `src/pcwsites.pas` and the other `pcw` units | One dialog each |
 | `src/pcstrings.pas`, `src/pcwstrings.pas` | Every text a person reads, as resource strings |
 
