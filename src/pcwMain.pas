@@ -35,6 +35,8 @@ type
     Ref: string;
     Options: TInstallOptions;
     Question: TJSONObject;
+    // Where a provider answer is kept, as ProviderKey names it.
+    Installation: string;
   end;
 
   TPcwMainForm = class(TForm)
@@ -59,7 +61,7 @@ type
     Log: TInkMemo;
     NoticeBar: TInfoBar;
     NoticeToast: TToast;
-    PicturesCheck, UnitsCheck, UnreviewedCheck: TCheckBox;
+    AppsCheck, PicturesCheck, UnitsCheck, UnreviewedCheck: TCheckBox;
     Progress: TProgressBar;
     ReadmePage: TInkPage;
     SearchEdit: TEdit;
@@ -205,10 +207,14 @@ type
     FCategoryRects: array of TRect;
     // The link that opens the list of program files on the About page, and whether it is open.
     FProgramsRect: TRect;
+    // "Ask again" after a requirement the user chose a project for, and the package of each.
+    FForgetRects: array of TRect;
+    FForgetNames: array of string;
     FProgramsOpen: boolean;
     procedure FillCategories(Counts: TStringList);
     function AnySiteWantsAll(out Known: boolean): boolean;
     function CategoryAt(X, Y: integer): string;
+    function ForgetAt(X, Y: integer): string;
     function Busy: boolean;
     function SelectedBuild: TBuild;
     function SelectedRow: TJSONObject;
@@ -322,6 +328,15 @@ const
   ProviderAnswer = 100;
   // How many projects that question offers as buttons.
   ProviderButtons = 4;
+
+{ Where the engine keeps the provider choices of an installation of the
+  window: the compiler alone has no Lazarus folder. }
+function ChoicesKey(B: TBuild): string;
+begin
+  if (B = nil) or (B.Directory = '') then Result := ProviderKey(nil)
+  else
+    Result := ProviderKey(B);
+end;
 
 { A color between A and B: 0 gives A, 1 gives B. }
 function Plural(N: int64; const One, Many: string): string;
@@ -634,6 +649,7 @@ begin
     // An earlier version kept the site's own name of the category.
     FCategory := CategoryTitle(Geometry.ReadString('Category', ''));
     SortCombo.ItemIndex := EnsureRange(StrToIntDef(Geometry.ReadString('Sort', '0'), 0), 0, SortCombo.Items.Count - 1);
+    AppsCheck.Checked := Geometry.ReadString('Applications', '') = '1';
     ListPanel.Width := EnsureRange(Scale96ToFont(StrToIntDef(Geometry.ReadString('ListWidth', ''), 370)), Scale96ToFont(260), Scale96ToFont(700));
   finally
     FUpdating := False;
@@ -774,6 +790,7 @@ begin
     if SelectedBuild <> nil then Geometry.WriteString('Installation', SelectedBuild.ID);
     if FFilterChosen then Geometry.WriteString('Tested', IntToStr(TestedCombo.ItemIndex));
     Geometry.WriteString('Sort', IntToStr(SortCombo.ItemIndex));
+    Geometry.WriteString('Applications', IntToStr(Ord(AppsCheck.Checked)));
     Geometry.WriteString('Category', FCategory);
     if WindowState = wsNormal then
     begin
@@ -1208,13 +1225,12 @@ begin
     if (Answer >= ProviderAnswer) and (Answer - ProviderAnswer < FProviderAsk.Question.Arrays['candidates'].Count) and not Busy then
     try
       O := FProviderAsk.Question.Arrays['candidates'].Objects[Answer - ProviderAnswer];
-      if (FProviderAsk.Build <> nil) and (FProviderAsk.Build.Directory = '') then SaveProvider(nil, FProviderAsk.Question.Get('package', ''), O.Get('identity', ''))
-      else
-        SaveProvider(FProviderAsk.Build, FProviderAsk.Question.Get('package', ''), O.Get('identity', ''));
+      // Kept for the installation the question came from: an update asks for each in turn.
+      SaveProviderFor(FProviderAsk.Installation, FProviderAsk.Question.Get('package', ''), O.Get('identity', ''));
       AddLogAs(lkStep, 'Take ' + FProviderAsk.Question.Get('package', '') + ' from ' + Printable(O.Get('name', '')) + ' (' +
         Printable(O.Get('key', '')) + ') in ' + FProviderAsk.Target + ', from now on.');
-      if (SelectedBuild <> nil) and (FProviderAsk.Build <> nil) and (SelectedBuild.Identity = FProviderAsk.Build.Identity) then
-        if FSavedProviders <> nil then FSavedProviders.Values[FProviderAsk.Question.Get('package', '')] := O.Get('identity', '');
+      if (SelectedBuild <> nil) and (ChoicesKey(SelectedBuild) = FProviderAsk.Installation) and (FSavedProviders <> nil) then
+        FSavedProviders.Values[FProviderAsk.Question.Get('package', '')] := O.Get('identity', '');
       Job := NewJobFor(FProviderAsk.Kind, FProviderAsk);
       Job.Entry := FProviderAsk.Entry;
       Job.Title := FProviderAsk.Title;
@@ -1303,6 +1319,7 @@ begin
   if O.Get('named', False) then Result := Result + ', named for the package'
   else
     Result := Result + ', carries a copy';
+  if O.Get('application', False) then Result := Result + ', an application';
   if O.Get('programs', int64(0)) > 0 then Result := Result + ', contains ' + ProgramCount(O.Get('programs', int64(0)));
 end;
 
@@ -1328,10 +1345,19 @@ begin
   FProviderAsk.Target := Job.Target;
   FreeAndNil(FProviderAsk.Question);
   FProviderAsk.Question := TJSONObject(Job.Question.Clone);
+  // The installation the engine was working on, which in an update need not be the job's.
+  FProviderAsk.Installation := FProviderAsk.Question.Get('installation', ChoicesKey(Job.Build));
+  for I := 0 to FBuilds.Count - 1 do
+    if ChoicesKey(TBuild(FBuilds[I])) = FProviderAsk.Installation then FProviderAsk.Target := TargetText(TBuild(FBuilds[I]));
   Candidates := FProviderAsk.Question.Arrays['candidates'];
   Shown := Min(Candidates.Count, ProviderButtons);
-  Words := 'Only projects the site has not reviewed carry ' + Printable(FProviderAsk.Question.Get('package', '')) + ', which ' +
-    Printable(FProviderAsk.Question.Get('entry', '')) + ' needs. Which one should ' + FProviderAsk.Target + ' take it from? ' + 'The choice is kept for that installation.';
+  if FProviderAsk.Question.Get('application', False) then
+    Words := 'Only applications carry ' + Printable(FProviderAsk.Question.Get('package', '')) + ', which ' + Printable(FProviderAsk.Question.Get('entry', '')) +
+      ' needs. Their package files are mostly copies of other projects''.'
+  else
+    Words := 'Only projects the site has not reviewed carry ' + Printable(FProviderAsk.Question.Get('package', '')) + ', which ' +
+      Printable(FProviderAsk.Question.Get('entry', '')) + ' needs.';
+  Words := Words + ' Which one should ' + FProviderAsk.Target + ' take it from? ' + 'The choice is kept for that installation.';
   for I := 0 to Shown - 1 do Words := Words + LineEnding + IntToStr(I + 1) + '. ' + ProviderLine(Candidates.Objects[I]);
   if Candidates.Count > Shown then Words := Words + LineEnding + Plural(Candidates.Count - Shown, 'more project carries', 'more projects carry') + ' it, listed in the log.';
   // The whole list goes to the log when the question cannot hold it.
@@ -1848,6 +1874,7 @@ begin
   CatalogList.Items.Clear;
   FreeAndNil(FCatalog);
   FCatalog := TCatalog.Create;
+  FCatalog.Applications := AppsCheck.Checked;
   Started := GetTickCount64;
   Sites := LoadSites;
   try
@@ -1902,17 +1929,24 @@ var
   Counts: TStringList;
   Category: string;
 
+{ Applications only with "Show applications". }
+  function Listed(E: TCatalogEntry): boolean;
+  begin
+    Result := AppsCheck.Checked or not E.IsApplication;
+  end;
+
   function OfferedCount: integer;
   var
     J: integer;
   begin
     Result := 0;
     for J := 0 to FCatalog.Entries.Count - 1 do
-      if TCatalogEntry(FCatalog.Entries[J]).Offered then Inc(Result);
+      if TCatalogEntry(FCatalog.Entries[J]).Offered and Listed(TCatalogEntry(FCatalog.Entries[J])) then Inc(Result);
   end;
 
 begin
   Started := GetTickCount64;
+  FCatalog.Applications := AppsCheck.Checked;
   WasHidden := not BodyPanel.Visible;
   Keep := '';
   if FSelected <> nil then Keep := FSelected.Identity;
@@ -1927,7 +1961,7 @@ begin
       for I := 0 to FCatalog.Entries.Count - 1 do
       begin
         E := TCatalogEntry(FCatalog.Entries[I]);
-        if (E.Offered or UnreviewedCheck.Checked) and (TestedWith(E, B, FWidgetset).State = tsWorks) then Inc(Works);
+        if (E.Offered or UnreviewedCheck.Checked) and Listed(E) and (TestedWith(E, B, FWidgetset).State = tsWorks) then Inc(Works);
       end;
       if Works >= EnoughReports then TestedCombo.ItemIndex := FilterWorks
       else
@@ -1954,7 +1988,7 @@ begin
         E := TCatalogEntry(Found[I]);
         // A project with no package file is no package, also when a unit search names it.
         if E.Packages.Count = 0 then Continue;
-        if not (E.Offered or UnreviewedCheck.Checked) then Continue;
+        if not (E.Offered or UnreviewedCheck.Checked) or not Listed(E) then Continue;
         if TestedCombo.ItemIndex <> FilterAll then
         begin
           State := TestedWith(E, B, FWidgetset).State;
@@ -2049,7 +2083,8 @@ begin
     ListEmptyLabel.Caption := 'Every package here is waiting for review. Check the box below to list them.';
   N := 0;
   for I := 0 to FCatalog.Entries.Count - 1 do
-    if (TCatalogEntry(FCatalog.Entries[I]).Offered or UnreviewedCheck.Checked) and (TCatalogEntry(FCatalog.Entries[I]).Packages.Count > 0) then Inc(N);
+    if (TCatalogEntry(FCatalog.Entries[I]).Offered or UnreviewedCheck.Checked) and (TCatalogEntry(FCatalog.Entries[I]).Packages.Count > 0) and
+      Listed(TCatalogEntry(FCatalog.Entries[I])) then Inc(N);
   if FShown.Count = N then CountLabel.Caption := Plural(N, 'package', 'packages')
   else
     CountLabel.Caption := IntToStr(FShown.Count) + ' of ' + IntToStr(N);
@@ -2458,9 +2493,19 @@ begin
     if PtInRect(FCategoryRects[I], Point(X, Y)) then Exit(FCategoryLinks[I]);
 end;
 
+{ The package whose kept choice the "Ask again" at X, Y takes back, or ''. }
+function TPcwMainForm.ForgetAt(X, Y: integer): string;
+var
+  I: integer;
+begin
+  Result := '';
+  for I := 0 to High(FForgetRects) do
+    if PtInRect(FForgetRects[I], Point(X, Y)) then Exit(FForgetNames[I]);
+end;
+
 procedure TPcwMainForm.DetailPaintMouseMove(Sender: TObject; Shift: TShiftState; X, Y: integer);
 begin
-  if (CategoryAt(X, Y) <> '') or PtInRect(FProgramsRect, Point(X, Y)) then DetailPaint.Cursor := crHandPoint
+  if (CategoryAt(X, Y) <> '') or PtInRect(FProgramsRect, Point(X, Y)) or (ForgetAt(X, Y) <> '') then DetailPaint.Cursor := crHandPoint
   else
     DetailPaint.Cursor := crDefault;
 end;
@@ -2471,6 +2516,20 @@ procedure TPcwMainForm.DetailPaintMouseUp(Sender: TObject; Button: TMouseButton;
 var
   Category: string;
 begin
+  Category := ForgetAt(X, Y);
+  if (Button = mbLeft) and (Category <> '') then
+  begin
+    try
+      SaveProviderFor(ChoicesKey(SelectedBuild), Category, '');
+      if FSavedProviders <> nil then FSavedProviders.Values[Category] := '';
+      AddLogAs(lkStep, 'The project chosen for ' + Category + ' in ' + TargetText(SelectedBuild) + ' is forgotten. The next install asks again.');
+    except
+      on E: Exception do AddLogAs(lkError, 'Error: ' + E.Message);
+    end;
+    LayoutAbout;
+    DetailPaint.Invalidate;
+    Exit;
+  end;
   if (Button = mbLeft) and PtInRect(FProgramsRect, Point(X, Y)) then
   begin
     FProgramsOpen := not FProgramsOpen;
@@ -2552,8 +2611,8 @@ var
   C: TCanvas;
   Selected: boolean;
   Back, Fore, Muted: TColor;
-  Pad, X, Y, Right, W, H, Built, Failed: integer;
-  Words: string;
+  Pad, X, Y, Right, W, H, Built, Failed, Tail: integer;
+  Words, Wide: string;
   Info: TTestedInfo;
 
   procedure Pill(const Caption: string; Base: TColor);
@@ -2663,6 +2722,17 @@ begin
   Inc(Y, C.TextHeight('Ag') + Scale96ToFont(7));
   C.Font.Height := -Scale96ToFont(11);
   H := C.TextHeight('Ag') + Scale96ToFont(4);
+  // The badges about the package itself keep their room at the end: the
+  // others get what is left, the build counts in short forms when needed.
+  Wide := 'contains programs';
+  Tail := 0;
+  if not E.Offered then Inc(Tail, C.TextWidth('not reviewed') + Scale96ToFont(22));
+  if E.Programs > 0 then
+  begin
+    if X + Tail + C.TextWidth(Wide) + Scale96ToFont(22) > Right + Scale96ToFont(6) then Wide := 'programs';
+    Inc(Tail, C.TextWidth(Wide) + Scale96ToFont(22));
+  end;
+  Dec(Right, Tail);
   // Withdrawn comes first: the latest release, or the one that is installed.
   if FCatalog.IsWithdrawn(E.Site, E.Key, E.Commit, Words, Words) or ((InstalledRowOf(E) <> nil) and InstalledRowOf(E).Get('withdrawn', False)) then
     Pill('withdrawn', RedBase);
@@ -2677,26 +2747,17 @@ begin
     end;
   end;
   CountSetups(E, Built, Failed);
-  // The short forms when the long ones would push a badge out of the row.
   Words := '';
   if Built > 0 then Words := 'builds on ' + Plural(Built, 'setup', 'setups');
   W := 0;
   if Built > 0 then Inc(W, C.TextWidth(Words) + Scale96ToFont(22));
   if Failed > 0 then Inc(W, C.TextWidth('fails on ' + IntToStr(Failed)) + Scale96ToFont(22));
-  if not E.Offered then Inc(W, C.TextWidth('not reviewed') + Scale96ToFont(22));
-  if E.Programs > 0 then Inc(W, C.TextWidth('contains programs') + Scale96ToFont(22));
-  if X + W > Right + Scale96ToFont(6) then
-  begin
-    if Built > 0 then Pill('builds on ' + IntToStr(Built), GreenBase);
-    if Failed > 0 then Pill('fails on ' + IntToStr(Failed), RedBase);
-  end
-  else
-  begin
-    if Built > 0 then Pill(Words, GreenBase);
-    if Failed > 0 then Pill('fails on ' + IntToStr(Failed), RedBase);
-  end;
+  if X + W > Right + Scale96ToFont(6) then Words := 'builds on ' + IntToStr(Built);
+  if Built > 0 then Pill(Words, GreenBase);
+  if Failed > 0 then Pill('fails on ' + IntToStr(Failed), RedBase);
+  Inc(Right, Tail);
   if not E.Offered then Pill('not reviewed', GrayBase);
-  if E.Programs > 0 then Pill('contains programs', GrayBase);
+  if E.Programs > 0 then Pill(Wide, GrayBase);
   C.Brush.Style := bsSolid;
 end;
 
@@ -3008,10 +3069,21 @@ var
               Note := 'will be fetched with ' + Dep.Entry.Name;
               if Others > 0 then Note := Note + ' (' + OthersText(Others) + ')';
               if Why = 'you chose it before' then Note := Note + ', as you chose'
+              else if Dep.Entry.IsApplication then Note := Note + ', an application: an install asks which project to take'
               else if not Dep.Entry.Offered then Note := Note + ', not reviewed yet: an install asks which project to take';
               if Dep.Entry.Site <> E.Site then Note := Note + ', from another site';
             end;
             Inc(Result, Marked(X, Result, FetchMark, Mix(clWindowText, clHighlight, 0.75), Needs, Note));
+            // A choice kept from before can be taken back: the next install asks again.
+            if (Dep <> nil) and (Why = 'you chose it before') then
+            begin
+              Put(X + Scale96ToFont(22), Result, 'Ask again', LinkColor);
+              SetLength(FForgetRects, Length(FForgetRects) + 1);
+              FForgetRects[High(FForgetRects)] := Rect(X + Scale96ToFont(22), Result, X + Scale96ToFont(22) + Wide('Ask again'), Result + LH - Scale96ToFont(4));
+              SetLength(FForgetNames, Length(FForgetNames) + 1);
+              FForgetNames[High(FForgetNames)] := R.Name;
+              Inc(Result, LH);
+            end;
           end;
           else
             Inc(Result, Marked(X, Result, CrossMark, Mix(clWindowText, RedBase, 0.75), Needs, 'missing: not in the catalog'));
@@ -3062,6 +3134,8 @@ begin
   FCategoryLinks := nil;
   FCategoryRects := nil;
   FProgramsRect := Rect(0, 0, 0, 0);
+  FForgetRects := nil;
+  FForgetNames := nil;
   if E = nil then Exit;
   C.Font.Assign(Font);
   C.Brush.Style := bsClear;
@@ -3112,6 +3186,11 @@ begin
       end;
     end;
     Inc(Y, Wrapped(X, Y, W - M - X, 2, Words, Fore));
+  end;
+  if E.IsApplication then
+  begin
+    X := M + Pill(M, Y, 'application', GrayBase) + Gap;
+    Inc(Y, Wrapped(X, Y, W - M - X, 2, 'The site counts this project as an application. Its package files are mostly copies of other projects''.', Fore));
   end;
   if not E.Offered then
   begin
@@ -3405,7 +3484,8 @@ end;
 procedure TPcwMainForm.LayoutAbout;
 var
   Bitmap: TBitmap;
-  W, H: integer;
+  W, H, Keep: integer;
+  Past: boolean;
 begin
   if FSelected = nil then Exit;
   W := Max(DetailBox.ClientWidth, Scale96ToFont(260));
@@ -3416,7 +3496,14 @@ begin
     Bitmap.Free;
   end;
   // Only the size: the scroll box keeps the page where it scrolled it.
+  // When the position would be past the new end, GTK3 kept the scroll bar
+  // and the view apart (the page drawn at the top, or lower with a band
+  // above it).  The page is resized at the top then, and scrolled back.
+  Keep := DetailBox.VertScrollBar.Position;
+  Past := (Keep > 0) and (Keep > H - DetailBox.ClientHeight);
+  if Past then DetailBox.VertScrollBar.Position := 0;
   DetailPage.SetBounds(DetailPage.Left, DetailPage.Top, W, H);
+  if Past then DetailBox.VertScrollBar.Position := Max(0, H - DetailBox.ClientHeight);
   VersionsButton.SetBounds(W - Scale96ToFont(12) - VersionsButton.Width, FVersionsRow - Scale96ToFont(4), VersionsButton.Width, VersionsButton.Height);
   PlaceLinks(W, FLinkRow, True);
 end;

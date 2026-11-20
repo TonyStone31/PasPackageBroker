@@ -38,6 +38,9 @@ type
     Moved: boolean;
     // False when the site lists the entry without having reviewed it.
     Offered: boolean;
+    // What the site says the project is: package, library, application,
+    // other or unknown, in lower case.  '' when the site does not say.
+    Kind: string;
     // Build results the site has collected for the latest release, or nil.
     Results: TJSONArray;
     // Stars on the code host, members who rated, their average as text
@@ -56,6 +59,9 @@ type
     constructor Create;
     destructor Destroy; override;
     function Identity: string;
+    { True when the site says the project is an application.  Their
+      package files are mostly copies of other projects' packages. }
+    function IsApplication: boolean;
     { The categories the site gave, one name each, in the site's order,
       each as CategoryTitle gives it. }
     function CategoryNames: TStringArray;
@@ -117,6 +123,9 @@ type
     Withdrawn: TJSONArray;
     // Entries the sites no longer offer, each as site, a tab and the key.
     Removed: TStringList;
+    // Whether Search, Installable and the category lists take in
+    // applications.  They are left out unless this is set.
+    Applications: boolean;
     { Whether a site pulled this release of an entry.  Commits match when
       one starts with the other. }
     function IsWithdrawn(const Site, Key, Commit: string; out Note, When: string): boolean;
@@ -127,15 +136,17 @@ type
     procedure LoadCache(const Site: string);
     procedure Refresh(const Site: string; Fetcher: TFetcher; AllEntries: boolean = False);
     function Search(const Words: string): TFPList;
-    { Entries with a package file: what Search finds and can be installed. }
+    { Entries with a package file: what Search finds and can be installed.
+      Applications count only when Applications is set. }
     function Installable: integer;
     { True when an entry has the category Name. }
     function HasCategory(const Name: string): boolean;
     { Every category of the entries, as CategoryTitle gives it, sorted. }
     function CategoryList: TStringArray;
     { The entry a name stands for.  A key, or site|key, comes first, then
-      an entry's own name, then the name of a package.  Several entries at
-      the same step raise EAmbiguous. }
+      an entry's own name, then the name of a package, of an application
+      only when no other entry has it.  Several entries at the same step
+      raise EAmbiguous. }
     function FindEntry(const Name: string): TCatalogEntry;
     { Every package named Name at Minimum or newer, one per entry. }
     procedure FindProviders(const Name, Minimum: string; List: TFPList);
@@ -656,6 +667,11 @@ begin
   Result := Site + '|' + Key;
 end;
 
+function TCatalogEntry.IsApplication: boolean;
+begin
+  Result := Kind = 'application';
+end;
+
 function CategoryTitle(const Name: string): string;
 const
   // The site's name, then the one shown.
@@ -856,6 +872,7 @@ begin
   Result := TJSONObject.Create(['site', Site, 'id', ID, 'key', Key, 'name', Name, 'title', Title, 'summary', Summary, 'url', URL, 'forge',
     Forge, 'license', License, 'categories', Categories, 'page', Page, 'offered', Offered, 'stars', Stars, 'ratings', Ratings, 'rating',
     Rating, 'interest', Interest, 'installs', Installs, 'requests', Requests]);
+  if Kind <> '' then Result.Add('kind', Kind);
   L := TJSONObject.Create(['tag', Tag, 'commit', Commit, 'released', Released, 'zip', ZipURL, 'size', Size, 'sha256', SHA256, 'moved', Moved]);
   Result.Add('latest', L);
   if Results <> nil then L.Add('results', Results.Clone);
@@ -1079,6 +1096,8 @@ var
     E.Categories := Shown(O, 'categories');
     E.Page := Shown(O, 'page');
     E.Offered := O.Get('offered', True);
+    // Absent from older sites: then the kind is not known.
+    E.Kind := LowerCase(Trim(Shown(O, 'kind')));
     E.Stars := O.Get('stars', int64(0));
     E.Ratings := O.Get('ratings', int64(0));
     E.Interest := O.Get('interest', int64(0));
@@ -1258,6 +1277,7 @@ begin
     Result.URL := E.URL;
     Result.License := E.License;
     Result.Offered := E.Offered;
+    Result.Kind := E.Kind;
     Result.Tag := Release.Get('tag', '');
     Result.Commit := Release.Get('commit', '');
     Result.Released := Release.Get('released', '');
@@ -1393,7 +1413,7 @@ var
 begin
   Result := False;
   for I := 0 to Entries.Count - 1 do
-    if TCatalogEntry(Entries[I]).InCategory(Name) then Exit(True);
+    if (Applications or not TCatalogEntry(Entries[I]).IsApplication) and TCatalogEntry(Entries[I]).InCategory(Name) then Exit(True);
 end;
 
 function TCatalog.CategoryList: TStringArray;
@@ -1408,7 +1428,8 @@ begin
     Names.CaseSensitive := False;
     Names.Duplicates := dupIgnore;
     for I := 0 to Entries.Count - 1 do
-      for Name in TCatalogEntry(Entries[I]).CategoryNames do Names.Add(Name);
+      if Applications or not TCatalogEntry(Entries[I]).IsApplication then
+        for Name in TCatalogEntry(Entries[I]).CategoryNames do Names.Add(Name);
     Result := nil;
     SetLength(Result, Names.Count);
     for I := 0 to Names.Count - 1 do Result[I] := Names[I];
@@ -1423,7 +1444,7 @@ var
 begin
   Result := 0;
   for I := 0 to Entries.Count - 1 do
-    if TCatalogEntry(Entries[I]).Packages.Count > 0 then Inc(Result);
+    if (TCatalogEntry(Entries[I]).Packages.Count > 0) and (Applications or not TCatalogEntry(Entries[I]).IsApplication) then Inc(Result);
 end;
 
 function TCatalog.Search(const Words: string): TFPList;
@@ -1440,6 +1461,8 @@ begin
     // A project without a package file has nothing to install: a program,
     // or a library of loose units.  The site lists it; a search here does not.
     if E.Packages.Count = 0 then Continue;
+    // An application's package files are mostly copies of other projects'.
+    if E.IsApplication and not Applications then Continue;
     Haystack := LowerCase(E.Name + ' ' + E.Title + ' ' + E.Summary);
     for J := 0 to E.Packages.Count - 1 do Haystack := Haystack + ' ' + LowerCase(TCatalogPackage(E.Packages[J]).Name);
     Matches := True;
@@ -1467,7 +1490,8 @@ begin
   Found := TFPList.Create;
   try
     // The key says exactly which entry.  A name comes before a package that happens to be called the same.
-    for Step := 0 to 2 do
+    // Step 3: a package name only applications carry.
+    for Step := 0 to 3 do
     begin
       for I := 0 to Entries.Count - 1 do
       begin
@@ -1476,7 +1500,8 @@ begin
         case Step of
           0: Match := (Name = E.Identity) or (Name = E.Key);
           1: Match := SameText(Name, E.Name);
-          2: for J := 0 to E.Packages.Count - 1 do if SameText(Name, TCatalogPackage(E.Packages[J]).Name) then Match := True;
+          2, 3: if (Step = 3) = E.IsApplication then
+              for J := 0 to E.Packages.Count - 1 do if SameText(Name, TCatalogPackage(E.Packages[J]).Name) then Match := True;
         end;
         if Match then Found.Add(E);
       end;

@@ -51,6 +51,13 @@ what works with your installation, everything, what is not tested with it,
 or what fails with it. The category box narrows the list to one category
 of the index, each with the number of packages the other choices leave.
 The list can be sorted by name, rating, stars, or newest release.
+Projects the site counts as applications are left out of the list, the
+search and the counts: they are programs, and the package files in them
+are mostly copies of other projects' packages. "Show applications" beside
+the filters lists them too, and their About page says what they are. When
+a site does not say what kind a project is, it is listed. When the row is
+too narrow for every badge, "not reviewed" and "contains programs" (or
+"programs") keep their room and the others give way.
 
 Select a package to see it. "About" is its front page: one line that says
 whether it builds with your installation, which virus scanners of the site
@@ -136,7 +143,8 @@ amber, results green, commands and downloads teal, compiler output gray with
 its errors, warnings and hints in their colors. Copying from it gives plain
 text. "Send log..." beside it sends the end of the log to a catalog site, so
 the people who look after the catalog can see what went wrong: the dialog
-shows the exact text first, with your home folder written as `~` and stored
+shows the exact text first, with your home folder written as `~` (also
+right after a compiler switch, as in `-Fu~/units`) and stored
 tokens taken out, and you can cut anything from it. Your note and the line
 about the system are cleaned the same way. The dialog names everything
 else that goes with it: the program's name and version, the system line
@@ -206,6 +214,8 @@ ppb search graphics units
 ppb search --works --build my-build
 ppb search json --untested
 ppb search --category Networking
+ppb search --all-kinds
+ppb search --kind application
 ppb show repo
 ppb builds
 ppb builds add --lazarus /path/to/lazarus --config /path/to/config --name "My build"
@@ -249,6 +259,8 @@ ppb clean --dry-run
 ppb clean --all-versions
 ppb doctor
 ppb config count-installs off
+ppb providers --build my-build
+ppb providers forget laz_synapse --build my-build
 ppb report
 ```
 
@@ -289,7 +301,11 @@ Only projects their site has not reviewed carry laz_synapse, which myapp needs. 
 ```
 
 The answer, or a project named with `--provider <package>=<key>`, is kept
-for that installation, so it is asked once. `--provider` can be given more
+for that installation, so it is asked once. A project named later replaces
+it. `ppb providers` lists what is kept for an installation, `ppb providers
+forget <package>` takes one back, and in the window "Ask again" under the
+requirement on the About page does the same. In an update the question
+names the installation it is for, and the answer is kept for that one. `--provider` can be given more
 than once. `--allow-unreviewed` takes the first in the order and the log
 says which and why. The JSON plan lists each requirement under
 `requirements`, those from the catalog under `provider_choices`, and the
@@ -303,6 +319,13 @@ works. Then the project that is named for the package (`synapse` for
 end are set aside). Then the one with the most stars. Then one that works
 with your installation before an untested one. Then the one with more
 ratings, interest and installs.
+
+An application is offered for a requirement only when no other project
+carries it, and then it is always asked about, reviewed or not, with
+"an application" beside it; `--allow-unreviewed` does not take it, only
+an answer or `--provider` does. A project whose own requirements cannot be
+met is not offered: the log names it with the reason, and the next one in
+the order is offered first.
 
 ### A package your Lazarus already has
 
@@ -361,6 +384,12 @@ aside, and can be combined with words and with a tested filter. Categories
 are shown in words, "Data controls" for the site's `DataControls`, and
 either name is accepted. A category no entry has is answered with the list
 of those there are.
+`search` leaves out the entries the site calls applications.
+`--all-kinds` takes them in, and `--kind <package|library|application|other|unknown>`
+lists one kind only (`unknown` also takes the entries whose site does not
+say). `show` finds an application by its name and prints its kind; a
+package name finds an application only when no other project has a
+package of that name. `--json` output carries the site's `kind`.
 `ppb --version` prints the name and the version.
 
 An entry of the index that cannot be used is left out and named with the
@@ -417,8 +446,12 @@ On the command line:
 - `portfolio install` prints the same summary and then installs exactly
   what the file lists, into the build named with `--build` or `--lazarus`,
   or with `--fpc`. It needs no index: each archive is fetched from the
-  recorded address and checked against the recorded size and SHA-256. The
-  questions and the rules for package files are those of any install. A
+  recorded address and checked against the recorded size and SHA-256.
+  Whether a package is reviewed is taken from the current index, not from
+  the file: one the index does not list as reviewed, and every package
+  when there is no index, is asked about before anything is fetched, as in
+  any install. `--allow-unreviewed` answers it, for a build server. The
+  other questions and the rules for package files are those of any install. A
   release that the current index lists as withdrawn is refused.
   `--allow-withdrawn` installs it with a warning.
 
@@ -512,7 +545,8 @@ it, marked "(held)". `unhold <name>` lets it move again.
 that release again, for the build named with `--build` or `--lazarus`, or
 for compiler-only use with `--fpc`. The release that was in use is kept in
 turn, so a second `rollback` goes forward again. One earlier release is
-kept per build. `clean --all-versions` removes these copies. After a
+kept per build. When an update was ended halfway, `rollback` goes back to
+the release that update was replacing. `clean --all-versions` removes these copies. After a
 rollback, `hold` the entry or the next `update` moves it forward again.
 Lazarus keeps its link to the newer release as well, because lazbuild
 cannot remove a link: when Lazarus still opens the newer one, remove that

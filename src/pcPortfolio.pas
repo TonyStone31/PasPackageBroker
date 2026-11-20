@@ -184,6 +184,7 @@ begin
   Result.Folder := E.Folder;
   Result.ID := E.ID;
   Result.Offered := E.Offered;
+  Result.Kind := E.Kind;
   Result.Tag := E.Tag;
   Result.Commit := E.Commit;
   Result.Released := E.Released;
@@ -238,7 +239,10 @@ var
       begin
         Dep := ChooseProvider(Engine.Catalog, R.Name, R.Minimum, P.Entry.Site, nil, '', nil, Others, Why);
         // A copy nobody reviewed is recorded as ranked; installing the portfolio asks before it is fetched.
-        if (Dep <> nil) and not Dep.Entry.Offered then
+        if (Dep <> nil) and Dep.Entry.IsApplication then
+          Engine.LogAs(lkWarning, 'Requirement ' + R.Name + ': only applications carry it, and their package files are mostly copies. Recorded ' +
+            Dep.Entry.Name + ' (' + Dep.Entry.Key + '), the first in the usual order. Check that it is the one you want.')
+        else if (Dep <> nil) and not Dep.Entry.Offered then
           Engine.LogAs(lkWarning, 'Requirement ' + R.Name + ': only projects their site has not reviewed carry it. Recorded ' + Dep.Entry.Name +
             ' (' + Dep.Entry.Key + '), the first in the usual order; installing the portfolio asks before it is fetched.')
         else if (Dep <> nil) and (Others > 0) then

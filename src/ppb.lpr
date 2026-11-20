@@ -25,6 +25,9 @@ type
     JSONOutput, FPCOnly, Yes, AllEntries, SendReport, Tested: boolean;
     Wanted: TTestedState;
     BuildName, LazarusDir, ConfigDir, PackagesRoot, GivenName, FpcupdeluxeFile, Category: string;
+    // --kind, and --all-kinds: applications are left out of search otherwise.
+    Kind: string;
+    AllKinds: boolean;
     // --from, --file, each --package, --all-versions.
     FromSource, PortfolioFile: string;
     PackageNames: TStringList;
@@ -73,6 +76,7 @@ type
     WriteLn('  refresh | search <words> | show <name>');
     WriteLn('  search [<words>] --works | --untested | --fails [--build <name> | --fpc]');
     WriteLn('  search [<words>] --category <name>');
+    WriteLn('  search [<words>] --kind <package|library|application|other|unknown> | --all-kinds');
     WriteLn('  builds | builds add --lazarus <dir> [--config <dir>] [--name <text>]');
     WriteLn('  builds add --fpcupdeluxe <ini file> [--name <text>]');
     WriteLn('  builds remove <name>');
@@ -90,6 +94,7 @@ type
     WriteLn('  portfolio install [--build <name> | --fpc] [--compile] [--allow-withdrawn]');
     WriteLn('  portfolio save [--build <name> | --fpc]   (all: [--file <path>], ', PortfolioFileName, ' here when left out. save --file - prints it)');
     WriteLn('  clean [--all-versions] | doctor | config [count-installs on|off|ask]');
+    WriteLn('  providers [--build <name> | --fpc] | providers forget <package> [--build <name> | --fpc]');
     WriteLn('  report');
     WriteLn('Options: --lazarus <dir> --config <dir> --packages-root <dir>');
     WriteLn('         --json (reading commands and install --dry-run), --dry-run, --yes, --help, --version');
@@ -141,6 +146,8 @@ type
       else if Key = '--file' then PortfolioFile := TakeValue
       else if Key = '--package' then PackageNames.Add(TakeValue)
       else if Key = '--category' then Category := TakeValue
+      else if Key = '--kind' then Kind := LowerCase(TakeValue)
+      else if Token = '--all-kinds' then AllKinds := True
       else if Token = '--all-versions' then AllVersions := True
       else if Token = '--allow-withdrawn' then Options.AllowWithdrawn := True
       else if Token = '--allow-unlisted' then Options.AllowUnlisted := True
@@ -188,7 +195,7 @@ type
     if Args.Count = 0 then raise EUsage.Create('A command is required. Use --help.');
     Command := Args[0];
     if Pos(' ' + Command + ' ', ' site refresh search show builds list install outdated update remove report audit versions hold unhold rollback ' +
-      'portfolio which clean doctor config ') = 0 then raise EUsage.Create('Unknown command: ' + Command);
+      'portfolio which clean doctor config providers ') = 0 then raise EUsage.Create('Unknown command: ' + Command);
     // What a command does to a build: install, update and an install from a portfolio.
     Installs := (Command = 'install') or (Command = 'update') or ((Command = 'portfolio') and (Args.Count > 1) and (Args[1] = 'install'));
     if FPCOnly and ((BuildName <> '') or (LazarusDir <> '') or (ConfigDir <> '')) then
@@ -210,6 +217,10 @@ type
     if (PortfolioFile <> '') and (Command <> 'portfolio') then raise EUsage.Create('--file applies to portfolio');
     if Tested and (Command <> 'search') then raise EUsage.Create('--works, --untested and --fails apply to search');
     if (Category <> '') and (Command <> 'search') then raise EUsage.Create('--category applies to search');
+    if ((Kind <> '') or AllKinds) and (Command <> 'search') then raise EUsage.Create('--kind and --all-kinds apply to search');
+    if (Kind <> '') and AllKinds then raise EUsage.Create('Use --kind or --all-kinds');
+    if (Kind <> '') and (Pos(' ' + Kind + ' ', ' package library application other unknown ') = 0) then
+      raise EUsage.Create('--kind takes package, library, application, other or unknown');
     if AllEntries and not ((Command = 'site') and (Args.Count > 1) and (Args[1] = 'add')) then raise EUsage.Create('--all applies to site add');
     if (GivenName <> '') and not (((Command = 'builds') and (Args.Count > 1) and (Args[1] = 'add')) or ((Command = 'install') and (FromSource <> ''))) then
       raise EUsage.Create('--name applies to builds add and to install --from');
@@ -219,7 +230,7 @@ type
     if JSONOutput and not ((Command = 'search') or (Command = 'show') or ((Command = 'builds') and (Args.Count = 1)) or (Command = 'list') or
       (Command = 'outdated') or ((Command = 'install') and Options.DryRun and (FromSource = '')) or ((Command = 'site') and (Args.Count > 1) and (Args[1] = 'list')) or
       (Command = 'audit') or (Command = 'versions') or (Command = 'which') or (Command = 'doctor') or (Command = 'clean') or (Command = 'config') or
-      ((Command = 'portfolio') and (Args.Count > 1) and (Args[1] = 'check'))) then
+      ((Command = 'providers') and (Args.Count = 1)) or ((Command = 'portfolio') and (Args.Count > 1) and (Args[1] = 'check'))) then
       raise EUsage.Create('--json applies to reading commands and to install with --dry-run');
   end;
 
@@ -729,6 +740,39 @@ type
           WriteLn('count-installs ', CountMode);
       end;
     end
+    else if Command = 'providers' then
+    begin
+      // The projects chosen for required packages, kept per installation.
+      Count(1, 3);
+      if (Args.Count > 1) and (Args[1] <> 'forget') then raise EUsage.Create('Unknown providers command');
+      if Args.Count = 2 then raise EUsage.Create('Name the package: providers forget <package>');
+      ChooseBuild;
+      Left := SavedProviders(Build);
+      try
+        if Args.Count = 3 then
+        begin
+          if Left.IndexOfName(LowerCase(Args[2])) < 0 then
+            WriteLn('No project was chosen for ', Printable(Args[2]), ' in this installation.')
+          else if Options.DryRun then WriteLn('Forget the project chosen for ', Printable(Args[2]), ' in ', SettingsFile)
+          else
+          begin
+            SaveProvider(Build, Args[2], '');
+            WriteLn('Forgot ', Printable(Left.Values[LowerCase(Args[2])]), ' for ', Printable(Args[2]), '. The next install asks again.');
+          end;
+        end
+        else if JSONOutput then
+        begin
+          Answer := TJSONObject.Create;
+          for I := 0 to Left.Count - 1 do Answer.Add(Left.Names[I], Left.ValueFromIndex[I]);
+          PrintJSON(Answer);
+        end
+        else if Left.Count = 0 then WriteLn('No project was chosen for a required package in this installation.')
+        else
+          for I := 0 to Left.Count - 1 do WriteLn(Printable(Left.Names[I]), '  ', Printable(Left.ValueFromIndex[I]));
+      finally
+        Left.Free;
+      end;
+    end
     else if Command = 'portfolio' then PortfolioCommand
     else
       Result := False;
@@ -907,6 +951,8 @@ type
     WriteLn(Printable(E.Summary));
     WriteLn(Printable(E.Identity));
     WriteLn(Printable(E.URL));
+    if E.IsApplication then WriteLn('Kind: application. Its package files are mostly copies of other projects''.')
+    else if E.Kind <> '' then WriteLn('Kind: ', Printable(E.Kind));
     WriteLn('Release: ', Printable(E.Tag), ' ', Printable(E.Commit));
     WriteLn(E.ScanText);
     if E.ProgramsText <> '' then
@@ -1023,8 +1069,10 @@ type
         Engine.LoadCatalog;
         if Command = 'search' then
         begin
-          // With a tested filter or a category the words may be left out.
-          if Tested or (Category <> '') then Count(1, MaxInt)
+          // An application's package files are mostly copies: listed when asked for.
+          Engine.Catalog.Applications := AllKinds or (Kind = 'application');
+          // With a tested filter, a category or a kind the words may be left out.
+          if Tested or (Category <> '') or (Kind <> '') then Count(1, MaxInt)
           else
             Count(2, MaxInt);
           S := '';
@@ -1046,6 +1094,8 @@ type
             begin
               E := TCatalogEntry(List[I]);
               if (Category <> '') and not E.InCategory(Category) then Continue;
+              // unknown stands for the entries whose site does not say as well.
+              if (Kind <> '') and (E.Kind <> Kind) and not ((Kind = 'unknown') and (E.Kind = '')) then Continue;
               if Tested then
               begin
                 Info := TestedWith(E, Build, Widgetset);

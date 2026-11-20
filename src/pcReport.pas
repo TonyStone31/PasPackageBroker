@@ -381,14 +381,30 @@ begin
 end;
 
 { Text with each whole path Home in it written as ~: where it is not part
-  of a longer name on either side. }
+  of a longer name on either side.  A compiler switch written against the
+  path, as in -Fu/home/me/units or -k-L/home/me, is no longer name. }
 function ReplaceHome(const Text, Home: string): string;
 const
   NameChars = ['A'..'Z', 'a'..'z', '0'..'9', '_', '-', '.', '/', '\'];
+  Letters = ['A'..'Z', 'a'..'z'];
 var
   At, From, After: integer;
   Hay, Needle: string;
   Whole: boolean;
+
+{ True when the letters before At are a switch: a dash and letters, maybe several such, after a space or the start. }
+  function AfterSwitch(At: integer): boolean;
+  var
+    K: integer;
+  begin
+    Result := False;
+    K := At - 1;
+    while (K >= 1) and (Text[K] in Letters) do Dec(K);
+    if (K < 1) or (K = At - 1) or (Text[K] <> '-') then Exit;
+    while (K >= 1) and (Text[K] in Letters + ['-']) do Dec(K);
+    Result := ((K < 1) or not (Text[K] in NameChars)) and (Text[K + 1] = '-');
+  end;
+
 begin
   Result := '';
   if Home = '' then Exit(Text);
@@ -405,7 +421,7 @@ begin
   while At > 0 do
   begin
     After := At + Length(Needle);
-    Whole := (At = 1) or not (Text[At - 1] in NameChars);
+    Whole := (At = 1) or not (Text[At - 1] in NameChars) or AfterSwitch(At);
     // After it a folder separator, the end, or a character no name has.
     if Whole and (After <= Length(Text)) and (Text[After] in NameChars) and not (Text[After] in ['/', '\']) then
       // A full stop that ends a sentence still ends the path.

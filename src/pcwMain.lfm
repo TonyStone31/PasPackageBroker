@@ -336,6 +336,21 @@ object PcwMainForm: TPcwMainForm
             TabOrder = 6
             OnClick = HelpClick
           end
+          object AppsCheck: TCheckBox
+            AnchorSideLeft.Control = TestedHelp
+            AnchorSideLeft.Side = asrBottom
+            AnchorSideTop.Control = TestedCombo
+            AnchorSideTop.Side = asrCenter
+            Left = 514
+            Top = 48
+            Width = 150
+            Height = 24
+            BorderSpacing.Left = 14
+            Caption = 'Show applications'
+            Hint = 'Applications are programs, not packages to build with. The package files in them are mostly copies of other projects'' packages, so the list leaves them out. Check this to list them too.'
+            TabOrder = 7
+            OnChange = FilterChange
+          end
           object SortCombo: TComboBox
             AnchorSideTop.Control = CategoryCombo
             Left = 872
@@ -354,7 +369,7 @@ object PcwMainForm: TPcwMainForm
               'Sort by newest release'
             )
             Style = csDropDownList
-            TabOrder = 7
+            TabOrder = 8
             OnChange = FilterChange
           end
         end

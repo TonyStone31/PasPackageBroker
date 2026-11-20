@@ -190,8 +190,13 @@ procedure SetOfferSendLog(Offer: boolean);
   frees the list. }
 function SavedProviders(Build: TBuild): TStringList;
 { Keeps the user's choice of project for a required package in an
-  installation, so it is not asked again. }
+  installation, so it is not asked again.  An empty Identity forgets it. }
 procedure SaveProvider(Build: TBuild; const Package, Identity: string);
+{ The same for the installation that ProviderKey names. }
+procedure SaveProviderFor(const Installation, Package, Identity: string);
+{ The name the choices of an installation are kept under: its identity,
+  or fpc for the compiler alone. }
+function ProviderKey(Build: TBuild): string;
 
 implementation
 
@@ -285,6 +290,11 @@ begin
 end;
 
 procedure SaveProvider(Build: TBuild; const Package, Identity: string);
+begin
+  SaveProviderFor(ProviderKey(Build), Package, Identity);
+end;
+
+procedure SaveProviderFor(const Installation, Package, Identity: string);
 var
   Settings, All, Mine: TJSONObject;
 begin
@@ -298,14 +308,14 @@ begin
       Settings.Add('providers', TJSONObject.Create);
     end;
     All := Settings.Objects['providers'];
-    if not (All.Find(ProviderKey(Build)) is TJSONObject) then
+    if not (All.Find(Installation) is TJSONObject) then
     begin
-      if All.Find(ProviderKey(Build)) <> nil then All.Delete(ProviderKey(Build));
-      All.Add(ProviderKey(Build), TJSONObject.Create);
+      if All.Find(Installation) <> nil then All.Delete(Installation);
+      All.Add(Installation, TJSONObject.Create);
     end;
-    Mine := All.Objects[ProviderKey(Build)];
+    Mine := All.Objects[Installation];
     if Mine.Find(LowerCase(Package)) <> nil then Mine.Delete(LowerCase(Package));
-    Mine.Add(LowerCase(Package), Identity);
+    if Identity <> '' then Mine.Add(LowerCase(Package), Identity);
     SaveSettings(Settings);
   finally
     Settings.Free;
@@ -859,7 +869,7 @@ var
   I, J: integer;
   O, C, Item: TJSONObject;
   Candidates: TJSONArray;
-  Package, List, Chosen, Words, Tested: string;
+  Package, List, Chosen, Words, Tested, Whose: string;
   Known: boolean;
 begin
   Again := False;
@@ -869,7 +879,18 @@ begin
     if not O.Get('ask', False) then Continue;
     Package := O.Get('package', '');
     Candidates := O.Arrays['candidates'];
-    if Options.AllowUnreviewed then
+    // Those ranked before the pick whose own requirements cannot be met.
+    if O.Find('unusable') is TJSONArray then
+      for J := 0 to O.Arrays['unusable'].Count - 1 do
+      begin
+        C := O.Arrays['unusable'].Objects[J];
+        Log('Requirement ' + Package + ': ' + C.Get('name', '') + ' (' + C.Get('key', '') + ') is not offered, as ' + C.Get('problem', ''));
+      end;
+    // Applications carry copies: their own permission does not cover them.
+    if O.Get('application', False) then Whose := 'only applications carry it'
+    else
+      Whose := 'only projects their site has not reviewed carry it';
+    if Options.AllowUnreviewed and not O.Get('application', False) then
     begin
       LogAs(lkWarning, 'Requirement ' + Package + ': only projects their site has not reviewed carry it. Taking ' + O.Get('name', '') +
         ' (' + O.Get('key', '') + '), the first in the usual order because ' + O.Get('reason', '') + ', since packages that are not reviewed are allowed' +
@@ -891,6 +912,7 @@ begin
       if C.Get('named', False) then Words := Words + 'named for the package'
       else
         Words := Words + 'carries a copy';
+      if C.Get('application', False) then Words := Words + '  an application';
       if C.Get('programs', int64(0)) > 0 then Words := Words + '  contains ' + ProgramCount(C.Get('programs', int64(0)));
       if J = 0 then Words := Words + '  (first in the usual order)';
       List := List + LineEnding + Words;
@@ -898,14 +920,26 @@ begin
     if Options.DryRun then
     begin
       if FPlan <> nil then FPlan.Arrays['provider_questions'].Add(O.Clone);
-      LogAs(lkWarning, 'Requirement ' + Package + ': only projects their site has not reviewed carry it. An install asks which one to take:' + List);
+      LogAs(lkWarning, 'Requirement ' + Package + ': ' + Whose + '. An install asks which one to take:' + List);
       Continue;
     end;
     if not Assigned(OnChooseProvider) then
-      raise EPkgError.Create('Only projects their site has not reviewed carry ' + Package + ', which ' + E.Name + ' needs. Nothing was fetched or linked. ' +
-        'The projects:' + List + LineEnding + Hint('Name one with --provider ' + Package + '=<key>, for example --provider ' + Package +
-        '=' + Candidates.Objects[0].Get('key', '') + ', or take the first with --allow-unreviewed. The choice is kept for this installation.', 'Choose one of them.'));
-    Item := TJSONObject.Create(['package', Package, 'entry', E.Name, 'entry_identity', E.Identity, 'candidates', Candidates.Clone]);
+    begin
+      if O.Get('application', False) then
+        Words := 'Only applications carry ' + Package + ', which ' + E.Name + ' needs, and their package files are mostly copies of other projects''. '
+      else
+        Words := 'Only projects their site has not reviewed carry ' + Package + ', which ' + E.Name + ' needs. ';
+      if O.Get('application', False) then
+        Tested := 'Name one with --provider ' + Package + '=<key>, for example --provider ' + Package + '=' + Candidates.Objects[0].Get('key', '') +
+          '. The choice is kept for this installation.'
+      else
+        Tested := 'Name one with --provider ' + Package + '=<key>, for example --provider ' + Package + '=' + Candidates.Objects[0].Get('key', '') +
+          ', or take the first with --allow-unreviewed. The choice is kept for this installation.';
+      raise EPkgError.Create(Words + 'Nothing was fetched or linked. The projects:' + List + LineEnding + Hint(Tested, 'Choose one of them.'));
+    end;
+    // The installation goes with the question: an update asks for each installation in turn.
+    Item := TJSONObject.Create(['package', Package, 'entry', E.Name, 'entry_identity', E.Identity, 'installation', ProviderKey(Build),
+      'application', O.Get('application', False), 'candidates', Candidates.Clone]);
     try
       if not OnChooseProvider(Item, Chosen) then
         raise EPkgError.Create('No project was chosen for ' + Package + ', so nothing was fetched or linked.');
@@ -993,8 +1027,8 @@ begin
         if (How = 'you') or (How = 'saved') or (O.Get('ask', False) and Options.DryRun) then
           for J := 0 to Plan.Entries.Count - 1 do
             if TCatalogEntry(Plan.Entries[J]).Identity = O.Get('identity', '') then FChosen.Add(Plan.Entries[J]);
-        // A project named on the command line that is not reviewed is kept for the installation, as an answer is.
-        if (How = 'you') and not O.Get('reviewed', False) and not Options.DryRun then SaveProvider(Build, O.Get('package', ''), O.Get('identity', ''));
+        // A project named on the command line is kept for the installation, as an answer is, and replaces an earlier one.
+        if (How = 'you') and not Options.DryRun then SaveProvider(Build, O.Get('package', ''), O.Get('identity', ''));
         if not O.Get('ask', False) then Log(Words);
         if FPlan <> nil then FPlan.Arrays['provider_choices'].Add(O.Clone);
       end;
@@ -1956,7 +1990,7 @@ var
   Known: TObjectList;
   Plan: TInstallPlan;
   I, J: integer;
-  E: TCatalogEntry;
+  E, Current: TCatalogEntry;
 begin
   BeginMutation(Options.DryRun);
   try
@@ -1967,6 +2001,13 @@ begin
       begin
         E := TCatalogEntry(Entries[I]);
         if E.Packages.Count = 0 then raise EPkgError.Create('No package is named for ' + E.Name);
+        // The file says what was reviewed when it was written; the catalog says what is reviewed now.
+        Current := nil;
+        for J := 0 to Catalog.Entries.Count - 1 do
+          if TCatalogEntry(Catalog.Entries[J]).Identity = E.Identity then Current := TCatalogEntry(Catalog.Entries[J]);
+        if E.Offered and ((Current = nil) or not Current.Offered) then
+          Log('Note: ' + E.Name + ' is recorded as reviewed, and its site does not list it as reviewed now [' + E.Identity + ']');
+        E.Offered := (Current <> nil) and Current.Offered;
         Plan.Entries.Add(E);
         for J := 0 to E.Packages.Count - 1 do Plan.Packages.Add(E.Packages[J]);
       end;
@@ -2298,8 +2339,15 @@ begin
 end;
 
 procedure TBroker.Rollback(const Name: string; Build: TBuild; FPCOnly, DryRun: boolean);
+
+{ Commits match when one starts with the other. }
+  function SameCommit(const A, B: string): boolean;
+  begin
+    Result := (A <> '') and (B <> '') and ((Pos(LowerCase(A), LowerCase(B)) = 1) or (Pos(LowerCase(B), LowerCase(A)) = 1));
+  end;
+
 var
-  Files, InUse: TStringList;
+  Files, InUse, Kept, Commits: TStringList;
   S, ID, OldFile, NowFile, OldCommit, Filename: string;
   D, Current: TJSONData;
   O, U: TJSONObject;
@@ -2316,6 +2364,8 @@ begin
   try
     OldFile := '';
     NowFile := '';
+    Kept := TStringList.Create;
+    Commits := TStringList.Create;
     Files := Store.Manifests;
     try
       for S in Files do
@@ -2324,19 +2374,36 @@ begin
         try
           O := TJSONObject(D);
           if not (SameText(Name, O.Get('name', '')) or (Name = O.Get('key', '')) or (Name = O.Get('site', '') + '|' + O.Get('key', ''))) then Continue;
+          Commits.Values[S] := O.Get('commit', '');
+          // Each kept release with the release that replaced it, and whether that update was still going on.
           if O.Find('previous') <> nil then
-            for I := 0 to O.Arrays['previous'].Count - 1 do if O.Arrays['previous'].Objects[I].Get('id', '') = ID then OldFile := S;
-          for I := 0 to O.Arrays['users'].Count - 1 do if O.Arrays['users'].Objects[I].Get('id', '') = ID then InUse.Add(S);
+            for I := 0 to O.Arrays['previous'].Count - 1 do
+              if O.Arrays['previous'].Objects[I].Get('id', '') = ID then
+                Kept.Values[S] := BoolToStr(O.Arrays['previous'].Objects[I].Get('pending', False), 'pending', 'kept') + ' ' +
+                  O.Arrays['previous'].Objects[I].Get('replaced_by', '');
+          for I := 0 to O.Arrays['users'].Count - 1 do if (O.Arrays['users'].Objects[I].Get('id', '') = ID) and (InUse.IndexOf(S) < 0) then InUse.Add(S);
         finally
           D.Free;
         end;
       end;
+      if Kept.Count = 0 then raise EPkgError.Create('No earlier release of ' + Name + ' is kept for this installation. An update keeps one until it is cleaned up.');
+      // The release in use now is the one not being replaced: an update that
+      // stopped halfway leaves the release it replaced in use as well.
+      for S in InUse do if Kept.IndexOfName(S) < 0 then NowFile := S;
+      // The way back is the release that the one in use replaced.
+      if NowFile <> '' then
+        for I := 0 to Kept.Count - 1 do
+          if SameCommit(Copy(Kept.ValueFromIndex[I], Pos(' ', Kept.ValueFromIndex[I]) + 1, MaxInt), Commits.Values[NowFile]) then OldFile := Kept.Names[I];
+      if OldFile = '' then
+        for I := 0 to Kept.Count - 1 do if Copy(Kept.ValueFromIndex[I], 1, 8) = 'pending ' then OldFile := Kept.Names[I];
+      if OldFile = '' then OldFile := Kept.Names[Kept.Count - 1];
+      if NowFile = '' then
+        for S in InUse do if not SamePath(S, OldFile) then NowFile := S;
     finally
       Files.Free;
+      Commits.Free;
+      Kept.Free;
     end;
-    if OldFile = '' then raise EPkgError.Create('No earlier release of ' + Name + ' is kept for this installation. An update keeps one until it is cleaned up.');
-    // The release in use now: an update that stopped halfway can leave the kept one marked in use as well.
-    for S in InUse do if not SamePath(S, OldFile) then NowFile := S;
     if (Build <> nil) and not DryRun then AskBuild(Build);
     D := ReadJSON(OldFile);
     try
