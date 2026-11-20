@@ -115,6 +115,8 @@ type
   public
     // The headers of the last answer Fetch received, as name: value lines.
     Headers: TStringList;
+    // Set around a request whose answer may come compressed with gzip.
+    AcceptGzip: boolean;
     constructor Create;
     destructor Destroy; override;
     // One header of the last answer, '' when it had none.
@@ -152,6 +154,10 @@ type
     Homes: TStringList;
     // When each site's index expires: site, a tab and the time as the index gives it.
     Expires: TStringList;
+    // Names a site decided have no home: site, a tab and the name in lower case.
+    NoHomes: TStringList;
+    // The sites whose index says which names have a home (it has "homes").
+    HomeSites: TStringList;
     // Notes about a refresh: a signing key kept, an index not signed, an index gone stale.
     OnLogKind: TLogKindEvent;
     { Whether a site pulled this release of an entry.  Commits match when
@@ -160,20 +166,36 @@ type
     function IsRemoved(const Site, Key: string): boolean;
     constructor Create;
     destructor Destroy; override;
-    procedure Parse(const Text, Site: string);
+    { Reads an index.  Signed: it was checked against the site's key, so it
+      must carry a valid expiry time; ESignature is raised when it does not. }
+    procedure Parse(const Text, Site: string; Signed: boolean = False);
+    { Reads the saved index of a site, when it is still checked against the
+      key kept for the site and has a valid expiry time.  Otherwise it is
+      left out with a warning. }
     procedure LoadCache(const Site: string);
     { Reads the site's index again.  The index must carry the signature of
       the key kept for the site.  When it does not, the saved copy stays in
-      use and ESignature is raised.  A site without a kept key gets one here. }
+      use and ESignature is raised.  A site without a kept key must serve
+      one that signs the index, unless it is allowed without a key. }
     procedure Refresh(const Site: string; Fetcher: TFetcher; AllEntries: boolean = False);
+    { The ETag a refresh sends: that of the saved copy when it was checked,
+      else ''. }
+    function SavedETag(const Site: string): string;
     { The key of the home entry of a package name, '' when no site names one.
       The site Prefer is asked first, then the others in the order read.
       HomeSite is the site that names it. }
     function HomeOf(const Name, Prefer: string; out HomeSite: string): string;
+    { The site that decided a package name has no home, Prefer first, ''
+      when none did. }
+    function NoHomeAt(const Name, Prefer: string): string;
+    { The site whose index names homes and carries a package Name it has
+      not decided about yet, Prefer first, '' when there is none. }
+    function UndecidedAt(const Name, Prefer: string): string;
     { Whether the index of Site has an expiry time that has passed. }
     function IsStale(const Site: string): boolean;
     { Whether a saved index (body and signature) carries the signature of
-      the key kept for Site.  True when no key is kept. }
+      the key kept for Site.  Without a kept key, whether the site is
+      allowed without one. }
     function SavedIsSound(const Site: string; Saved: TJSONObject): boolean;
     function Search(const Words: string): TFPList;
     { Entries with a package file: what Search finds and can be installed.
@@ -197,7 +219,8 @@ type
     function FindPackage(const Name, Minimum: string; const Site: string = ''): TCatalogPackage;
   end;
 
-  // The index a site sent does not carry the signature of the key kept for it.
+  { The index a site sent does not carry the signature of the key kept for
+    it, has no valid expiry time, or the site has no key. }
   ESignature = class(EPkgError);
 
   // README texts read from catalog sites, kept while the program runs.
@@ -251,6 +274,19 @@ procedure RemoveSite(const Site: string);
 { The signing key kept for a site, base64, '' when none is kept. }
 function SiteKey(const Site: string): string;
 procedure SetSiteKey(const Site, Key: string);
+{ Keeps Key for the site when it has none yet, under the settings lock.
+  The key kept afterward: Key, or the one another program kept meanwhile. }
+function KeepFirstKey(const Site, Key: string): string;
+{ Whether the site's index may be used without a signing key, for a local
+  or private catalog.  Off unless set; a kept key is always checked. }
+function SiteAllowsUnsigned(const Site: string): boolean;
+procedure SetSiteAllowsUnsigned(const Site: string; Value: boolean);
+{ Whether new installs may come from the site's index after it expired. }
+function SiteAllowsExpired(const Site: string): boolean;
+procedure SetSiteAllowsExpired(const Site: string; Value: boolean);
+{ An answer's body as the site sent it before compression: gzip is
+  unpacked, to at most Limit bytes.  Raises for another encoding. }
+function Uncompressed(const Data, Encoding: string; Limit: int64): string;
 { Asks the site for its public key (/catalog-key.pub).  '' when it sends
   none or a text that is not a key; Problem then says why. }
 function FetchSiteKey(const Site: string; Fetcher: TFetcher; out Problem: string): string;
@@ -287,7 +323,7 @@ uses fphttpclient, pcSign, pcStrings,
   // unit that came with FPC 3.3.1, so nothing has to be shipped beside the
   // program.  Elsewhere the system's OpenSSL.
   {$ifdef windows}schannelsslsockets{$else}opensslsockets{$endif},
-  jsonparser, StrUtils, DateUtils;
+  jsonparser, StrUtils, DateUtils, zstream;
 
 type
   TLimitedStream = class(TStream)
@@ -366,6 +402,7 @@ begin
     Client.VerifySSLCertificate := True;
     Client.AddHeader('User-Agent', CommandName + '/1');
     if ETag <> '' then Client.AddHeader('If-None-Match', ETag);
+    if AcceptGzip then Client.AddHeader('Accept-Encoding', 'gzip');
     // Every answer is passed back: each caller says what its status means.
     Client.HTTPMethod('GET', URL, Bounded, []);
     Result := Client.ResponseStatusCode;
@@ -735,6 +772,8 @@ begin
     SetSiteWantsAll(Site, False);
     if SiteToken(Site) <> '' then SetSiteToken(Site, '');
     if SiteKey(Site) <> '' then SetSiteKey(Site, '');
+    SetSiteAllowsUnsigned(Site, False);
+    SetSiteAllowsExpired(Site, False);
   finally
     UnlockState;
   end;
@@ -760,6 +799,114 @@ begin
   else if not IsSiteKey(Key) then raise EUsage.CreateFmt(rsNotASigningKey, [Printable(Key)])
   else
     SetSiteSetting('keys', Site, TJSONString.Create(CleanKey(Key)));
+end;
+
+function KeepFirstKey(const Site, Key: string): string;
+begin
+  // Read again under the lock: another program may have kept one since.
+  LockState;
+  try
+    Result := SiteKey(Site);
+    if Result = '' then
+    begin
+      SetSiteKey(Site, Key);
+      Result := SiteKey(Site);
+    end;
+  finally
+    UnlockState;
+  end;
+end;
+
+function SiteAllowsUnsigned(const Site: string): boolean;
+var
+  D: TJSONData;
+begin
+  D := SiteSetting('unsigned', Site);
+  Result := (D <> nil) and (D.JSONType = jtBoolean) and D.AsBoolean;
+  D.Free;
+end;
+
+procedure SetSiteAllowsUnsigned(const Site: string; Value: boolean);
+begin
+  if Value then SetSiteSetting('unsigned', Site, TJSONBoolean.Create(True))
+  else if SiteAllowsUnsigned(Site) then SetSiteSetting('unsigned', Site, nil);
+end;
+
+function SiteAllowsExpired(const Site: string): boolean;
+var
+  D: TJSONData;
+begin
+  D := SiteSetting('allow_expired', Site);
+  Result := (D <> nil) and (D.JSONType = jtBoolean) and D.AsBoolean;
+  D.Free;
+end;
+
+procedure SetSiteAllowsExpired(const Site: string; Value: boolean);
+begin
+  if Value then SetSiteSetting('allow_expired', Site, TJSONBoolean.Create(True))
+  else if SiteAllowsExpired(Site) then SetSiteSetting('allow_expired', Site, nil);
+end;
+
+{ The bytes inside a gzip member (RFC 1952), unpacked to at most Limit. }
+function Gunzipped(const Data: string; Limit: int64): string;
+var
+  Flags: byte;
+  P, Got: integer;
+  Source: TStringStream;
+  Output: TStringStream;
+  Inflater: TDecompressionStream;
+  Buffer: array[0..65535] of byte;
+begin
+  if (Length(Data) < 18) or (Data[1] <> #$1F) or (Data[2] <> #$8B) or (Data[3] <> #8) then raise EPkgError.Create(rsCompressedAnswerBroken);
+  Flags := Ord(Data[4]);
+  P := 11;
+  // Extra fields, a file name and a comment come before the data.
+  if Flags and 4 <> 0 then P := P + 2 + Ord(Data[P]) + Ord(Data[P + 1]) shl 8;
+  if Flags and 8 <> 0 then
+  begin
+    while (P <= Length(Data)) and (Data[P] <> #0) do Inc(P);
+    Inc(P);
+  end;
+  if Flags and 16 <> 0 then
+  begin
+    while (P <= Length(Data)) and (Data[P] <> #0) do Inc(P);
+    Inc(P);
+  end;
+  if Flags and 2 <> 0 then Inc(P, 2);
+  // The compressed data, then 8 bytes of checksum and size.
+  if P > Length(Data) - 8 then raise EPkgError.Create(rsCompressedAnswerBroken);
+  Source := TStringStream.Create(Copy(Data, P, Length(Data) - 8 - P + 1));
+  Output := TStringStream.Create('');
+  Inflater := nil;
+  try
+    try
+      Inflater := TDecompressionStream.Create(Source, True);
+      repeat
+        Got := Inflater.Read(Buffer, SizeOf(Buffer));
+        if Output.Size + Got > Limit then raise EPkgError.Create(rsUnpackedAnswerTooLarge);
+        if Got > 0 then Output.WriteBuffer(Buffer, Got);
+      until Got < SizeOf(Buffer);
+    except
+      on EPkgError do raise;
+      on Exception do raise EPkgError.Create(rsCompressedAnswerBroken);
+    end;
+    Result := Output.DataString;
+  finally
+    Inflater.Free;
+    Output.Free;
+    Source.Free;
+  end;
+end;
+
+function Uncompressed(const Data, Encoding: string; Limit: int64): string;
+var
+  Kind: string;
+begin
+  Kind := LowerCase(Trim(Encoding));
+  if (Kind = '') or (Kind = 'identity') then Result := Data
+  else if (Kind = 'gzip') or (Kind = 'x-gzip') then Result := Gunzipped(Data, Limit)
+  else
+    raise EPkgError.CreateFmt(rsAnswerEncodingUnknown, [Printable(Encoding)]);
 end;
 
 function FetchSiteKey(const Site: string; Fetcher: TFetcher; out Problem: string): string;
@@ -1128,6 +1275,8 @@ begin
   Removed := TStringList.Create;
   Homes := TStringList.Create;
   Expires := TStringList.Create;
+  NoHomes := TStringList.Create;
+  HomeSites := TStringList.Create;
 end;
 
 function TCatalog.IsWithdrawn(const Site, Key, Commit: string; out Note, When: string): boolean;
@@ -1161,6 +1310,8 @@ end;
 
 destructor TCatalog.Destroy;
 begin
+  HomeSites.Free;
+  NoHomes.Free;
   Expires.Free;
   Homes.Free;
   Removed.Free;
@@ -1280,6 +1431,38 @@ begin
   end;
 end;
 
+function TCatalog.NoHomeAt(const Name, Prefer: string): string;
+var
+  Line, Wanted: string;
+begin
+  Wanted := #9 + LowerCase(Name);
+  if (Prefer <> '') and (NoHomes.IndexOf(Prefer + Wanted) >= 0) then Exit(Prefer);
+  for Line in NoHomes do
+    if AnsiEndsStr(Wanted, Line) and (Pos(#9, Line) = Length(Line) - Length(Wanted) + 1) then Exit(Copy(Line, 1, Pos(#9, Line) - 1));
+  Result := '';
+end;
+
+function TCatalog.UndecidedAt(const Name, Prefer: string): string;
+var
+  I, J: integer;
+  E: TCatalogEntry;
+begin
+  Result := '';
+  for I := 0 to Entries.Count - 1 do
+  begin
+    E := TCatalogEntry(Entries[I]);
+    if (HomeSites.IndexOf(E.Site) < 0) or ((Result <> '') and (E.Site <> Prefer)) then Continue;
+    if (HomeIn(Homes, E.Site, Name) <> '') or (NoHomes.IndexOf(E.Site + #9 + LowerCase(Name)) >= 0) then Continue;
+    for J := 0 to E.Packages.Count - 1 do
+      if SameText(TCatalogPackage(E.Packages[J]).Name, Name) then
+      begin
+        Result := E.Site;
+        if E.Site = Prefer then Exit;
+        Break;
+      end;
+  end;
+end;
+
 function TCatalog.IsStale(const Site: string): boolean;
 var
   Line: string;
@@ -1291,7 +1474,7 @@ begin
       Exit(When < LocalTimeToUniversal(Now));
 end;
 
-procedure TCatalog.Parse(const Text, Site: string);
+procedure TCatalog.Parse(const Text, Site: string; Signed: boolean);
 var
   Root: TJSONData;
   Items: TJSONArray;
@@ -1299,12 +1482,14 @@ var
   E: TCatalogEntry;
   I: integer;
   Temp: TObjectList;
-  Left, SiteHomes: TStringList;
+  Left, SiteHomes, SiteNoHomes: TStringList;
   Keys, Folders: TFPStringHashTable;
   Name, Here: string;
   HomeMap: TJSONObject;
+  NoHomeList: TJSONArray;
   J: integer;
   P: TCatalogPackage;
+  Ends: TDateTime;
 
 { One entry of the index.  Raises when it cannot be used. }
   procedure ReadEntry(O: TJSONObject);
@@ -1361,6 +1546,7 @@ begin
   Temp := TObjectList.Create(True);
   Left := TStringList.Create;
   SiteHomes := TStringList.Create;
+  SiteNoHomes := TStringList.Create;
   // Hash tables: a key or folder is looked up without reading every entry.
   Keys := TFPStringHashTable.Create;
   Folders := TFPStringHashTable.Create;
@@ -1369,6 +1555,9 @@ begin
     O := TJSONObject(Root);
     if O.Get('format', 0) > 1 then raise EPkgError.CreateFmt(rsCatalogFormatTooNew, [ProductName]);
     if O.Get('format', 0) <> 1 then raise EPkgError.Create(rsCatalogFormatMustBe1);
+    // A signed index without an end to its time could be sent again forever.
+    if Signed and ((O.Find('expires', jtString) = nil) or not TryISO8601ToDate(O.Strings['expires'], Ends, True)) then
+      raise ESignature.CreateFmt(rsIndexWithoutExpiry, [Here]);
     Items := O.Get('entries', TJSONArray(nil));
     if Items = nil then raise EPkgError.Create(rsCatalogHasNoEntries);
     for I := 0 to Items.Count - 1 do
@@ -1402,6 +1591,12 @@ begin
         if (HomeMap.Items[I].JSONType = jtString) and (HomeMap.Items[I].AsString <> '') and not HasControls(HomeMap.Names[I]) and not
           HasControls(HomeMap.Items[I].AsString) then
           SiteHomes.Add(Here + #9 + LowerCase(HomeMap.Names[I]) + #9 + HomeMap.Items[I].AsString);
+    // The names the site decided have no home.
+    NoHomeList := O.Get('nohome', TJSONArray(nil));
+    if NoHomeList <> nil then
+      for I := 0 to NoHomeList.Count - 1 do
+        if (NoHomeList.Items[I].JSONType = jtString) and not HasControls(NoHomeList.Items[I].AsString) then
+          SiteNoHomes.Add(Here + #9 + LowerCase(NoHomeList.Items[I].AsString));
     for I := 0 to Temp.Count - 1 do
       for J := 0 to TCatalogEntry(Temp[I]).Packages.Count - 1 do
       begin
@@ -1418,10 +1613,17 @@ begin
           if P.HomeKey = P.Entry.Key then P.Home := phHome
           else
             P.Home := phCopy;
+        // Not a home, and no other project is one: not a copy either.
+        if (P.Home = phCopy) and (P.HomeKey = '') then P.Home := phUnknown;
       end;
     for I := Homes.Count - 1 downto 0 do
       if Pos(Here + #9, Homes[I]) = 1 then Homes.Delete(I);
     Homes.AddStrings(SiteHomes);
+    for I := NoHomes.Count - 1 downto 0 do
+      if Pos(Here + #9, NoHomes[I]) = 1 then NoHomes.Delete(I);
+    NoHomes.AddStrings(SiteNoHomes);
+    if HomeSites.IndexOf(Here) >= 0 then HomeSites.Delete(HomeSites.IndexOf(Here));
+    if O.Find('homes', jtObject) <> nil then HomeSites.Add(Here);
     for I := Expires.Count - 1 downto 0 do
       if Pos(Here + #9, Expires[I]) = 1 then Expires.Delete(I);
     if O.Find('expires', jtString) <> nil then Expires.Add(Here + #9 + O.Strings['expires']);
@@ -1454,6 +1656,7 @@ begin
   finally
     Folders.Free;
     Keys.Free;
+    SiteNoHomes.Free;
     SiteHomes.Free;
     Left.Free;
     Temp.Free;
@@ -1461,20 +1664,40 @@ begin
   end;
 end;
 
-{ A JSON answer of a site route, or an error that names the route. }
-function FetchJSON(const Address, What: string; Fetcher: TFetcher): TJSONData;
+{ A JSON answer of a site route, or an error that names the route.  With
+  SignedBy, the answer must carry the signature of the key kept for that
+  site, unless the site is allowed without a key. }
+function FetchJSON(const Address, What: string; Fetcher: TFetcher; const SignedBy: string = ''): TJSONData;
 var
   Body: TStringStream;
   Status: integer;
-  ETag: string;
+  ETag, Text, Key: string;
 begin
   Result := nil;
   Body := TStringStream.Create('');
   try
-    Status := Fetcher.Fetch(Address, '', Body, AnswerLimit, ETag);
-    if Status <> 200 then raise EPkgError.CreateFmt(rsRouteRequestFailed, [What, Status]);
+    Fetcher.AcceptGzip := True;
     try
-      Result := GetJSON(Body.DataString);
+      Status := Fetcher.Fetch(Address, '', Body, AnswerLimit, ETag);
+    finally
+      Fetcher.AcceptGzip := False;
+    end;
+    if Status <> 200 then raise EPkgError.CreateFmt(rsRouteRequestFailed, [What, Status]);
+    Text := Uncompressed(Body.DataString, Fetcher.Header('Content-Encoding'), AnswerLimit);
+    // Nothing of a signed answer is read before its signature is checked.
+    if SignedBy <> '' then
+    begin
+      Key := SiteKey(SignedBy);
+      if Key <> '' then
+      begin
+        if not SignatureMatches(Text, Fetcher.Header('X-Catalog-Signature'), Key) then
+          raise ESignature.CreateFmt(rsAnswerSignatureMismatch, [What, SignedBy, KeyFingerprint(Key)]);
+      end
+      else if not SiteAllowsUnsigned(SignedBy) then
+        raise ESignature.CreateFmt(rsAnswerWithoutKey, [What, SignedBy]);
+    end;
+    try
+      Result := GetJSON(Text);
     except
       on EJSON do raise EPkgError.CreateFmt(rsRouteAnswerNotJSON, [What]);
       on EParserError do raise EPkgError.CreateFmt(rsRouteAnswerNotJSON, [What]);
@@ -1493,7 +1716,7 @@ var
   R, Row: TJSONObject;
 begin
   if E.ID <= 0 then raise EPkgError.CreateFmt(rsNoNumberForReleases, [E.Name]);
-  Data := FetchJSON(E.Site + '/api/catalog/' + IntToStr(E.ID) + '/releases', 'releases', Fetcher);
+  Data := FetchJSON(E.Site + '/api/catalog/' + IntToStr(E.ID) + '/releases', 'releases', Fetcher, E.Site);
   try
     if not (Data is TJSONObject) then raise EPkgError.Create(rsReleasesNotJSONObject);
     Result := TJSONObject.Create(['offered', TJSONObject(Data).Get('offered', True), 'releases', TJSONArray.Create]);
@@ -1629,7 +1852,16 @@ begin
       if Assigned(OnLogKind) then OnLogKind(lkWarning, Format(rsSavedIndexNotSigned, [Site]));
       Exit;
     end;
-    Parse(O.Get('body', ''), Site);
+    try
+      Parse(O.Get('body', ''), Site, SiteKey(Site) <> '');
+    except
+      on E: ESignature do
+      begin
+        if Assigned(OnLogKind) then OnLogKind(lkWarning, E.Message + ' ' + rsSavedIndexLeftOut);
+        Exit;
+      end;
+    end;
+    if IsStale(NormalizeSite(Site)) and Assigned(OnLogKind) then OnLogKind(lkWarning, Format(rsIndexStale, [Site]));
   finally
     D.Free;
   end;
@@ -1640,17 +1872,66 @@ var
   Key: string;
 begin
   Key := SiteKey(Site);
-  Result := (Key = '') or SignatureMatches(Saved.Get('body', ''), Saved.Get('signature', ''), Key);
+  if Key = '' then Result := SiteAllowsUnsigned(Site)
+  else
+    Result := SignatureMatches(Saved.Get('body', ''), Saved.Get('signature', ''), Key);
+end;
+
+{ The saved index of Site with its ETag, when it is sound.  A file that
+  cannot be read counts as none. }
+function ReadSaved(Catalog: TCatalog; const Site: string; out Body, ETag: string; Warn: boolean): boolean;
+var
+  D: TJSONData;
+begin
+  Body := '';
+  ETag := '';
+  Result := False;
+  if not FileExists(CacheFile(Site)) then Exit;
+  try
+    D := ReadJSON(CacheFile(Site));
+  except
+    on Exception do Exit;
+  end;
+  try
+    if not (D is TJSONObject) then Exit;
+    // A copy saved before the site was checked, or changed since, is not
+    // used: the index is asked for in full.
+    if not Catalog.SavedIsSound(Site, TJSONObject(D)) then
+    begin
+      if Warn and (TJSONObject(D).Get('signature', '') <> '') and Assigned(Catalog.OnLogKind) then
+        Catalog.OnLogKind(lkWarning, Format(rsSavedIndexNotSigned, [Site]));
+      Exit;
+    end;
+    Body := TJSONObject(D).Get('body', '');
+    ETag := TJSONObject(D).Get('etag', '');
+    Result := True;
+  finally
+    D.Free;
+  end;
+end;
+
+function TCatalog.SavedETag(const Site: string): string;
+var
+  Body: string;
+begin
+  ReadSaved(Self, Site, Body, Result, False);
+end;
+
+{ An ETag without W/ and quotes, as a query names it. }
+function BareETag(const ETag: string): string;
+begin
+  Result := Trim(ETag);
+  if AnsiStartsText('W/', Result) then Delete(Result, 1, 2);
+  if (Length(Result) >= 2) and (Result[1] = '"') and (Result[Length(Result)] = '"') then Result := Copy(Result, 2, Length(Result) - 2);
 end;
 
 procedure TCatalog.Refresh(const Site: string; Fetcher: TFetcher; AllEntries: boolean);
 var
-  D: TJSONData;
   O: TJSONObject;
-  OldETag, NewETag, SigETag, Body, Address, Query, Signature, Key, Problem, Saved: string;
+  OldETag, NewETag, SigETag, Body, Address, Query, Signature, Key, Served, Problem, Saved: string;
   S, SigText: TStringStream;
   Status: integer;
-  Verified: boolean;
+  HasSaved, Unsigned: boolean;
 
   procedure Note(Kind: TLogKind; const Text: string);
   begin
@@ -1666,9 +1947,9 @@ var
   { The new index cannot be trusted: the saved copy stays, and the reason is raised. }
   procedure Refuse(const Why: string);
   begin
-    if Saved <> '' then
+    if HasSaved then
     begin
-      Parse(Saved, Site);
+      Parse(Saved, Site, Key <> '');
       SayIfStale;
       raise ESignature.CreateFmt(rsSavedIndexUsed, [Why]);
     end;
@@ -1676,52 +1957,52 @@ var
   end;
 
 begin
-  OldETag := '';
-  Saved := '';
-  D := nil;
   Key := SiteKey(Site);
-  if FileExists(CacheFile(Site)) then
+  // A kept key is always checked.  Without one, the site must serve a key
+  // that signs its index, unless it is set to be used without a key.
+  Unsigned := (Key = '') and SiteAllowsUnsigned(Site);
+  Served := '';
+  if (Key = '') and not Unsigned then
   begin
-    D := ReadJSON(CacheFile(Site));
-    if D is TJSONObject then
-    begin
-      OldETag := TJSONObject(D).Get('etag', '');
-      Saved := TJSONObject(D).Get('body', '');
-      // A copy saved before the site was checked, or changed since, is not
-      // used: the index is asked for in full.
-      if not SavedIsSound(Site, TJSONObject(D)) then
-      begin
-        if (TJSONObject(D).Get('signature', '') <> '') and Assigned(OnLogKind) then OnLogKind(lkWarning, Format(rsSavedIndexNotSigned, [Site]));
-        OldETag := '';
-        Saved := '';
-        FreeAndNil(D);
-      end;
-    end;
+    Served := FetchSiteKey(Site, Fetcher, Problem);
+    if Served = '' then raise ESignature.CreateFmt(rsSiteNeedsKey, [Problem, CommandName, Site]);
   end;
+  // The saved copy's ETag is sent only when that copy was checked.
+  HasSaved := ReadSaved(Self, Site, Saved, OldETag, True);
   S := TStringStream.Create('');
   try
     Query := '';
     // The whole index includes entries the site has not reviewed.
     if AllEntries then Query := '?scope=all';
     Address := Site + '/catalog-index.json' + Query;
-    Status := Fetcher.Fetch(Address, OldETag, S, IndexLimit, NewETag);
+    Fetcher.AcceptGzip := True;
+    try
+      Status := Fetcher.Fetch(Address, OldETag, S, IndexLimit, NewETag);
+    finally
+      Fetcher.AcceptGzip := False;
+    end;
     if Status = 304 then
     begin
-      if not (D is TJSONObject) then raise EPkgError.Create(rsNotModifiedWithoutCache);
-      Parse(Saved, Site);
+      if not HasSaved or (OldETag = '') then raise EPkgError.Create(rsNotModifiedWithoutCache);
+      Parse(Saved, Site, Key <> '');
       SayIfStale;
       Exit;
     end;
     if Status <> 200 then raise EPkgError.CreateFmt(rsIndexRequestFailed, [Status]);
-    Body := S.DataString;
-    // The header first; a static copy of the site has the signature beside the index.
+    // The signature is of the bytes before compression.
+    Body := Uncompressed(S.DataString, Fetcher.Header('Content-Encoding'), IndexLimit);
+    // The header first.  A static copy of the site has the signature of
+    // each revision beside the index, named by the revision's ETag.
     Signature := Fetcher.Header('X-Catalog-Signature');
-    if Signature = '' then
+    if (Signature = '') and (BareETag(NewETag) <> '') and not Unsigned then
     begin
       SigText := TStringStream.Create('');
       try
         try
-          if Fetcher.Fetch(Site + '/catalog-index.json.sig' + Query, '', SigText, 4096, SigETag) = 200 then Signature := Trim(SigText.DataString);
+          if Query = '' then Address := Site + '/catalog-index.json.sig?etag=' + URLEncoded(BareETag(NewETag))
+          else
+            Address := Site + '/catalog-index.json.sig' + Query + '&etag=' + URLEncoded(BareETag(NewETag));
+          if Fetcher.Fetch(Address, '', SigText, 4096, SigETag) = 200 then Signature := Trim(SigText.DataString);
         except
           on Exception do Signature := '';
         end;
@@ -1729,35 +2010,35 @@ begin
         SigText.Free;
       end;
     end;
-    if Key = '' then
+    if Unsigned then Note(lkWarning, Format(rsIndexUsedUnsignedAllowed, [Site]))
+    else if Key = '' then
     begin
-      // A site added before indexes were signed: its key is kept now.
-      Key := FetchSiteKey(Site, Fetcher, Problem);
-      if Key = '' then Note(lkWarning, Format(rsIndexUsedUnchecked, [Problem]))
+      // The first key: kept only when it signs this index, and only when no
+      // other program kept one meanwhile.  Then that one decides.
+      if not SignatureMatches(Body, Signature, Served) then Refuse(Format(rsIndexNotSignedByServedKey, [Site, KeyFingerprint(Served)]));
+      Key := KeepFirstKey(Site, Served);
+      if Key = Served then Note(lkSuccess, Format(rsKeptSigningKey, [Site, KeyFingerprint(Key)]))
       else if not SignatureMatches(Body, Signature, Key) then
-        Refuse(Format(rsIndexNotSignedByServedKey, [Site, KeyFingerprint(Key)]))
-      else
-      begin
-        SetSiteKey(Site, Key);
-        Note(lkSuccess, Format(rsKeptSigningKey, [Site, KeyFingerprint(Key)]));
-      end;
+        Refuse(Format(rsIndexSignatureMismatch, [Site, KeyFingerprint(Key)]));
     end
     else if Signature = '' then Refuse(Format(rsIndexSignatureMissing, [Site]))
     else if not SignatureMatches(Body, Signature, Key) then
       Refuse(Format(rsIndexSignatureMismatch, [Site, KeyFingerprint(Key)]));
-    Verified := Key <> '';
-    Parse(Body, Site);
+    try
+      Parse(Body, Site, not Unsigned);
+    except
+      on E: ESignature do Refuse(E.Message);
+    end;
     SayIfStale;
     O := TJSONObject.Create(['etag', NewETag, 'body', Body]);
     try
-      if Verified then O.Add('signature', Signature);
+      if not Unsigned then O.Add('signature', Signature);
       WriteJSON(CacheFile(Site), O);
     finally
       O.Free;
     end;
   finally
     S.Free;
-    D.Free;
   end;
 end;
 

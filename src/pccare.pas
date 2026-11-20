@@ -316,6 +316,11 @@ begin
       for S in Sites do
       begin
         if not SiteIsSecure(S) then Add('sites', S, 'warning', rsSiteNotHttps, rsUseForTestingOnly);
+        // An index is used only with its site's key, unless the site is allowed without one.
+        if SiteKey(S) = '' then
+          if SiteAllowsUnsigned(S) then Add('sites', S, 'warning', rsSiteUsedWithoutKey, '')
+          else
+            Add('sites', S, 'warning', rsSiteHasNoKeyYet, Format(rsRunRefresh, [CommandName]));
         Old := '';
         Text := '';
         if not FileExists(CacheFile(S)) then Add('sites', S, 'warning', rsIndexNeverRead, Format(rsRunRefresh, [CommandName]))

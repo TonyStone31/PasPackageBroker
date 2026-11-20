@@ -16,17 +16,20 @@ type
     destructor Destroy; override;
   end;
 
-  { Whether a site names a home for a package name: none, the home entry
-    carries the package at the version needed, or the home is not in the
-    index (or has no release that new). }
-  THomeState = (hsNone, hsFound, hsMissing);
+  { Whether a site names a home for a package name: none (an index that
+    names no homes), the home entry carries the package at the version
+    needed, the home is not in the index (or has no release that new), the
+    site decided the name has no home, or the site names homes and has not
+    decided about this name yet. }
+  THomeState = (hsNone, hsFound, hsMissing, hsNoHome, hsUndecided);
 
   // How one requirement of a package is met for an installation.
   TRequirementState = (rsPresent, rsCatalog, rsMissing, rsAmbiguous);
 
   { What settled a provider choice: the user named it or chose it before,
-    the site names it the home, the home is not in the index, or the ranking. }
-  TDecidedBy = (dbNone, dbNamed, dbSaved, dbHome, dbHomeMissing, dbRanking);
+    the site names it the home, the home is not in the index, the name has
+    no home, its home is not decided yet, or the ranking. }
+  TDecidedBy = (dbNone, dbNamed, dbSaved, dbHome, dbHomeMissing, dbNoHome, dbUndecided, dbRanking);
 
 { Whether the installation already has Name at Minimum or newer. }
 function Present(Known: TObjectList; const Name, Minimum: string; CompilerOnly: boolean): boolean;
@@ -39,7 +42,9 @@ function RequirementState(Catalog: TCatalog; Known: TObjectList; const Requireme
   SynapsePkg both give synapse. }
 function CoreName(const Name: string): string;
 { The home a site names for Name, Site's first.  HomeKey and HomeSite
-  name it; Home is its package when the catalog has it at Minimum or newer. }
+  name it; Home is its package when the catalog has it at Minimum or newer.
+  Without a home, HomeSite is the site that decided there is none, or that
+  has not decided yet. }
 function HomeState(Catalog: TCatalog; const Name, Minimum, Site: string; out HomeKey, HomeSite: string; out Home: TCatalogPackage): THomeState;
 { The one package that meets a requirement when several entries carry
   it, or nil when none does.  When a site names a home for the package,
@@ -81,10 +86,10 @@ function ChooseNamesake(Candidates: TFPList; const Wanted: string; Build: TBuild
   with package and from: installed (the installation has it), project
   (the wanted entry carries it) or catalog.  One from the catalog also
   has name, key, site, identity, reviewed, others, reason and how (you,
-  saved, ranking), application, and ask when only entries the site has
-  not reviewed or applications carry it and the user has not chosen:
-  then candidates lists those whose own requirements can be met, the
-  ranking's pick first, and unusable the others with their problem. }
+  saved, ranking), application, and ask when the user has to choose:
+  question then says why (home_missing, no_home, undecided, application
+  or unreviewed), candidates lists those whose own requirements can be
+  met, the ranking's pick first, and unusable the others with their problem. }
 function Resolve(Catalog: TCatalog; Wanted: TCatalogEntry; Known: TObjectList; const Only: string = ''; Skipped: TStrings = nil;
   CompilerOnly: boolean = False; Names: TStrings = nil; Build: TBuild = nil; const Widgetset: string = ''; Overrides: TStrings = nil;
   Choices: TJSONArray = nil; Saved: TStrings = nil): TInstallPlan;
@@ -148,7 +153,14 @@ var
 begin
   Home := nil;
   HomeKey := Catalog.HomeOf(Name, Site, HomeSite);
-  if HomeKey = '' then Exit(hsNone);
+  if HomeKey = '' then
+  begin
+    HomeSite := Catalog.NoHomeAt(Name, Site);
+    if HomeSite <> '' then Exit(hsNoHome);
+    HomeSite := Catalog.UndecidedAt(Name, Site);
+    if HomeSite <> '' then Exit(hsUndecided);
+    Exit(hsNone);
+  end;
   Result := hsMissing;
   for I := 0 to Catalog.Entries.Count - 1 do
   begin
@@ -365,10 +377,14 @@ begin
     Result := Ranks[0].P;
     Decided := dbRanking;
     if Homed = hsFound then Decided := dbHome
-    else if Homed = hsMissing then Decided := dbHomeMissing;
+    else if Homed = hsMissing then Decided := dbHomeMissing
+    else if Homed = hsNoHome then Decided := dbNoHome
+    else if Homed = hsUndecided then Decided := dbUndecided;
     // What decided is what set the winner apart from the next best.
     if Homed = hsFound then Reason := rsWhySiteHome
     else if Homed = hsMissing then Reason := Format(rsWhyHomeMissing, [HomeKey])
+    else if Homed = hsNoHome then Reason := rsWhyNoHome
+    else if Homed = hsUndecided then Reason := rsWhyHomeUndecided
     else if Length(Ranks) > 1 then Better(Ranks[0], Ranks[1], Reason)
     else
       Reason := rsWhyNoOtherProject;
@@ -606,8 +622,9 @@ var
     Dep, C: TCatalogPackage;
     J, K, Others: integer;
     SelectedPackage: TCatalogPackage;
-    Why, How, Problem, First, HomeKey, HomeSite: string;
+    Why, How, Problem, First, HomeKey, HomeSite, Cause: string;
     Decided: TDecidedBy;
+    Homed: THomeState;
     Home: TCatalogPackage;
     O: TJSONObject;
     Candidates: TFPList;
@@ -652,11 +669,19 @@ var
             How := 'ranking';
           Candidates := nil;
           Unusable := nil;
-          // Only copies the site has not looked at, or applications, carry it,
-          // or the home the site names is not here: the user picks one of
-          // those whose own requirements can be met.
-          if (How = 'ranking') and (not Dep.Entry.Offered or Dep.Entry.IsApplication or (HomeState(Catalog, R.Name, R.Minimum, Wanted.Site,
-            HomeKey, HomeSite, Home) = hsMissing)) then
+          { The user picks one of those whose own requirements can be met
+            when the home the site names is not here, the site decided the
+            name has no home or has not decided yet, or only applications
+            or copies the site has not looked at carry it.  Cause says which. }
+          Homed := HomeState(Catalog, R.Name, R.Minimum, Wanted.Site, HomeKey, HomeSite, Home);
+          Cause := '';
+          if How = 'ranking' then
+            if Homed = hsMissing then Cause := 'home_missing'
+            else if Homed = hsNoHome then Cause := 'no_home'
+            else if Homed = hsUndecided then Cause := 'undecided'
+            else if Dep.Entry.IsApplication then Cause := 'application'
+            else if not Dep.Entry.Offered then Cause := 'unreviewed';
+          if Cause <> '' then
           begin
             Candidates := TFPList.Create;
             Unusable := TJSONArray.Create;
@@ -693,8 +718,9 @@ var
             O.Add('reason', Why);
             O.Add('how', How);
             O.Add('ask', Candidates <> nil);
+            if Candidates <> nil then O.Add('question', Cause);
             // The home the site names, and whether the pick is a copy of it.
-            if HomeState(Catalog, R.Name, R.Minimum, Wanted.Site, HomeKey, HomeSite, Home) <> hsNone then
+            if Homed in [hsFound, hsMissing] then
             begin
               O.Add('home', HomeKey);
               O.Add('home_site', HomeSite);

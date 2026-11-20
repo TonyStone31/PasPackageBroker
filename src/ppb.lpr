@@ -34,6 +34,8 @@ type
     BuildName, LazarusDir, ConfigDir, PackagesRoot, GivenName, FpcupdeluxeFile, Category: string;
     // --key: the site's signing key, given before it is added.
     GivenKey: string;
+    // --allow-unsigned: the site is used without a signing key.
+    AllowUnsigned: boolean;
     // --kind, and --all-kinds: applications are left out of search otherwise.
     Kind: string;
     AllKinds: boolean;
@@ -151,6 +153,8 @@ type
       else if Token = '--report' then SendReport := True
       else if Token = '--allow-commands' then Options.AllowCommands := True
       else if Token = '--allow-unreviewed' then Options.AllowUnreviewed := True
+      else if Token = '--allow-unsigned' then AllowUnsigned := True
+      else if Token = '--allow-expired' then Options.AllowExpired := True
       else if Token = '--replace-links' then Options.ReplaceLinks := True
       else if Key = '--provider' then
       begin
@@ -207,6 +211,9 @@ type
       raise EUsage.Create(rsKindTakes);
     if AllEntries and not ((Command = 'site') and (Args.Count > 1) and (Args[1] = 'add')) then raise EUsage.Create(rsAllApplies);
     if (GivenKey <> '') and not ((Command = 'site') and (Args.Count > 1) and (Args[1] = 'add')) then raise EUsage.Create(rsKeyApplies);
+    if AllowUnsigned and not ((Command = 'site') and (Args.Count > 1) and (Args[1] = 'add')) then raise EUsage.Create(rsAllowUnsignedApplies);
+    if Options.AllowExpired and not (Installs or ((Command = 'site') and (Args.Count > 1) and (Args[1] = 'add'))) then
+      raise EUsage.Create(rsAllowExpiredApplies);
     if (GivenKey <> '') and not IsSiteKey(GivenKey) then raise EUsage.Create(rsKeyTakes);
     if (GivenName <> '') and not (((Command = 'builds') and (Args.Count > 1) and (Args[1] = 'add')) or ((Command = 'install') and (FromSource <> ''))) then
       raise EUsage.Create(rsNameApplies);
@@ -811,6 +818,8 @@ type
             if SiteKey(S) <> '' then Write('  ', Format(rsSiteKey, [KeyFingerprint(SiteKey(S))]))
             else
               Write('  ', rsSiteNoKey);
+            if SiteAllowsUnsigned(S) then Write('  ', rsSiteUnsignedAllowed);
+            if SiteAllowsExpired(S) then Write('  ', rsSiteExpiredAllowed);
             WriteLn;
           end;
         if JSONOutput then PrintJSON(Data)
@@ -861,10 +870,15 @@ type
           else
           begin
             Token := FetchSiteKey(S, Fetcher, Problem);
-            if Token = '' then WriteLn(Printable(Problem), ' ', rsKeyAskedAgain);
+            if (Token = '') and AllowUnsigned then WriteLn(Printable(Problem), ' ', rsUsedWithoutKey)
+            else if Token = '' then WriteLn(Printable(Problem), ' ', rsKeyAskedAgain);
           end;
           AddSite(S, AllEntries, Token);
+          // Given again with site add, as --all is: left out, they are off.
+          SetSiteAllowsUnsigned(S, AllowUnsigned);
+          SetSiteAllowsExpired(S, Options.AllowExpired);
           if SiteKey(S) <> '' then WriteLn(Format(rsSigningKeyOf, [Printable(S), KeyFingerprint(SiteKey(S))]));
+          if Options.AllowExpired then WriteLn(rsSiteAllowsExpired);
         end
         else
           RemoveSite(S);

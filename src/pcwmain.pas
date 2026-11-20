@@ -1345,11 +1345,13 @@ begin
   else
     Result := Result + ', ' + rswItemCarriesCopy;
   if O.Get('application', False) then Result := Result + ', ' + rswItemApplication;
+  if not O.Get('reviewed', True) then Result := Result + ', ' + rswItemNotReviewed;
   if O.Get('programs', int64(0)) > 0 then Result := Result + ', ' + Counted(O.Get('programs', int64(0)), rswItemContainsOneProgram,
       rswItemContainsPrograms, [O.Get('programs', int64(0))]);
 end;
 
-{ Only projects the site has not reviewed carry a package the step needs:
+{ A package the step needs is not taken without a choice (no home, a home
+  not in the index, only applications or projects not reviewed carry it):
   the user picks one in the row of buttons the step came from.  The
   ranking's pick is first and has the keys.  The answer is kept for the
   installation, and the step starts again. }
@@ -1377,7 +1379,15 @@ begin
     if ChoicesKey(TBuild(FBuilds[I])) = FProviderAsk.Installation then FProviderAsk.Target := TargetText(TBuild(FBuilds[I]));
   Candidates := FProviderAsk.Question.Arrays['candidates'];
   Shown := Min(Candidates.Count, ProviderButtons);
-  if FProviderAsk.Question.Get('application', False) then
+  Words := FProviderAsk.Question.Get('question', 'unreviewed');
+  if Words = 'home_missing' then
+    Words := Format(rswProviderHomeMissing, [Printable(FProviderAsk.Question.Get('package', '')), Printable(FProviderAsk.Question.Get('entry', '')),
+      Printable(FProviderAsk.Question.Get('home', ''))])
+  else if Words = 'no_home' then
+    Words := Format(rswProviderNoHome, [Printable(FProviderAsk.Question.Get('package', '')), Printable(FProviderAsk.Question.Get('entry', ''))])
+  else if Words = 'undecided' then
+    Words := Format(rswProviderUndecided, [Printable(FProviderAsk.Question.Get('package', '')), Printable(FProviderAsk.Question.Get('entry', ''))])
+  else if FProviderAsk.Question.Get('application', False) then
     Words := Format(rswProviderOnlyApps, [Printable(FProviderAsk.Question.Get('package', '')), Printable(FProviderAsk.Question.Get('entry', ''))])
   else
     Words := Format(rswProviderOnlyUnreviewed, [Printable(FProviderAsk.Question.Get('package', '')), Printable(FProviderAsk.Question.Get('entry', ''))]);
@@ -3104,6 +3114,8 @@ var
               if Decided = dbSaved then Note := Note + ', ' + rswReqAsYouChose
               else if Decided = dbHome then Note := Note + ', ' + rswReqItsHome
               else if Decided = dbHomeMissing then Note := Note + ', ' + rswReqHomeMissing
+              else if Decided = dbNoHome then Note := Note + ', ' + rswReqNoHome
+              else if Decided = dbUndecided then Note := Note + ', ' + rswReqHomeUndecided
               else if Dep.Entry.IsApplication then Note := Note + ', ' + rswReqApplicationAsks
               else if not Dep.Entry.Offered then Note := Note + ', ' + rswReqNotReviewedAsks;
               if Dep.Entry.Site <> E.Site then Note := Note + ', ' + rswReqFromOtherSite;

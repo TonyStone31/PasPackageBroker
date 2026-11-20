@@ -14,7 +14,8 @@ index: [CryptoLib4Pascal](https://github.com/Xor-el/CryptoLib4Pascal),
 (MIT license). Clone them beside this folder, or set `CRYPTOLIB4PASCAL`,
 `HASHLIB4PASCAL` and `SIMPLEBASELIB4PASCAL` to their folders. They compile
 into the program: only the units the Ed25519 check uses are built, and
-nothing has to be installed in Lazarus for them.
+nothing has to be installed in Lazarus for them. A release zip carries
+their license texts in its `licenses` folder.
 
 | Compiler | Command line | Window |
 | --- | --- | --- |
@@ -220,6 +221,7 @@ product and command names are too. The script stops when
 ppb site add https://example.org
 ppb site add https://example.org --all
 ppb site add https://example.org --key <base64 public key>
+ppb site add http://192.168.1.20:8080 --allow-unsigned
 ppb site list
 ppb site remove https://example.org
 ppb site token https://example.org <token>
@@ -242,6 +244,7 @@ ppb install repo --lazarus /path/to/lazarus --config /path/to/config --compile
 ppb install repo --build my-build --compile --allow-commands --report
 ppb install repo --build my-build --install-ide
 ppb install repo --build my-build --allow-unreviewed
+ppb install repo --build my-build --allow-expired
 ppb install repo --build my-build --replace-links
 ppb install repo --build my-build --provider laz_synapse=github.com/owner/synapse
 ppb install github.com/owner/repo --build my-build
@@ -320,8 +323,10 @@ it. `ppb providers` lists what is kept for an installation, `ppb providers
 forget <package>` takes one back, and in the window "Ask again" under the
 requirement on the About page does the same. In an update the question
 names the installation it is for, and the answer is kept for that one. `--provider` can be given more
-than once. `--allow-unreviewed` takes the first in the order and the log
-says which and why. The JSON plan lists each requirement under
+than once. When only projects the site has not reviewed carry it,
+`--allow-unreviewed` takes the first in the order and the log says which
+and why. It allows projects that are not reviewed, nothing more: the
+questions about a home below are not answered by it. The JSON plan lists each requirement under
 `requirements`, those from the catalog under `provider_choices`, and the
 open questions under `provider_questions`.
 
@@ -343,7 +348,11 @@ kept from before, still comes first. When the home is not in the index
 you have (the whole index is not read, or the home has no release that
 new), the copies are offered in the question above and none is taken by
 itself. A home the site has not reviewed is asked about like any other
-project, with the home as the only choice. Names without a home are
+project, with the home as the only choice. A name the site decided has no
+home (`nohome` in its index), and a name the site has not decided about
+yet (in neither `homes` nor `nohome` of an index that names homes), is
+never met by itself either: you choose the project, reviewed or not. An
+index that names no homes at all is read as before, and its names are
 chosen as described here. `ppb show` and the About page mark a package
 file that is a copy and name its home ("a copy: its home is
 github.com/owner/repo"), and a package name that several projects carry
@@ -670,6 +679,11 @@ questions are asked before that happens. `--yes` answers none of them.
 - A requirement that only projects the site has not reviewed carry is not
   met by itself: you choose the project, once for each installation.
   `--provider` names it, `--allow-unreviewed` takes the first in the order.
+  A requirement whose home is not in the index, that has no home, or whose
+  home is not decided is not met by itself either; only `--provider` or an
+  answer settles it.
+- Nothing new is installed from an index past its expiry time.
+  `--allow-expired` goes on with a warning.
 - Before lazbuild compiles, every package file in the downloaded archive is
   read, not only the ones the index lists. A build command, a compiler
   program of its own and build macros (which can add any compiler option)
@@ -777,24 +791,43 @@ nothing is asked of the site then. In the window the Sites dialog shows
 the fingerprint of a site you add and keeps the key when you press OK.
 `site list` shows the fingerprint of each kept key.
 
+An index is used only with the signature of the site's key. A site whose
+key could not be read when it was added is asked for it again at the
+next `refresh`; the key it serves is kept only when it signs the index
+that comes with it, and only when no other program kept a key for the
+site meanwhile. Until a key is kept, the site's index is not used, and a
+saved copy of it is not used or sent as an ETag. A local or private
+catalog without a key can be allowed with `site add <url>
+--allow-unsigned`, or "Use without a signing key" in the Sites dialog: its
+index is then read without a check, with a line that says so at every
+refresh. The setting is off for a new site, and a kept key is always
+checked.
+
 Every index the site sends is checked against the kept key: the signature
 comes in the `X-Catalog-Signature` header, or, for a static copy of a
-site, in `catalog-index.json.sig` beside the index. When the signature is
-missing or does not match, the saved index stays in use, `refresh` says
-that the site's signature does not match the key kept for it and exits
-1, and nothing new from that index is installed. The other sites are read
-as usual. Archives are always checked against the SHA-256 in the index
-that was checked, so they can come from anywhere. The saved copy keeps its
-signature too: a saved index changed on this computer is not used, and the
-next refresh reads the whole index again.
+site, in `catalog-index.json.sig?etag=<the index's ETag>`, the signature of
+that revision. When the signature is missing or does not match, the new
+index is refused, `refresh` says so and exits 1, and the saved index, which
+was checked when it was saved, stays in use for installs. The other sites
+are read as usual. An index may come compressed with gzip; it is unpacked
+first, to at most 32 MB, and the signature is checked over the unpacked
+bytes. The release lists the site sends for `versions`, `install
+name@tag` and older releases carry the same signature, and nothing of one
+is used without it. Archives are always checked against the SHA-256 of a
+checked index or release list, so they can come from anywhere. The saved
+copy keeps its signature too: a saved index changed on this computer is
+not used, and the next refresh reads the whole index again.
 
-An index carries the time it expires. A used index past that time is
-called stale in the log: the site has not signed a newer one, or
-something holds it back. A site added before indexes were signed has its
-key fetched and kept at the next `refresh`, which says so once with the
-fingerprint. A site that serves no key yet is read without a check, with a
-line that says so at every refresh. A key change is not taken by itself:
-remove the site and add it again with the new key.
+An index carries the time it expires, and a signed index without a valid
+one is refused. An index past that time is called stale in the log when it
+is read or loaded, and it is still shown, but nothing new is installed
+from it until a fresh one is read: the site has not signed a newer one, or
+something holds it back. `--allow-expired` (install, update, portfolio
+install) goes on knowingly with a warning; `site add <url>
+--allow-expired`, or "Install from its index after it has expired" in the
+Sites dialog, keeps that for a site. Given again with `site add`, as
+`--all` is, these settings are set as given. A key change is not taken by
+itself: remove the site and add it again with the new key.
 
 ## Archives from the site or the code host
 

@@ -126,11 +126,21 @@ resourcestring
   rsInvalidCache = 'Invalid cache';
   rsSavedIndexNotSigned = 'The saved index of %s does not carry the signature of the key kept for it, so it is not used. It is read again in full at the next refresh.';
   rsIndexStale = 'The index of %s is stale: its time ran out. The site has not signed a newer one, or something on the way holds it back.';
-  rsSavedIndexUsed = '%s The saved index is used, and nothing new is installed from that site.';
+  rsSavedIndexUsed = '%s The new index was refused. The saved index, checked when it was saved, stays in use for installs.';
+  rsSavedIndexLeftOut = 'The saved index is not used.';
+  rsIndexWithoutExpiry = 'The index from %s has no valid expiry time ("expires"), so it is refused.';
+  // The problem, the command name, the site.
+  rsSiteNeedsKey = '%s An index is used only with the signature of its site''s key. A local or private catalog without a key can be allowed in ' +
+    'the site''s settings (Sites in the window, or "%s site add %s --allow-unsigned").';
+  rsIndexUsedUnsignedAllowed = 'The index of %s is used without a signature check: its settings allow the site without a signing key.';
+  rsAnswerSignatureMismatch = 'The %s answer from %s does not carry the signature of the key kept for it (%s), so nothing of it is used.';
+  rsAnswerWithoutKey = 'No signing key is kept for %1:s, so its %0:s answer cannot be checked and is not used. A refresh asks for the key.';
+  rsCompressedAnswerBroken = 'The site sent a compressed answer that cannot be unpacked.';
+  rsUnpackedAnswerTooLarge = 'The site sent a compressed answer that unpacks to more than the size cap.';
+  rsAnswerEncodingUnknown = 'The site sent an answer in an encoding this program does not read: %s';
   rsNothingListedFromSite = '%s Nothing from that site is listed.';
   rsNotModifiedWithoutCache = 'Server returned 304 without a cached index';
   rsIndexRequestFailed = 'Index request failed: HTTP %d';
-  rsIndexUsedUnchecked = '%s Its index is used without a check.';
   rsIndexNotSignedByServedKey = 'The index from %s does not carry the signature of the key it serves (%s), so the key is not kept.';
   rsKeptSigningKey = 'Kept the signing key of %s: %s. Every index it sends from now on must be signed with this key.';
   rsIndexSignatureMissing = 'The signature of the index from %s does not match the key kept for it: the site sent no signature.';
@@ -160,6 +170,8 @@ resourcestring
   rsWhyYouChoseIt = 'you chose it before';
   rsWhySiteHome = 'the site names it the package''s home';
   rsWhyHomeMissing = 'the site names %s its home, and the index here does not have it';
+  rsWhyNoHome = 'the site decided the package has no home';
+  rsWhyHomeUndecided = 'the site has not decided which project is the package''s home';
   rsWhyNoOtherProject = 'no other project carries it';
   rsWhyFirstUsable = 'it is the first in the usual order whose own requirements can be met';
   rsWhyOnlyReviewed = 'it is reviewed and the others are not';
@@ -290,6 +302,8 @@ resourcestring
   rsNoSiteConfigured = 'No catalog site is configured.';
   rsAddSiteWith = 'Add one with: %s site add <url>';
   rsSiteNotHttps = 'The site is not https.';
+  rsSiteUsedWithoutKey = 'Its index is used without a signature check: its settings allow it without a signing key.';
+  rsSiteHasNoKeyYet = 'No signing key is kept for it, so its index is not used until a refresh keeps the key it serves.';
   rsUseForTestingOnly = 'Use it for testing only.';
   rsIndexNeverRead = 'Its index was never read.';
   rsRunRefresh = 'Run: %s refresh';
@@ -364,6 +378,8 @@ resourcestring
     'Recorded %s (%s), the first in the usual order. Check that it is the one you want.';
   rsRecordedUnreviewed = 'Requirement %s: only projects their site has not reviewed carry it. ' +
     'Recorded %s (%s), the first in the usual order; installing the portfolio asks before it is fetched.';
+  rsRecordedWithoutHome = 'Requirement %s: recorded %s (%s), the first in the usual order, because %s. Check that it is the one you want: ' +
+    'the portfolio installs it without asking.';
   rsRecordedFromOneOther = 'Requirement %s: recorded from %s (%s); 1 other project carries a copy';
   rsRecordedFromOthers = 'Requirement %s: recorded from %s (%s); %d other projects carry a copy';
   rsWithdrawnNotRecorded = 'Release %s of %s was withdrawn by its site: %s It was not recorded.';
@@ -405,6 +421,7 @@ resourcestring
   rsNoSitesConfigured = 'No sites configured. Use %s.';
   rsGetWithSavedETag = 'GET %s with the ETag of the saved copy';
   rsGetNoSavedCopy = 'GET %s, no saved copy yet';
+  rsGetSavedNotChecked = 'GET %s in full: the saved copy is not checked against a kept key';
   rsBlockedWhileLazbuild = '%s blocked a program while lazbuild worked on %s: it may carry malware.';
   rsLazbuildFailedWith = 'lazbuild failed with exit code %d: %s';
   rsLazbuildFailedOutput = 'lazbuild failed with exit code %d:%s%s';
@@ -461,6 +478,15 @@ resourcestring
   rsOnlyAppsCarryNothingFetched = 'Only applications carry %s, which %s needs, and their package files are mostly copies of other projects''. ' +
     'Nothing was fetched or linked. The projects:%s';
   rsOnlyUnreviewedCarryNothingFetched = 'Only projects their site has not reviewed carry %s, which %s needs. Nothing was fetched or linked. The projects:%s';
+  rsRequirementHomeMissingAsk = 'Requirement %s: the site names %s its home, and the index here does not have it. An install asks which copy to take:%s';
+  rsRequirementNoHomeAsk = 'Requirement %s: the site decided it has no home, so no project is taken by itself. An install asks which one to take:%s';
+  rsRequirementUndecidedAsk = 'Requirement %s: the site has not decided which project is its home. An install asks which one to take:%s';
+  rsHomeMissingNothingFetched = 'The site names %s the home of %s, which %s needs, and the index here does not have it. No copy is taken without your ' +
+    'choice. Nothing was fetched or linked. The projects that carry a copy:%s';
+  rsNoHomeNothingFetched = 'The site decided that %s, which %s needs, has no home, so no project is taken without your choice. Nothing was fetched ' +
+    'or linked. The projects:%s';
+  rsHomeUndecidedNothingFetched = 'The site has not decided which project is the home of %s, which %s needs, so none is taken without your choice. ' +
+    'Nothing was fetched or linked. The projects:%s';
   rsNameOneProvider = 'Name one with %s, for example %s. The choice is kept for this installation.';
   rsNameOneProviderOrFirst = 'Name one with %s, for example %s, or take the first with %s. The choice is kept for this installation.';
   rsChooseOneOfThem = 'Choose one of them.';
@@ -488,6 +514,12 @@ resourcestring
   rsWithdrawnRefusedWhenRun = 'Refused when run: release %s of %s was withdrawn by its site (%s).';
   rsWithdrawnNothingInstalled = 'Release %s of %s was withdrawn by its site: %s Nothing was installed.';
   rsRefreshOrSeeVersions = 'Run %s and install again for a newer release, or see: %s';
+  // %0:s is the project, %1:s the site.
+  rsExpiredInstalledAnyway = 'Warning: the index of %1:s that offers %0:s is past its expiry time. Installed because that was allowed.';
+  rsExpiredRefusedWhenRun = 'Refused when run: the index of %1:s that offers %0:s is past its expiry time.';
+  rsExpiredNothingInstalled = 'The index of %s is past its expiry time, so %s is not installed from it. Nothing was installed.';
+  rsRefreshOrAllowExpired = 'Run %s for a fresh index, or go on knowingly with %s.';
+  rsExpiredRefreshOrAllow = 'Refresh for a fresh index, or allow the site''s expired index in Sites.';
   rsNothingToDo = 'Nothing to do: every package of the plan stays as it is.';
   rsUseUnpacked = 'Use %s, which is unpacked in %s';
   rsDownloadCheckUnpack = 'Download %s (%d bytes), check its SHA-256 %s, unpack it into %s';
@@ -551,17 +583,19 @@ resourcestring
   rsHelpUsage = 'Usage: %s <command> [options]';
   // The command list of --help.  The commands and options stay in English; %s is the portfolio file name.
   rsHelpCommands =
-    '  site add <url> [--all] [--key <base64>] | site list | site remove <url>'#10 + '  site token <url> <token>   (a token of - is read from standard input)'#10 +
-    '  refresh | search <words> | show <name>'#10 + '  search [<words>] --works | --untested | --fails [--build <name> | --fpc]'#10 +
-    '  search [<words>] --category <name>'#10 + '  search [<words>] --kind <package|library|application|other|unknown> | --all-kinds'#10 +
-    '  builds | builds add --lazarus <dir> [--config <dir>] [--name <text>]'#10 + '  builds add --fpcupdeluxe <ini file> [--name <text>]'#10 +
-    '  builds remove <name>'#10 + '  list [--build <name> | --fpc]'#10 + '  install <name> [--build <name> | --fpc] [--compile] [--install-ide]'#10 +
-    '          [--allow-commands] [--allow-unreviewed] [--widgetset <name>] [--report]'#10 + '          [--replace-links] [--provider <package>=<key>]...'#10 +
-    '  install <name>@<tag or start of commit> [the options of install]'#10 + '  install --from <zip address | zip file | folder> [--name <text>] [--package <name>]...'#10 +
-    '          [--allow-unlisted] [--build <name> | --fpc] [--compile]'#10 + '  versions <name> | which <unit> | audit'#10 +
-    '  outdated | update [<name>] | remove <name> [--build <name> | --fpc]'#10 + '  hold <name> | unhold <name> | rollback <name> [--build <name> | --fpc]'#10 +
+    '  site add <url> [--all] [--key <base64>] [--allow-unsigned] [--allow-expired] | site list | site remove <url>'#10 +
+    '  site token <url> <token>   (a token of - is read from standard input)'#10 + '  refresh | search <words> | show <name>'#10 +
+    '  search [<words>] --works | --untested | --fails [--build <name> | --fpc]'#10 + '  search [<words>] --category <name>'#10 +
+    '  search [<words>] --kind <package|library|application|other|unknown> | --all-kinds'#10 + '  builds | builds add --lazarus <dir> [--config <dir>] [--name <text>]'#10 +
+    '  builds add --fpcupdeluxe <ini file> [--name <text>]'#10 + '  builds remove <name>'#10 + '  list [--build <name> | --fpc]'#10 +
+    '  install <name> [--build <name> | --fpc] [--compile] [--install-ide]'#10 +
+    '          [--allow-commands] [--allow-unreviewed] [--allow-expired] [--widgetset <name>] [--report]'#10 +
+    '          [--replace-links] [--provider <package>=<key>]...'#10 + '  install <name>@<tag or start of commit> [the options of install]'#10 +
+    '  install --from <zip address | zip file | folder> [--name <text>] [--package <name>]...'#10 + '          [--allow-unlisted] [--build <name> | --fpc] [--compile]'#10 +
+    '  versions <name> | which <unit> | audit'#10 + '  outdated | update [<name>] | remove <name> [--build <name> | --fpc]'#10 +
+    '  hold <name> | unhold <name> | rollback <name> [--build <name> | --fpc]'#10 +
     '  portfolio init | portfolio add <name>[@<tag or commit>] | portfolio check [--build <name> | --fpc]'#10 +
-    '  portfolio install [--build <name> | --fpc] [--compile] [--allow-withdrawn]'#10 +
+    '  portfolio install [--build <name> | --fpc] [--compile] [--allow-withdrawn] [--allow-expired]'#10 +
     '  portfolio save [--build <name> | --fpc]   (all: [--file <path>], %s here when left out. save --file - prints it)'#10 +
     '  clean [--all-versions] | doctor | config [count-installs on|off|ask]'#10 +
     '  providers [--build <name> | --fpc] | providers forget <package> [--build <name> | --fpc]'#10 + '  report';
@@ -593,6 +627,10 @@ resourcestring
   rsKindTakes = '--kind takes package, library, application, other or unknown';
   rsAllApplies = '--all applies to site add';
   rsKeyApplies = '--key applies to site add';
+  rsAllowUnsignedApplies = '--allow-unsigned applies to site add';
+  rsAllowExpiredApplies = '--allow-expired applies to install, update, portfolio install and site add';
+  rsUsedWithoutKey = 'Its index is used without a signature check, as --allow-unsigned allows.';
+  rsSiteAllowsExpired = 'Installs from its index go on after the index expires, as --allow-expired allows.';
   rsKeyTakes = '--key takes the base64 text of the site''s 32-byte public key';
   rsNameApplies = '--name applies to builds add and to install --from';
   rsFpcupdeluxeApplies = '--fpcupdeluxe applies to builds add';
@@ -669,6 +707,8 @@ resourcestring
   rsSiteAllEntries = '(all entries)';
   rsSiteTokenStored = '(token stored)';
   rsSiteKey = 'key %s';
+  rsSiteUnsignedAllowed = '(allowed without a key)';
+  rsSiteExpiredAllowed = '(expired index allowed)';
   rsSiteNoKey = '(no signing key kept)';
   rsTokenEmpty = 'The token is empty';
   rsTokenHasSpace = 'The token holds a space or control character';
@@ -677,7 +717,7 @@ resourcestring
   rsTokenStored = 'The API token for %s is stored in %s';
   rsUnknownSiteCommand = 'Unknown site command';
   rsDrySaveSites = 'Save site list: %s';
-  rsKeyAskedAgain = 'The key is asked for again at the next refresh.';
+  rsKeyAskedAgain = 'The key is asked for again at the next refresh. Until the site serves one, its index is not used.';
   rsSigningKeyOf = 'Signing key of %s: %s';
   rsDrySaveIniBuild = 'Save the build named by %s in %s';
   rsAddedBuild = 'Added %s';

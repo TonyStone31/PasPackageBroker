@@ -77,10 +77,15 @@ resourcestring
   rswItemNamedForPackage = 'named for the package';
   rswItemCarriesCopy = 'carries a copy';
   rswItemApplication = 'an application';
+  rswItemNotReviewed = 'not reviewed';
   rswItemContainsOneProgram = 'contains 1 program file';
   rswItemContainsPrograms = 'contains %d program files';
   rswProviderOnlyApps = 'Only applications carry %s, which %s needs. Their package files are mostly copies of other projects''.';
   rswProviderOnlyUnreviewed = 'Only projects the site has not reviewed carry %s, which %s needs.';
+  // The package, the project that needs it, and for the first the home's key.
+  rswProviderHomeMissing = 'The site names %2:s the home of %0:s, which %1:s needs, and the index here does not have it. These projects carry a copy.';
+  rswProviderNoHome = 'The site decided that %s, which %s needs, has no home, so no project is taken without your choice.';
+  rswProviderUndecided = 'The site has not decided which project is the home of %s, which %s needs, so none is taken without your choice.';
   rswProviderWhichOne = 'Which one should %s take it from? The choice is kept for that installation.';
   rswProviderOneMore = '1 more project carries it, listed in the log.';
   rswProviderMore = '%d more projects carry it, listed in the log.';
@@ -209,6 +214,8 @@ resourcestring
   rswReqAsYouChose = 'as you chose';
   rswReqItsHome = 'its home';
   rswReqHomeMissing = 'a copy: its home is not in the index, so an install asks which project to take';
+  rswReqNoHome = 'the site decided the package has no home, so an install asks which project to take';
+  rswReqHomeUndecided = 'its home is not decided yet, so an install asks which project to take';
   rswReqApplicationAsks = 'an application: an install asks which project to take';
   rswReqNotReviewedAsks = 'not reviewed yet: an install asks which project to take';
   rswReqFromOtherSite = 'from another site';
@@ -474,8 +481,8 @@ resourcestring
   rswTypedTextCleaned = 'A path in your home folder or a token was taken out of what you typed. Look again and press Send.';
 
   // pcwSites
-  rswKeyAskedAgain = 'The key is asked for again at the next refresh.';
-  rswNoSigningKeyYet = 'No signing key is kept for this site yet. It is fetched and kept at the next refresh.';
+  rswKeyAskedAgain = 'The key is asked for again at the next refresh. Until the site serves one, its index is not used.';
+  rswNoSigningKeyYet = 'No signing key is kept for this site yet. It is fetched and kept at the next refresh; until then its index is not used.';
   rswSigningKeyChecked = 'Signing key: %s. Every index of this site is checked against it.';
   rswSigningKeyCompare = 'Signing key: %s. Compare it with the one the site publishes. It is kept when you press OK, ' + 'and every index of this site is checked against it.';
   rswNotHttpsTesting = 'This site is not https. Use it for testing only.';

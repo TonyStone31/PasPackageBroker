@@ -40,6 +40,7 @@ function DecodeBase64Exact(const Text: string; Size: integer): TBytes;
 var
   Clean, Decoded: string;
   C: char;
+  P: integer;
 begin
   Result := nil;
   Clean := Trim(Text);
@@ -47,7 +48,14 @@ begin
     if not (C in ['A'..'Z', 'a'..'z', '0'..'9', '+', '/', '=']) then Exit;
   // Base64 of Size bytes is this long, padding included.
   if Length(Clean) <> ((Size + 2) div 3) * 4 then Exit;
-  Decoded := DecodeStringBase64(Clean, True);
+  // Padding only at the end, and a text the decoder refuses is no key either.
+  P := Pos('=', Clean);
+  if (P > 0) and ((P < Length(Clean) - 1) or (Clean[Length(Clean)] <> '=')) then Exit;
+  try
+    Decoded := DecodeStringBase64(Clean, True);
+  except
+    on Exception do Exit;
+  end;
   if Length(Decoded) <> Size then Exit;
   SetLength(Result, Size);
   Move(Decoded[1], Result[0], Size);

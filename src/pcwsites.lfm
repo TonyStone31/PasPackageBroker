@@ -2,8 +2,8 @@ object PcwSitesForm: TPcwSitesForm
   Left = 10
   Top = 10
   Width = 580
-  Height = 680
-  Constraints.MinHeight = 680
+  Height = 736
+  Constraints.MinHeight = 736
   Constraints.MinWidth = 580
   SessionProperties = 'Height;Width'
   Caption = 'Catalog sites'
@@ -94,18 +94,40 @@ object PcwSitesForm: TPcwSitesForm
     ParentFont = False
     WordWrap = True
   end
+  object UnsignedCheck: TCheckBox
+    AnchorSideTop.Control = KeyLabel
+    AnchorSideTop.Side = asrBottom
+    Left = 16
+    Top = 238
+    BorderSpacing.Top = 4
+    Caption = 'Use without a signing key (a local or private catalog)'
+    Hint = 'Off by default. A site that serves no signing key is refused, because its index cannot be checked. Check this only for a catalog of your own. A key kept for the site is always checked.'
+    OnChange = UnsignedChange
+    TabOrder = 4
+  end
+  object ExpiredCheck: TCheckBox
+    AnchorSideTop.Control = UnsignedCheck
+    AnchorSideTop.Side = asrBottom
+    Left = 16
+    Top = 266
+    BorderSpacing.Top = 4
+    Caption = 'Install from its index after it has expired'
+    Hint = 'An index carries the time it expires. After that it is still shown, but nothing new is installed from it until a fresh one is read. Check this to go on knowingly, for example while the site cannot be reached.'
+    OnChange = ExpiredChange
+    TabOrder = 5
+  end
   object AllCheck: TCheckBox
     Left = 16
-    Top = 264
+    Top = 320
     Anchors = [akLeft, akBottom]
     Caption = 'Also list packages not reviewed yet'
     Hint = 'A site looks at a package before it offers it. With this checked you also get the packages the selected site lists and has not looked at yet. On for a new site while few packages are reviewed.'
     OnChange = AllChange
-    TabOrder = 4
+    TabOrder = 6
   end
   object AllNote: TLabel
     Left = 40
-    Top = 290
+    Top = 346
     Anchors = [akLeft, akRight, akBottom]
     Width = 524
     Height = 36
@@ -118,14 +140,14 @@ object PcwSitesForm: TPcwSitesForm
   end
   object TokenLabel: TLabel
     Left = 16
-    Top = 338
+    Top = 394
     Anchors = [akLeft, akBottom]
     Caption = 'API token for sending build reports'
     FocusControl = TokenEdit
   end
   object TokenEdit: TEdit
     Left = 16
-    Top = 362
+    Top = 418
     Anchors = [akLeft, akRight, akBottom]
     Width = 548
     Height = 28
@@ -133,11 +155,11 @@ object PcwSitesForm: TPcwSitesForm
     PasswordChar = '*'
     Hint = 'Your own token from the selected site. You get it on that site, in your account there. Leave it empty to send nothing.'
     OnChange = TokenChange
-    TabOrder = 5
+    TabOrder = 7
   end
   object TokenNote: TLabel
     Left = 16
-    Top = 402
+    Top = 458
     Anchors = [akLeft, akRight, akBottom]
     Width = 548
     Height = 54
@@ -150,14 +172,14 @@ object PcwSitesForm: TPcwSitesForm
   end
   object CountLabel: TLabel
     Left = 16
-    Top = 468
+    Top = 524
     Anchors = [akLeft, akBottom]
     Caption = 'Counting installs for a package''s popularity'
     FocusControl = CountCombo
   end
   object CountCombo: TComboBox
     Left = 16
-    Top = 492
+    Top = 548
     Anchors = [akLeft, akBottom]
     Width = 340
     Height = 32
@@ -168,11 +190,11 @@ object PcwSitesForm: TPcwSitesForm
       'Do not count'
     )
     Style = csDropDownList
-    TabOrder = 6
+    TabOrder = 8
   end
   object CountNote: TLabel
     Left = 16
-    Top = 532
+    Top = 588
     Anchors = [akLeft, akRight, akBottom]
     Width = 548
     Height = 36
@@ -185,16 +207,16 @@ object PcwSitesForm: TPcwSitesForm
   end
   object OfferLogCheck: TCheckBox
     Left = 16
-    Top = 574
+    Top = 630
     Anchors = [akLeft, akRight, akBottom]
     Width = 548
     Caption = 'After a step fails, offer to send its log to the site'
     Hint = 'The log is shown to you before anything is sent, and you can cut what you do not want to send.'
-    TabOrder = 7
+    TabOrder = 9
   end
   object ErrorLabel: TLabel
     Left = 16
-    Top = 602
+    Top = 658
     Anchors = [akLeft, akRight, akBottom]
     Width = 548
     Height = 20
@@ -205,36 +227,36 @@ object PcwSitesForm: TPcwSitesForm
   end
   object CheckButton: TButton
     Left = 16
-    Top = 632
+    Top = 688
     Anchors = [akLeft, akBottom]
     Width = 140
     Height = 32
     Caption = 'Check setup...'
     Hint = 'Looks at this program''s folders, sites and installations and says what is in order. Closes this dialog without storing changes.'
     ModalResult = 4
-    TabOrder = 8
+    TabOrder = 10
   end
   object OKButton: TButton
     Left = 364
-    Top = 632
+    Top = 688
     Anchors = [akRight, akBottom]
     Width = 96
     Height = 32
     Caption = 'OK'
     Default = True
-    TabOrder = 9
+    TabOrder = 11
     OnClick = OKClick
   end
   object CancelButton: TButton
     Left = 468
-    Top = 632
+    Top = 688
     Anchors = [akRight, akBottom]
     Width = 96
     Height = 32
     Cancel = True
     Caption = 'Cancel'
     ModalResult = 2
-    TabOrder = 10
+    TabOrder = 12
   end
   object SitesGeometry: TIniPropStorage
     StoredValues = <>

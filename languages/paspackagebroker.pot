@@ -28,6 +28,14 @@ msgstr ""
 msgid "--allow-commands, --allow-unreviewed, --widgetset and --report apply to install, update and portfolio install"
 msgstr ""
 
+#: pcstrings.rsallowexpiredapplies
+msgid "--allow-expired applies to install, update, portfolio install and site add"
+msgstr ""
+
+#: pcstrings.rsallowunsignedapplies
+msgid "--allow-unsigned applies to site add"
+msgstr ""
+
 #: pcstrings.rsallowwithdrawnapplies
 msgid "--allow-withdrawn applies to portfolio install"
 msgstr ""
@@ -65,6 +73,11 @@ msgstr ""
 msgid "Another %s is changing the settings. Try again. Lock: %s"
 msgstr ""
 
+#: pcstrings.rsanswerencodingunknown
+#, object-pascal-format
+msgid "The site sent an answer in an encoding this program does not read: %s"
+msgstr ""
+
 #: pcstrings.rsanswerlinenotreviewed
 #, object-pascal-format
 msgid "  %s  %s  %d stars  not reviewed  [%s]"
@@ -73,6 +86,16 @@ msgstr ""
 #: pcstrings.rsanswerlinereviewed
 #, object-pascal-format
 msgid "  %s  %s  %d stars  reviewed  [%s]"
+msgstr ""
+
+#: pcstrings.rsanswersignaturemismatch
+#, object-pascal-format
+msgid "The %s answer from %s does not carry the signature of the key kept for it (%s), so nothing of it is used."
+msgstr ""
+
+#: pcstrings.rsanswerwithoutkey
+#, object-pascal-format
+msgid "No signing key is kept for %1:s, so its %0:s answer cannot be checked and is not used. A refresh asks for the key."
 msgstr ""
 
 #: pcstrings.rsantivirusother
@@ -439,6 +462,10 @@ msgstr ""
 msgid "Compiler version not known until it is used."
 msgstr ""
 
+#: pcstrings.rscompressedanswerbroken
+msgid "The site sent a compressed answer that cannot be unpacked."
+msgstr ""
+
 #: pcstrings.rsconfigfoldernotthere
 #, object-pascal-format
 msgid "Its config folder %s is not there yet."
@@ -657,6 +684,25 @@ msgstr ""
 msgid "Expanded ZIP size exceeds declared size"
 msgstr ""
 
+#: pcstrings.rsexpiredinstalledanyway
+#, object-pascal-format
+msgid "Warning: the index of %1:s that offers %0:s is past its expiry time. Installed because that was allowed."
+msgstr ""
+
+#: pcstrings.rsexpirednothinginstalled
+#, object-pascal-format
+msgid "The index of %s is past its expiry time, so %s is not installed from it. Nothing was installed."
+msgstr ""
+
+#: pcstrings.rsexpiredrefreshorallow
+msgid "Refresh for a fresh index, or allow the site's expired index in Sites."
+msgstr ""
+
+#: pcstrings.rsexpiredrefusedwhenrun
+#, object-pascal-format
+msgid "Refused when run: the index of %1:s that offers %0:s is past its expiry time."
+msgstr ""
+
 #: pcstrings.rsextractionfolderexists
 msgid "Extraction folder already exists"
 msgstr ""
@@ -843,6 +889,11 @@ msgstr ""
 msgid "GET %s, no saved copy yet"
 msgstr ""
 
+#: pcstrings.rsgetsavednotchecked
+#, object-pascal-format
+msgid "GET %s in full: the saved copy is not checked against a kept key"
+msgstr ""
+
 #: pcstrings.rsgetwithsavedetag
 #, object-pascal-format
 msgid "GET %s with the ETag of the saved copy"
@@ -865,7 +916,7 @@ msgstr ""
 #: pcstrings.rshelpcommands
 #, object-pascal-format
 msgid ""
-"  site add <url> [--all] [--key <base64>] | site list | site remove <url>\n"
+"  site add <url> [--all] [--key <base64>] [--allow-unsigned] [--allow-expired] | site list | site remove <url>\n"
 "  site token <url> <token>   (a token of - is read from standard input)\n"
 "  refresh | search <words> | show <name>\n"
 "  search [<words>] --works | --untested | --fails [--build <name> | --fpc]\n"
@@ -876,7 +927,7 @@ msgid ""
 "  builds remove <name>\n"
 "  list [--build <name> | --fpc]\n"
 "  install <name> [--build <name> | --fpc] [--compile] [--install-ide]\n"
-"          [--allow-commands] [--allow-unreviewed] [--widgetset <name>] [--report]\n"
+"          [--allow-commands] [--allow-unreviewed] [--allow-expired] [--widgetset <name>] [--report]\n"
 "          [--replace-links] [--provider <package>=<key>]...\n"
 "  install <name>@<tag or start of commit> [the options of install]\n"
 "  install --from <zip address | zip file | folder> [--name <text>] [--package <name>]...\n"
@@ -885,7 +936,7 @@ msgid ""
 "  outdated | update [<name>] | remove <name> [--build <name> | --fpc]\n"
 "  hold <name> | unhold <name> | rollback <name> [--build <name> | --fpc]\n"
 "  portfolio init | portfolio add <name>[@<tag or commit>] | portfolio check [--build <name> | --fpc]\n"
-"  portfolio install [--build <name> | --fpc] [--compile] [--allow-withdrawn]\n"
+"  portfolio install [--build <name> | --fpc] [--compile] [--allow-withdrawn] [--allow-expired]\n"
 "  portfolio save [--build <name> | --fpc]   (all: [--file <path>], %s here when left out. save --file - prints it)\n"
 "  clean [--all-versions] | doctor | config [count-installs on|off|ask]\n"
 "  providers [--build <name> | --fpc] | providers forget <package> [--build <name> | --fpc]\n"
@@ -906,6 +957,16 @@ msgstr ""
 
 #: pcstrings.rsholdtokeepupdateall
 msgid "Hold it to keep Update all from moving it forward again."
+msgstr ""
+
+#: pcstrings.rshomemissingnothingfetched
+#, object-pascal-format
+msgid "The site names %s the home of %s, which %s needs, and the index here does not have it. No copy is taken without your choice. Nothing was fetched or linked. The projects that carry a copy:%s"
+msgstr ""
+
+#: pcstrings.rshomeundecidednothingfetched
+#, object-pascal-format
+msgid "The site has not decided which project is the home of %s, which %s needs, so none is taken without your choice. Nothing was fetched or linked. The projects:%s"
 msgstr ""
 
 #: pcstrings.rsiderebuildcanceled
@@ -962,9 +1023,14 @@ msgstr ""
 msgid "The index of %s is stale: its time ran out. The site has not signed a newer one, or something on the way holds it back."
 msgstr ""
 
-#: pcstrings.rsindexusedunchecked
+#: pcstrings.rsindexusedunsignedallowed
 #, object-pascal-format
-msgid "%s Its index is used without a check."
+msgid "The index of %s is used without a signature check: its settings allow the site without a signing key."
+msgstr ""
+
+#: pcstrings.rsindexwithoutexpiry
+#, object-pascal-format
+msgid "The index from %s has no valid expiry time (\"expires\"), so it is refused."
 msgstr ""
 
 #: pcstrings.rsinstalledis
@@ -1132,7 +1198,7 @@ msgstr ""
 
 #: pcstrings.rskeyaskedagain
 msgctxt "pcstrings.rskeyaskedagain"
-msgid "The key is asked for again at the next refresh."
+msgid "The key is asked for again at the next refresh. Until the site serves one, its index is not used."
 msgstr ""
 
 #: pcstrings.rskeytakes
@@ -1419,6 +1485,11 @@ msgstr ""
 #: pcstrings.rsnoentrywithkeycarries
 #, object-pascal-format
 msgid "No entry with the key %s carries %s at %s or newer."
+msgstr ""
+
+#: pcstrings.rsnohomenothingfetched
+#, object-pascal-format
+msgid "The site decided that %s, which %s needs, has no home, so no project is taken without your choice. Nothing was fetched or linked. The projects:%s"
 msgstr ""
 
 #: pcstrings.rsnoinstallablepackages
@@ -1931,6 +2002,16 @@ msgstr ""
 msgid "Requirement %s: only projects their site has not reviewed carry it. Recorded %s (%s), the first in the usual order; installing the portfolio asks before it is fetched."
 msgstr ""
 
+#: pcstrings.rsrecordedwithouthome
+#, object-pascal-format
+msgid "Requirement %s: recorded %s (%s), the first in the usual order, because %s. Check that it is the one you want: the portfolio installs it without asking."
+msgstr ""
+
+#: pcstrings.rsrefreshorallowexpired
+#, object-pascal-format
+msgid "Run %s for a fresh index, or go on knowingly with %s."
+msgstr ""
+
 #: pcstrings.rsrefreshorseeversions
 #, object-pascal-format
 msgid "Run %s and install again for a newer release, or see: %s"
@@ -2159,6 +2240,16 @@ msgstr ""
 msgid "Requirement %s: from %s (%s), not reviewed by its site; %d other projects carry a copy."
 msgstr ""
 
+#: pcstrings.rsrequirementhomemissingask
+#, object-pascal-format
+msgid "Requirement %s: the site names %s its home, and the index here does not have it. An install asks which copy to take:%s"
+msgstr ""
+
+#: pcstrings.rsrequirementnohomeask
+#, object-pascal-format
+msgid "Requirement %s: the site decided it has no home, so no project is taken by itself. An install asks which one to take:%s"
+msgstr ""
+
 #: pcstrings.rsrequirementnotoffered
 #, object-pascal-format
 msgid "Requirement %s: %s (%s) is not offered, as %s"
@@ -2182,6 +2273,11 @@ msgstr ""
 #: pcstrings.rsrequirementtakingfirst
 #, object-pascal-format
 msgid "Requirement %s: only projects their site has not reviewed carry it. Taking %s (%s), the first in the usual order because %s, since packages that are not reviewed are allowed%s."
+msgstr ""
+
+#: pcstrings.rsrequirementundecidedask
+#, object-pascal-format
+msgid "Requirement %s: the site has not decided which project is its home. An install asks which one to take:%s"
 msgstr ""
 
 #: pcstrings.rsrequirementyouchose
@@ -2249,6 +2345,10 @@ msgstr ""
 msgid "Two sites use the same key here: put the site in front, \"%s\"."
 msgstr ""
 
+#: pcstrings.rssavedindexleftout
+msgid "The saved index is not used."
+msgstr ""
+
 #: pcstrings.rssavedindexnotsigned
 #, object-pascal-format
 msgid "The saved index of %s does not carry the signature of the key kept for it, so it is not used. It is read again in full at the next refresh."
@@ -2256,7 +2356,7 @@ msgstr ""
 
 #: pcstrings.rssavedindexused
 #, object-pascal-format
-msgid "%s The saved index is used, and nothing new is installed from that site."
+msgid "%s The new index was refused. The saved index, checked when it was saved, stays in use for installs."
 msgstr ""
 
 #: pcstrings.rssaveremainingusers
@@ -2421,6 +2521,10 @@ msgstr ""
 msgid "(all entries)"
 msgstr ""
 
+#: pcstrings.rssiteallowsexpired
+msgid "Installs from its index go on after the index expires, as --allow-expired allows."
+msgstr ""
+
 #: pcstrings.rssiteansweredhttp
 #, object-pascal-format
 msgid "The site answered HTTP %d for its index."
@@ -2447,6 +2551,14 @@ msgstr ""
 msgid "The site's copy of %s could not be had (%s). Fetching %s from its code host instead."
 msgstr ""
 
+#: pcstrings.rssiteexpiredallowed
+msgid "(expired index allowed)"
+msgstr ""
+
+#: pcstrings.rssitehasnokeyyet
+msgid "No signing key is kept for it, so its index is not used until a refresh keeps the key it serves."
+msgstr ""
+
 #: pcstrings.rssiteindexformat
 #, object-pascal-format
 msgid "The site sends index format %d. This program reads format 1."
@@ -2459,6 +2571,11 @@ msgstr ""
 
 #: pcstrings.rssitemustbehttpurl
 msgid "Site must be an HTTP or HTTPS URL without a query or fragment"
+msgstr ""
+
+#: pcstrings.rssiteneedskey
+#, object-pascal-format
+msgid "%s An index is used only with the signature of its site's key. A local or private catalog without a key can be allowed in the site's settings (Sites in the window, or \"%s site add %s --allow-unsigned\")."
 msgstr ""
 
 #: pcstrings.rssitenokey
@@ -2480,6 +2597,14 @@ msgstr ""
 #: pcstrings.rssiteunreachable
 #, object-pascal-format
 msgid "The site cannot be reached: %s"
+msgstr ""
+
+#: pcstrings.rssiteunsignedallowed
+msgid "(allowed without a key)"
+msgstr ""
+
+#: pcstrings.rssiteusedwithoutkey
+msgid "Its index is used without a signature check: its settings allow it without a signing key."
 msgstr ""
 
 #: pcstrings.rssitewordsstatus
@@ -2725,6 +2850,10 @@ msgstr ""
 msgid "Unmatched quote in launch arguments"
 msgstr ""
 
+#: pcstrings.rsunpackedanswertoolarge
+msgid "The site sent a compressed answer that unpacks to more than the size cap."
+msgstr ""
+
 #: pcstrings.rsunpackedsizediffers
 #, object-pascal-format
 msgid "An unpacked file has %d bytes where the archive says %d: %s. The archive may be damaged, or another program changed the file."
@@ -2761,6 +2890,10 @@ msgstr ""
 
 #: pcstrings.rsusebuildorlazarus
 msgid "Use --build or --lazarus"
+msgstr ""
+
+#: pcstrings.rsusedwithoutkey
+msgid "Its index is used without a signature check, as --allow-unsigned allows."
 msgstr ""
 
 #: pcstrings.rsusefortestingonly
@@ -2843,6 +2976,10 @@ msgstr ""
 msgid "the site names %s its home, and the index here does not have it"
 msgstr ""
 
+#: pcstrings.rswhyhomeundecided
+msgid "the site has not decided which project is the package's home"
+msgstr ""
+
 #: pcstrings.rswhymoststars
 msgid "it has the most stars"
 msgstr ""
@@ -2861,6 +2998,10 @@ msgstr ""
 
 #: pcstrings.rswhynamedforpackage
 msgid "the project is named for the package"
+msgstr ""
+
+#: pcstrings.rswhynohome
+msgid "the site decided the package has no home"
 msgstr ""
 
 #: pcstrings.rswhynootherproject
@@ -3798,6 +3939,11 @@ msgctxt "pcwstrings.rswitemnamedforpackage"
 msgid "named for the package"
 msgstr ""
 
+#: pcwstrings.rswitemnotreviewed
+msgctxt "pcwstrings.rswitemnotreviewed"
+msgid "not reviewed"
+msgstr ""
+
 #: pcwstrings.rswitemnottestedhere
 msgid "not tested with it"
 msgstr ""
@@ -3816,7 +3962,7 @@ msgstr ""
 
 #: pcwstrings.rswkeyaskedagain
 msgctxt "pcwstrings.rswkeyaskedagain"
-msgid "The key is asked for again at the next refresh."
+msgid "The key is asked for again at the next refresh. Until the site serves one, its index is not used."
 msgstr ""
 
 #: pcwstrings.rswkeyonsite
@@ -4016,7 +4162,7 @@ msgid "No report matches %s yet."
 msgstr ""
 
 #: pcwstrings.rswnosigningkeyyet
-msgid "No signing key is kept for this site yet. It is fetched and kept at the next refresh."
+msgid "No signing key is kept for this site yet. It is fetched and kept at the next refresh; until then its index is not used."
 msgstr ""
 
 #: pcwstrings.rswnotag
@@ -4402,9 +4548,19 @@ msgstr ""
 msgid "Portfolio of %s written to %s"
 msgstr ""
 
+#: pcwstrings.rswproviderhomemissing
+#, object-pascal-format
+msgid "The site names %2:s the home of %0:s, which %1:s needs, and the index here does not have it. These projects carry a copy."
+msgstr ""
+
 #: pcwstrings.rswprovidermore
 #, object-pascal-format
 msgid "%d more projects carry it, listed in the log."
+msgstr ""
+
+#: pcwstrings.rswprovidernohome
+#, object-pascal-format
+msgid "The site decided that %s, which %s needs, has no home, so no project is taken without your choice."
 msgstr ""
 
 #: pcwstrings.rswprovideronemore
@@ -4419,6 +4575,11 @@ msgstr ""
 #: pcwstrings.rswprovideronlyunreviewed
 #, object-pascal-format
 msgid "Only projects the site has not reviewed carry %s, which %s needs."
+msgstr ""
+
+#: pcwstrings.rswproviderundecided
+#, object-pascal-format
+msgid "The site has not decided which project is the home of %s, which %s needs, so none is taken without your choice."
 msgstr ""
 
 #: pcwstrings.rswproviderwhichone
@@ -4603,6 +4764,10 @@ msgstr ""
 msgid "a copy: its home is not in the index, so an install asks which project to take"
 msgstr ""
 
+#: pcwstrings.rswreqhomeundecided
+msgid "its home is not decided yet, so an install asks which project to take"
+msgstr ""
+
 #: pcwstrings.rswreqin
 #, object-pascal-format
 msgid "in %s"
@@ -4619,6 +4784,10 @@ msgstr ""
 
 #: pcwstrings.rswreqmissing
 msgid "missing: not in the catalog"
+msgstr ""
+
+#: pcwstrings.rswreqnohome
+msgid "the site decided the package has no home, so an install asks which project to take"
 msgstr ""
 
 #: pcwstrings.rswreqnotreviewedasks
@@ -5790,6 +5959,14 @@ msgstr ""
 msgid "A count tells the site that a release was installed once more. Nothing about you is sent or kept."
 msgstr ""
 
+#: tpcwsitesform.expiredcheck.caption
+msgid "Install from its index after it has expired"
+msgstr ""
+
+#: tpcwsitesform.expiredcheck.hint
+msgid "An index carries the time it expires. After that it is still shown, but nothing new is installed from it until a fresh one is read. Check this to go on knowingly, for example while the site cannot be reached."
+msgstr ""
+
 #: tpcwsitesform.offerlogcheck.caption
 msgid "After a step fails, offer to send its log to the site"
 msgstr ""
@@ -5825,4 +6002,12 @@ msgstr ""
 
 #: tpcwsitesform.tokennote.caption
 msgid "Reports are sent only when you press \"Send build reports\". The token is kept in your settings file, which only you can read."
+msgstr ""
+
+#: tpcwsitesform.unsignedcheck.caption
+msgid "Use without a signing key (a local or private catalog)"
+msgstr ""
+
+#: tpcwsitesform.unsignedcheck.hint
+msgid "Off by default. A site that serves no signing key is refused, because its index cannot be checked. Check this only for a catalog of your own. A key kept for the site is always checked."
 msgstr ""

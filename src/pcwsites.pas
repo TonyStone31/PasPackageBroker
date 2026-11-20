@@ -21,13 +21,15 @@ type
     // The signing key: the one kept, or the one the site sent when it was
     // added here.  Problem says why there is none.
     Key, Problem: string;
+    // Used without a signing key; new installs after its index expired.
+    Unsigned, Expired: boolean;
   end;
 
   TPcwSitesForm = class(TForm)
     AddButton, CancelButton, CheckButton, OKButton, RemoveButton: TButton;
     CountCombo: TComboBox;
     AddressEdit, TokenEdit: TEdit;
-    AllCheck, OfferLogCheck: TCheckBox;
+    AllCheck, ExpiredCheck, OfferLogCheck, UnsignedCheck: TCheckBox;
     SiteList: TListBox;
     AllNote, AuthorsLink, CountLabel, CountNote, ErrorLabel, KeyLabel, SitesLabel, TokenLabel, TokenNote: TLabel;
     SitesGeometry: TIniPropStorage;
@@ -39,6 +41,8 @@ type
     procedure RemoveClick(Sender: TObject);
     procedure SiteClick(Sender: TObject);
     procedure AllChange(Sender: TObject);
+    procedure ExpiredChange(Sender: TObject);
+    procedure UnsignedChange(Sender: TObject);
     procedure TokenChange(Sender: TObject);
     procedure OKClick(Sender: TObject);
   private
@@ -100,6 +104,8 @@ begin
       FSites[I].Token := SiteToken(Sites[I]);
       FSites[I].Key := SiteKey(Sites[I]);
       FSites[I].Problem := '';
+      FSites[I].Unsigned := SiteAllowsUnsigned(Sites[I]);
+      FSites[I].Expired := SiteAllowsExpired(Sites[I]);
       SiteList.Items.Add(Sites[I]);
     end;
   finally
@@ -147,6 +153,11 @@ begin
     TokenLabel.Enabled := N >= 0;
     TokenEdit.Enabled := N >= 0;
     AllCheck.Checked := (N >= 0) and FSites[N].All;
+    // A kept key is always checked: the box is for a site without one.
+    UnsignedCheck.Enabled := (N >= 0) and (FSites[N].Key = '');
+    UnsignedCheck.Checked := (N >= 0) and FSites[N].Unsigned;
+    ExpiredCheck.Enabled := N >= 0;
+    ExpiredCheck.Checked := (N >= 0) and FSites[N].Expired;
     if N >= 0 then TokenEdit.Text := FSites[N].Token
     else
       TokenEdit.Text := '';
@@ -206,6 +217,8 @@ begin
     FSites[N].Token := '';
     FSites[N].Key := SiteKey(Address);
     FSites[N].Problem := '';
+    FSites[N].Unsigned := False;
+    FSites[N].Expired := False;
     // The key is asked for now, so its fingerprint can be compared before it is kept.
     if FSites[N].Key = '' then
     begin
@@ -275,6 +288,18 @@ begin
   FSites[SiteList.ItemIndex].All := AllCheck.Checked;
 end;
 
+procedure TPcwSitesForm.UnsignedChange(Sender: TObject);
+begin
+  if FUpdating or (SiteList.ItemIndex < 0) then Exit;
+  FSites[SiteList.ItemIndex].Unsigned := UnsignedCheck.Checked;
+end;
+
+procedure TPcwSitesForm.ExpiredChange(Sender: TObject);
+begin
+  if FUpdating or (SiteList.ItemIndex < 0) then Exit;
+  FSites[SiteList.ItemIndex].Expired := ExpiredCheck.Checked;
+end;
+
 procedure TPcwSitesForm.TokenChange(Sender: TObject);
 begin
   if FUpdating or (SiteList.ItemIndex < 0) then Exit;
@@ -323,12 +348,16 @@ begin
             SetSiteWantsAll(FRemoved[I], False);
             if SiteToken(FRemoved[I]) <> '' then SetSiteToken(FRemoved[I], '');
             if SiteKey(FRemoved[I]) <> '' then SetSiteKey(FRemoved[I], '');
+            SetSiteAllowsUnsigned(FRemoved[I], False);
+            SetSiteAllowsExpired(FRemoved[I], False);
           end;
         for I := 0 to High(FSites) do
         begin
           if SiteWantsAll(FSites[I].Address) <> FSites[I].All then SetSiteWantsAll(FSites[I].Address, FSites[I].All);
           if SiteToken(FSites[I].Address) <> FSites[I].Token then SetSiteToken(FSites[I].Address, FSites[I].Token);
           if (FSites[I].Key <> '') and (SiteKey(FSites[I].Address) = '') then SetSiteKey(FSites[I].Address, FSites[I].Key);
+          if SiteAllowsUnsigned(FSites[I].Address) <> FSites[I].Unsigned then SetSiteAllowsUnsigned(FSites[I].Address, FSites[I].Unsigned);
+          if SiteAllowsExpired(FSites[I].Address) <> FSites[I].Expired then SetSiteAllowsExpired(FSites[I].Address, FSites[I].Expired);
         end;
       finally
         UnlockState;

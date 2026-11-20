@@ -231,6 +231,7 @@ var
     Dep: TCatalogPackage;
     K, Others: integer;
     Why: string;
+    Decided: TDecidedBy;
   begin
     if Seen.IndexOf(P) >= 0 then Exit;
     Seen.Add(P);
@@ -242,9 +243,11 @@ var
           Dep := TCatalogPackage(P.Entry.Packages[K]);
       if Dep = nil then
       begin
-        Dep := ChooseProvider(Engine.Catalog, R.Name, R.Minimum, P.Entry.Site, nil, '', nil, Others, Why);
+        Dep := ChooseProvider(Engine.Catalog, R.Name, R.Minimum, P.Entry.Site, nil, '', nil, Others, Why, Decided);
         // A copy nobody reviewed is recorded as ranked; installing the portfolio asks before it is fetched.
-        if (Dep <> nil) and Dep.Entry.IsApplication then
+        if (Dep <> nil) and (Decided in [dbHomeMissing, dbNoHome, dbUndecided]) then
+          Engine.LogAs(lkWarning, Format(rsRecordedWithoutHome, [R.Name, Dep.Entry.Name, Dep.Entry.Key, Why]))
+        else if (Dep <> nil) and Dep.Entry.IsApplication then
           Engine.LogAs(lkWarning, Format(rsRecordedApplication, [R.Name, Dep.Entry.Name, Dep.Entry.Key]))
         else if (Dep <> nil) and not Dep.Entry.Offered then
           Engine.LogAs(lkWarning, Format(rsRecordedUnreviewed, [R.Name, Dep.Entry.Name, Dep.Entry.Key]))

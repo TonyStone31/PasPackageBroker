@@ -21,6 +21,8 @@ type
     AllowUnreviewed: boolean;
     // Lets a release in that its site withdrew.  Only an install from a portfolio offers this.
     AllowWithdrawn: boolean;
+    // Lets new installs come from an index past its expiry time.
+    AllowExpired: boolean;
     // Lets a package in that comes from no catalog.
     AllowUnlisted: boolean;
     // The caller already asked about the wanted entry itself.
@@ -483,8 +485,9 @@ begin
     begin
       Address := S + '/catalog-index.json';
       if SiteWantsAll(S) then Address := Address + '?scope=all';
-      // One request a site.  The saved copy's ETag lets the site answer that nothing changed.
-      if FileExists(CacheFile(S)) then LogAs(lkCommand, Format(rsGetWithSavedETag, [Address]))
+      // One request a site.  The saved copy's ETag, once that copy was checked, lets the site answer that nothing changed.
+      if Catalog.SavedETag(S) <> '' then LogAs(lkCommand, Format(rsGetWithSavedETag, [Address]))
+      else if FileExists(CacheFile(S)) then LogAs(lkCommand, Format(rsGetSavedNotChecked, [Address]))
       else
         LogAs(lkCommand, Format(rsGetNoSavedCopy, [Address]));
       // A site whose index is refused does not keep the others from being read.
@@ -918,7 +921,7 @@ var
   I, J: integer;
   O, C, Item: TJSONObject;
   Candidates: TJSONArray;
-  Package, List, Chosen, Words, Tested: string;
+  Package, List, Chosen, Words, Tested, Cause: string;
   Known: boolean;
 begin
   Again := False;
@@ -928,6 +931,7 @@ begin
     if not O.Get('ask', False) then Continue;
     Package := O.Get('package', '');
     Candidates := O.Arrays['candidates'];
+    Cause := O.Get('question', 'unreviewed');
     // Those ranked before the pick whose own requirements cannot be met.
     if O.Find('unusable') is TJSONArray then
       for J := 0 to O.Arrays['unusable'].Count - 1 do
@@ -935,8 +939,9 @@ begin
         C := O.Arrays['unusable'].Objects[J];
         Log(Format(rsRequirementNotOffered, [Package, C.Get('name', ''), C.Get('key', ''), C.Get('problem', '')]));
       end;
-    // Applications carry copies: their own permission does not cover them.
-    if Options.AllowUnreviewed and not O.Get('application', False) then
+    // The permission covers projects not reviewed, nothing else: not an
+    // application's copies, and not a copy taken in place of a home.
+    if Options.AllowUnreviewed and (Cause = 'unreviewed') then
     begin
       LogAs(lkWarning, Format(rsRequirementTakingFirst, [Package, O.Get('name', ''), O.Get('key', ''), O.Get('reason', ''), Hint(' (--allow-unreviewed)')]));
       Continue;
@@ -966,16 +971,23 @@ begin
     if Options.DryRun then
     begin
       if FPlan <> nil then FPlan.Arrays['provider_questions'].Add(O.Clone);
-      if O.Get('application', False) then LogAs(lkWarning, Format(rsRequirementOnlyAppsAsk, [Package, List]))
+      if Cause = 'home_missing' then LogAs(lkWarning, Format(rsRequirementHomeMissingAsk, [Package, O.Get('home', ''), List]))
+      else if Cause = 'no_home' then LogAs(lkWarning, Format(rsRequirementNoHomeAsk, [Package, List]))
+      else if Cause = 'undecided' then LogAs(lkWarning, Format(rsRequirementUndecidedAsk, [Package, List]))
+      else if Cause = 'application' then LogAs(lkWarning, Format(rsRequirementOnlyAppsAsk, [Package, List]))
       else
         LogAs(lkWarning, Format(rsRequirementOnlyUnreviewedAsk, [Package, List]));
       Continue;
     end;
     if not Assigned(OnChooseProvider) then
     begin
-      if O.Get('application', False) then
+      if Cause <> 'unreviewed' then
       begin
-        Words := Format(rsOnlyAppsCarryNothingFetched, [Package, E.Name, List]);
+        if Cause = 'home_missing' then Words := Format(rsHomeMissingNothingFetched, [O.Get('home', ''), Package, E.Name, List])
+        else if Cause = 'no_home' then Words := Format(rsNoHomeNothingFetched, [Package, E.Name, List])
+        else if Cause = 'undecided' then Words := Format(rsHomeUndecidedNothingFetched, [Package, E.Name, List])
+        else
+          Words := Format(rsOnlyAppsCarryNothingFetched, [Package, E.Name, List]);
         Tested := Format(rsNameOneProvider, ['--provider ' + Package + '=<key>', '--provider ' + Package + '=' + Candidates.Objects[0].Get('key', '')]);
       end
       else
@@ -988,7 +1000,7 @@ begin
     end;
     // The installation goes with the question: an update asks for each installation in turn.
     Item := TJSONObject.Create(['package', Package, 'entry', E.Name, 'entry_identity', E.Identity, 'installation', ProviderKey(Build),
-      'application', O.Get('application', False), 'candidates', Candidates.Clone]);
+      'application', O.Get('application', False), 'question', Cause, 'home', O.Get('home', ''), 'candidates', Candidates.Clone]);
     try
       if not OnChooseProvider(Item, Chosen) then
         raise EPkgError.CreateFmt(rsNoProjectChosen, [Package]);
@@ -1215,9 +1227,21 @@ begin
       if Options.AllowWithdrawn then LogAs(lkWarning, Format(rsWithdrawnInstalledAnyway, [Entry.Tag, Entry.Name, WithoutStop(Note)]))
       else if Options.DryRun then LogAs(lkWarning, Format(rsWithdrawnRefusedWhenRun, [Entry.Tag, Entry.Name, WithoutStop(Note)]))
       else
-        raise EPkgError.Create(Format(rsWithdrawnNothingInstalled, [Entry.Tag, Entry.Name, WithStop(Note)]) + Hint(' ' +
-          Format(rsRefreshOrSeeVersions, ['refresh', CommandName + ' versions ' + Entry.Name])));
+        raise EPkgError.Create(Format(rsWithdrawnNothingInstalled, [Entry.Tag, Entry.Name, WithStop(Note)]) +
+          Hint(' ' + Format(rsRefreshOrSeeVersions, ['refresh', CommandName + ' versions ' + Entry.Name])));
     end;
+  end;
+  // Nothing new comes from an index past its time, unless that is allowed.
+  for I := 0 to Plan.Entries.Count - 1 do
+  begin
+    Entry := TCatalogEntry(Plan.Entries[I]);
+    if (Entry.Site = UnlistedSite) or not Catalog.IsStale(Entry.Site) then Continue;
+    if FPlan <> nil then FPlan.Arrays['expired'].Add(TJSONObject.Create(['name', Entry.Name, 'site', Entry.Site, 'key', Entry.Key]));
+    if Options.AllowExpired or SiteAllowsExpired(Entry.Site) then LogAs(lkWarning, Format(rsExpiredInstalledAnyway, [Entry.Name, Entry.Site]))
+    else if Options.DryRun then LogAs(lkWarning, Format(rsExpiredRefusedWhenRun, [Entry.Name, Entry.Site]))
+    else
+      raise EPkgError.Create(Format(rsExpiredNothingInstalled, [Entry.Site, Entry.Name]) + Hint(' ' + Format(rsRefreshOrAllowExpired,
+        [CommandName + ' refresh', '--allow-expired']), ' ' + rsExpiredRefreshOrAllow));
   end;
   if Plan.Packages.Count = 0 then
   begin
@@ -1332,7 +1356,8 @@ begin
   OnLogKind := nil;
   OnLog := nil;
   FPlan := TJSONObject.Create(['entry', E.Identity, 'entries', TJSONArray.Create, 'packages', TJSONArray.Create, 'commands', TJSONArray.Create,
-    'withdrawn', TJSONArray.Create, 'replaces_link', TJSONArray.Create, 'provider_choices', TJSONArray.Create, 'provider_questions', TJSONArray.Create]);
+    'withdrawn', TJSONArray.Create, 'expired', TJSONArray.Create, 'replaces_link', TJSONArray.Create, 'provider_choices', TJSONArray.Create,
+    'provider_questions', TJSONArray.Create]);
   try
     try
       if Build <> nil then FPlan.Add('build', Build.ID)
