@@ -600,7 +600,7 @@ end;
 
 function TPackageStore.FetchEntry(E: TCatalogEntry): string;
 var
-  Temp, Stage, ETag: string;
+  Temp, Stage, ETag, Problem: string;
   Stream: THandleStream;
   Status: integer;
   Data: TJSONData;
@@ -630,7 +630,28 @@ begin
   Stage := Temp + '.stage';
   try
     try
-      Status := Fetcher.Fetch(E.ZipURL, '', Stream, E.Size, ETag);
+      // The site's copy first.  When it is not there or cannot be reached,
+      // the code host's archive; the size and the SHA-256 are checked the same.
+      Problem := '';
+      Status := 0;
+      try
+        Status := Fetcher.Fetch(E.ZipURL, '', Stream, E.Size, ETag);
+        if Status = 404 then Problem := 'HTTP 404';
+      except
+        on X: EPkgError do raise;
+        on X: Exception do Problem := X.Message;
+      end;
+      if (Problem <> '') and (E.Upstream <> '') and (E.Upstream <> E.ZipURL) then
+      begin
+        LogAs(lkWarning, Format('The site''s copy of %s could not be had (%s). Fetching %s from its code host instead.', [E.Name, Problem, E.Upstream]));
+        Stream.Size := 0;
+        Stream.Position := 0;
+        Status := Fetcher.Fetch(E.Upstream, '', Stream, E.Size, ETag);
+      end
+      else if Problem <> '' then
+        if Status = 404 then raise EPkgError.CreateFmt('Archive request failed: HTTP %d', [Status])
+        else
+          raise EPkgError.Create('The archive of ' + E.Name + ' could not be fetched: ' + Problem);
       if Status <> 200 then raise EPkgError.CreateFmt('Archive request failed: HTTP %d', [Status]);
       if Stream.Size <> E.Size then raise EPkgError.Create('Archive size mismatch for ' + E.Name);
     finally

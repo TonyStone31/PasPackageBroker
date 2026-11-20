@@ -50,9 +50,10 @@ if [[ ! -f paspackagebroker.rc || "$list" != "$(cat paspackagebroker.rc)" ]]; th
 fi
 
 # The program links paspackagebroker.res, the compiled form of that list.  It is
-# kept in the repository, so a stock FPC 3.2 builds the window as it is.
-# The resource compiler that reads a .rc file came with FPC 3.3.1: when
-# one is here, paspackagebroker.res is made again after a change.
+# kept in the repository, so a compiler that cannot turn a .rc file into a
+# resource itself (FPC 3.2.4 has no -FF) builds the window as it is.  fpcres
+# reads .rc files (FPC 3.2.2 has that too): when one is found,
+# paspackagebroker.res is made again after a change.
 stale=
 if [[ ! -f paspackagebroker.res || paspackagebroker.rc -nt paspackagebroker.res ]]; then
   stale=yes
@@ -74,10 +75,15 @@ if [[ -n "$stale" ]]; then
   else
     find . -maxdepth 1 -name paspackagebroker.res.new -delete
     if [[ ! -f paspackagebroker.res ]]; then
-      echo "paspackagebroker.res is missing and no fpcres that reads paspackagebroker.rc was found (it comes with FPC 3.3.1). Set FPCRES." >&2
+      echo "paspackagebroker.res is missing and no fpcres was found on PATH or beside \$FPC. Set FPCRES." >&2
       exit 1
     fi
-    echo "Note: a picture, VERSION or the list changed, and no fpcres that reads paspackagebroker.rc was found (it comes with FPC 3.3.1)." >&2
+    # A release never carries old pictures or an old version.
+    if [[ -n "${RELEASE:-}" ]]; then
+      echo "A picture, VERSION or the list changed, and no fpcres was found to make paspackagebroker.res again. Set FPCRES." >&2
+      exit 1
+    fi
+    echo "Note: a picture, VERSION or the list changed, and no fpcres was found on PATH or beside \$FPC." >&2
     echo "The program is built with the paspackagebroker.res that is here. Set FPCRES to make it again." >&2
   fi
 fi

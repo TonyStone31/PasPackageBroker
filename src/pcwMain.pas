@@ -984,8 +984,8 @@ begin
   QueueNoticeChanged;
 end;
 
-{ A question that answers a button stands under that button's row, where
-  the eyes are.  What no button asked for goes across the top. }
+{ A question about a button's step is shown in place of that button's row.
+  A notice tied to no button is shown in the bar at the top. }
 function TPcwMainForm.BarFor(const Key: string): TInfoBar;
 begin
   if (Key = 'install') or (Key = 'count') or (Key = 'include') then Result := DetailBar
@@ -3025,6 +3025,13 @@ var
     if Note <> '' then Inc(Result, Wrapped(X, Result, Right - X, 1, 'By ' + Note, Muted));
     Note := WithoutAddresses(P.Description);
     if Note <> '' then Inc(Result, Wrapped(X, Result, Right - X, 3, Note, Fore));
+    // A copy of a package another project is the home of.
+    if P.Home = phCopy then
+      if P.HomeKey <> '' then
+        Inc(Result, Wrapped(X, Result, Right - X, 2, 'A copy. The site names ' + P.HomeKey +
+          ' the home of this package: other packages that need it get it from there.', Muted))
+      else
+        Inc(Result, Wrapped(X, Result, Right - X, 2, 'A copy of a package another project is the home of.', Muted));
     Inc(Result, Scale96ToFont(4));
     if Length(P.Requires) = 0 then
     begin
@@ -3069,6 +3076,8 @@ var
               Note := 'will be fetched with ' + Dep.Entry.Name;
               if Others > 0 then Note := Note + ' (' + OthersText(Others) + ')';
               if Why = 'you chose it before' then Note := Note + ', as you chose'
+              else if Why = 'the site names it the package''s home' then Note := Note + ', its home'
+              else if Pos('the index here does not have it', Why) > 0 then Note := Note + ', a copy: its home is not in the index, so an install asks which project to take'
               else if Dep.Entry.IsApplication then Note := Note + ', an application: an install asks which project to take'
               else if not Dep.Entry.Offered then Note := Note + ', not reviewed yet: an install asks which project to take';
               if Dep.Entry.Site <> E.Site then Note := Note + ', from another site';

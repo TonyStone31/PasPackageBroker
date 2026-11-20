@@ -13,6 +13,7 @@ uses
   pcResolve,
   pcEngine,
   pcPortfolio,
+  pcSign,
   pcCare;
 
 type
@@ -25,6 +26,8 @@ type
     JSONOutput, FPCOnly, Yes, AllEntries, SendReport, Tested: boolean;
     Wanted: TTestedState;
     BuildName, LazarusDir, ConfigDir, PackagesRoot, GivenName, FpcupdeluxeFile, Category: string;
+    // --key: the site's signing key, given before it is added.
+    GivenKey: string;
     // --kind, and --all-kinds: applications are left out of search otherwise.
     Kind: string;
     AllKinds: boolean;
@@ -71,7 +74,7 @@ type
   begin
     WriteLn(ProductName, ' ', ProductVersion);
     WriteLn('Usage: ', CommandName, ' <command> [options]');
-    WriteLn('  site add <url> [--all] | site list | site remove <url>');
+    WriteLn('  site add <url> [--all] [--key <base64>] | site list | site remove <url>');
     WriteLn('  site token <url> <token>   (a token of - is read from standard input)');
     WriteLn('  refresh | search <words> | show <name>');
     WriteLn('  search [<words>] --works | --untested | --fails [--build <name> | --fpc]');
@@ -146,6 +149,7 @@ type
       else if Key = '--file' then PortfolioFile := TakeValue
       else if Key = '--package' then PackageNames.Add(TakeValue)
       else if Key = '--category' then Category := TakeValue
+      else if Key = '--key' then GivenKey := TakeValue
       else if Key = '--kind' then Kind := LowerCase(TakeValue)
       else if Token = '--all-kinds' then AllKinds := True
       else if Token = '--all-versions' then AllVersions := True
@@ -222,6 +226,8 @@ type
     if (Kind <> '') and (Pos(' ' + Kind + ' ', ' package library application other unknown ') = 0) then
       raise EUsage.Create('--kind takes package, library, application, other or unknown');
     if AllEntries and not ((Command = 'site') and (Args.Count > 1) and (Args[1] = 'add')) then raise EUsage.Create('--all applies to site add');
+    if (GivenKey <> '') and not ((Command = 'site') and (Args.Count > 1) and (Args[1] = 'add')) then raise EUsage.Create('--key applies to site add');
+    if (GivenKey <> '') and not IsSiteKey(GivenKey) then raise EUsage.Create('--key takes the base64 text of the site''s 32-byte public key');
     if (GivenName <> '') and not (((Command = 'builds') and (Args.Count > 1) and (Args[1] = 'add')) or ((Command = 'install') and (FromSource <> ''))) then
       raise EUsage.Create('--name applies to builds add and to install --from');
     if (FpcupdeluxeFile <> '') and not ((Command = 'builds') and (Args.Count > 1) and (Args[1] = 'add')) then
@@ -799,7 +805,7 @@ type
   procedure TCommandLine.SiteCommand;
   var
     Sites: TStringList;
-    S, Token: string;
+    S, Token, Problem: string;
     N: integer;
     Data: TJSONArray;
     C: char;
@@ -817,6 +823,9 @@ type
             Write(Printable(S));
             if SiteWantsAll(S) then Write('  (all entries)');
             if SiteToken(S) <> '' then Write('  (token stored)');
+            if SiteKey(S) <> '' then Write('  key ', KeyFingerprint(SiteKey(S)))
+            else
+              Write('  (no signing key kept)');
             WriteLn;
           end;
         if JSONOutput then PrintJSON(Data)
@@ -859,7 +868,19 @@ type
           raise EUsage.Create('Unknown site command');
         if (Args[1] = 'add') and (SiteWarning(S) <> '') then WriteLn(Printable(SiteWarning(S)));
         if Options.DryRun then WriteLn('Save site list: ', Printable(Sites.CommaText))
-        else if Args[1] = 'add' then AddSite(S, AllEntries)
+        else if Args[1] = 'add' then
+        begin
+          // The key is kept now, and every index of the site is checked against it.
+          if GivenKey <> '' then Token := CleanKey(GivenKey)
+          else if SiteKey(S) <> '' then Token := ''
+          else
+          begin
+            Token := FetchSiteKey(S, Fetcher, Problem);
+            if Token = '' then WriteLn(Printable(Problem), ' The key is asked for again at the next refresh.');
+          end;
+          AddSite(S, AllEntries, Token);
+          if SiteKey(S) <> '' then WriteLn('Signing key of ', Printable(S), ': ', KeyFingerprint(SiteKey(S)));
+        end
         else
           RemoveSite(S);
       end;
@@ -969,7 +990,12 @@ type
     for I := 0 to E.Packages.Count - 1 do
     begin
       P := TCatalogPackage(E.Packages[I]);
-      WriteLn('  ', Printable(P.Name), ' ', Printable(P.Version), '  ', KindName(P.Kind), '  ', Printable(P.Path), '/', Printable(P.Filename));
+      Write('  ', Printable(P.Name), ' ', Printable(P.Version), '  ', KindName(P.Kind), '  ', Printable(P.Path), '/', Printable(P.Filename));
+      if P.Home = phCopy then
+        if P.HomeKey <> '' then Write('  (a copy: its home is ', Printable(P.HomeKey), ')')
+        else
+          Write('  (a copy)');
+      WriteLn;
       for Requirement in P.Requires do WriteLn('    requires ', Printable(Requirement.Name), ' ', Printable(Requirement.Minimum));
     end;
     Lines := TStringList.Create;

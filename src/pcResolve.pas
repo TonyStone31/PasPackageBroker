@@ -12,6 +12,11 @@ type
     destructor Destroy; override;
   end;
 
+  { Whether a site names a home for a package name: none, the home entry
+    carries the package at the version needed, or the home is not in the
+    index (or has no release that new). }
+  THomeState = (hsNone, hsFound, hsMissing);
+
   // How one requirement of a package is met for an installation.
   TRequirementState = (rsPresent, rsCatalog, rsMissing, rsAmbiguous);
 
@@ -25,8 +30,13 @@ function RequirementState(Catalog: TCatalog; Known: TObjectList; const Requireme
   without anything that is not a letter or digit.  laz_synapse and
   SynapsePkg both give synapse. }
 function CoreName(const Name: string): string;
+{ The home a site names for Name, Site's first.  HomeKey and HomeSite
+  name it; Home is its package when the catalog has it at Minimum or newer. }
+function HomeState(Catalog: TCatalog; const Name, Minimum, Site: string; out HomeKey, HomeSite: string; out Home: TCatalogPackage): THomeState;
 { The one package that meets a requirement when several entries carry
-  it, or nil when none does.  A reviewed entry is taken whenever one
+  it, or nil when none does.  When a site names a home for the package,
+  only the home is taken; when the home is not in the index, every copy
+  is a candidate but the user has to choose.  A reviewed entry is taken whenever one
   carries it.  The order: a reviewed entry of Site, a reviewed entry of
   another site, an entry of Site, any other; never one whose build
   reports fail with Build while another works; then the entry that is
@@ -128,6 +138,32 @@ begin
     Result := IntToStr(Others) + ' other projects carry a copy';
 end;
 
+function HomeState(Catalog: TCatalog; const Name, Minimum, Site: string; out HomeKey, HomeSite: string; out Home: TCatalogPackage): THomeState;
+var
+  I, J: integer;
+  E: TCatalogEntry;
+  P: TCatalogPackage;
+begin
+  Home := nil;
+  HomeKey := Catalog.HomeOf(Name, Site, HomeSite);
+  if HomeKey = '' then Exit(hsNone);
+  Result := hsMissing;
+  for I := 0 to Catalog.Entries.Count - 1 do
+  begin
+    E := TCatalogEntry(Catalog.Entries[I]);
+    if (E.Site <> HomeSite) or (E.Key <> HomeKey) then Continue;
+    for J := 0 to E.Packages.Count - 1 do
+    begin
+      P := TCatalogPackage(E.Packages[J]);
+      if SameText(P.Name, Name) and (CompareVersions(P.Version, Minimum) >= 0) then
+      begin
+        Home := P;
+        Exit(hsFound);
+      end;
+    end;
+  end;
+end;
+
 function ChooseProvider(Catalog: TCatalog; const Name, Minimum, Site: string; Build: TBuild; const Widgetset: string; Overrides: TStrings;
   out Others: integer; out Reason: string; Saved: TStrings = nil; Ranked: TFPList = nil): TCatalogPackage;
 type
@@ -146,6 +182,9 @@ var
   Key: string;
   AnyWorks: boolean;
   State: TTestedState;
+  Homed: THomeState;
+  HomeKey, HomeSite: string;
+  Home: TCatalogPackage;
 
   function Better(const A, B: TRank; out Why: string): boolean;
   var
@@ -232,7 +271,15 @@ begin
             List.Delete(I);
             Break;
           end;
+    // The site names the project the package belongs to: only it is taken.
+    Homed := HomeState(Catalog, Name, Minimum, Site, HomeKey, HomeSite, Home);
+    if Homed = hsFound then
+    begin
+      List.Clear;
+      List.Add(Home);
+    end;
     Others := List.Count - 1;
+    if Homed = hsFound then Others := Full.Count - 1;
     SetLength(Ranks, List.Count);
     AnyWorks := False;
     for I := 0 to List.Count - 1 do
@@ -298,7 +345,9 @@ begin
     end;
     Result := Ranks[0].P;
     // What decided is what set the winner apart from the next best.
-    if Length(Ranks) > 1 then Better(Ranks[0], Ranks[1], Reason)
+    if Homed = hsFound then Reason := 'the site names it the package''s home'
+    else if Homed = hsMissing then Reason := 'the site names ' + HomeKey + ' its home, and the index here does not have it'
+    else if Length(Ranks) > 1 then Better(Ranks[0], Ranks[1], Reason)
     else
       Reason := 'no other project carries it';
   finally
@@ -472,7 +521,8 @@ begin
           ;
       end;
     Result.Add(TJSONObject.Create(['name', E.Name, 'key', E.Key, 'site', E.Site, 'identity', E.Identity, 'stars', E.Stars, 'tested', Tested,
-      'named', NamedFor(E, PackageName) >= 2, 'reviewed', E.Offered, 'application', E.IsApplication, 'programs', E.Programs]));
+      'named', NamedFor(E, PackageName) >= 2, 'reviewed', E.Offered, 'application', E.IsApplication, 'programs', E.Programs, 'copy',
+      TCatalogPackage(List[I]).Home = phCopy]));
   end;
 end;
 
@@ -534,7 +584,8 @@ var
     Dep, C: TCatalogPackage;
     J, K, Others: integer;
     SelectedPackage: TCatalogPackage;
-    Why, How, Problem, First: string;
+    Why, How, Problem, First, HomeKey, HomeSite: string;
+    Home: TCatalogPackage;
     O: TJSONObject;
     Candidates: TFPList;
     Unusable: TJSONArray;
@@ -578,9 +629,11 @@ var
             How := 'ranking';
           Candidates := nil;
           Unusable := nil;
-          // Only copies the site has not looked at, or applications, carry it:
-          // the user picks one of those whose own requirements can be met.
-          if (How = 'ranking') and (not Dep.Entry.Offered or Dep.Entry.IsApplication) then
+          // Only copies the site has not looked at, or applications, carry it,
+          // or the home the site names is not here: the user picks one of
+          // those whose own requirements can be met.
+          if (How = 'ranking') and (not Dep.Entry.Offered or Dep.Entry.IsApplication or (HomeState(Catalog, R.Name, R.Minimum,
+            Wanted.Site, HomeKey, HomeSite, Home) = hsMissing)) then
           begin
             Candidates := TFPList.Create;
             Unusable := TJSONArray.Create;
@@ -617,6 +670,13 @@ var
             O.Add('reason', Why);
             O.Add('how', How);
             O.Add('ask', Candidates <> nil);
+            // The home the site names, and whether the pick is a copy of it.
+            if HomeState(Catalog, R.Name, R.Minimum, Wanted.Site, HomeKey, HomeSite, Home) <> hsNone then
+            begin
+              O.Add('home', HomeKey);
+              O.Add('home_site', HomeSite);
+              O.Add('copy', (Dep.Entry.Key <> HomeKey) or (Dep.Entry.Site <> HomeSite));
+            end;
             if Candidates <> nil then
             begin
               O.Add('candidates', CandidatesJSON(Candidates, R.Name, Build, Widgetset));

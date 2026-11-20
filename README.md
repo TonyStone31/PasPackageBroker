@@ -6,19 +6,28 @@ lazbuild. It has a window for exploring a catalog, `PasPackageBroker`, and
 a command line that does the same work, `ppb`. The
 engine under both is plain FPC with no GUI dependencies.
 
-Build with Free Pascal and its RTL and FCL packages, including `fpsha256`.
+Build with Free Pascal and its RTL and FCL packages, and three libraries
+by Ugochukwu Mmaduekwe that check the signature of a catalog site's
+index: [CryptoLib4Pascal](https://github.com/Xor-el/CryptoLib4Pascal),
+[HashLib4Pascal](https://github.com/Xor-el/HashLib4Pascal) and
+[SimpleBaseLib4Pascal](https://github.com/Xor-el/SimpleBaseLib4Pascal)
+(MIT license). Clone them beside this folder, or set `CRYPTOLIB4PASCAL`,
+`HASHLIB4PASCAL` and `SIMPLEBASELIB4PASCAL` to their folders. They compile
+into the program: only the units the Ed25519 check uses are built, and
+nothing has to be installed in Lazarus for them.
 
 | Compiler | Command line | Window |
 | --- | --- | --- |
 | FPC 3.3.1 (trunk) | builds on Linux, Windows and macOS | builds with Lazarus trunk |
-| FPC 3.2.2 or 3.2.4 | builds. On Windows it then needs the OpenSSL DLLs, see below | builds with a stock Lazarus, from the `paspackagebroker.res` in the repository |
+| FPC 3.2.4 | builds on Linux and macOS | builds with Lazarus 4.8, from the `paspackagebroker.res` in the repository |
+| FPC 3.2.2 | does not build: it has no `fpsha256` unit and its `TFPHTTPClient` has no `VerifySSLCertificate` | does not build, for the same reasons |
 
-HTTPS on Linux and macOS uses the system OpenSSL libraries and certificate
-store. On Windows, built with FPC 3.3.1, it uses the TLS and the
-certificate store of Windows itself, so no OpenSSL files are needed. That
-unit came with FPC 3.3.1. Built with FPC 3.2 on Windows, the program uses
-OpenSSL instead: put the OpenSSL DLLs beside the program, and note that
-OpenSSL does not read the Windows certificate store by itself.
+FPC 3.2.4 was used on macOS only. On Windows the program needs FPC 3.3.1
+or newer: HTTPS there uses the TLS and the certificate store of Windows
+itself, through a unit that came with FPC 3.3.1, so nothing has to be put
+beside the program. An older compiler stops with a message on Windows. The
+Windows release is built with FPC 3.3.1 and Lazarus trunk. On Linux and
+macOS HTTPS uses the system's OpenSSL libraries and certificate store.
 
 ```sh
 ./build.sh
@@ -179,18 +188,22 @@ package links (open each `.lpk` once in Lazarus, or run
 LAZBUILD=/path/to/lazbuild ./build-window.sh --pcp=/path/to/config
 ```
 
-This builds `bin/PasPackageBroker`. `lazbuild paspackagebroker.lpi` builds it as well.
+This builds `bin/PasPackageBroker`. `lazbuild paspackagebroker.lpi` builds it as well;
+it finds the three libraries the same way as `build.sh`.
 `RELEASE=1 ./build-window.sh` uses the project's Release build mode:
 optimized, without debug information, and stripped.
 On macOS `./build-macos.sh` builds it for Cocoa and puts it into
 `dist/PasPackageBroker.app`. The program links `paspackagebroker.res`, which
-holds the pictures and the version and is kept in the repository, so FPC
-3.2.2 and 3.2.4 build the window without a resource compiler.
+holds the pictures and the version and is kept in the repository, so a
+compiler that cannot turn a `.rc` file into a resource (FPC 3.2.4 has no
+`-FF`) still builds the window.
 `build-window.sh` writes `paspackagebroker.rc`, the list of pictures and the
-version, and compiles it into `paspackagebroker.res` again when something changed
-and an `fpcres` that reads `.rc` files is on PATH (it comes with FPC 3.3.1;
-`FPCRES=/path/to/fpcres` names one). Without it the script says so and
-builds with the `paspackagebroker.res` that is there. `paspackagebroker.manifest` is the Windows
+version, and compiles it into `paspackagebroker.res` again when something changed,
+with the `fpcres` program (it reads `.rc` files in FPC 3.2.2 as well). It
+looks for `fpcres` on PATH and beside `$FPC`; `FPCRES=/path/to/fpcres`
+names one. Without one the script says so and builds with the
+`paspackagebroker.res` that is there; with `RELEASE=1` it stops instead, so a
+release never carries old pictures or an old version. `paspackagebroker.manifest` is the Windows
 manifest listed there: themed controls and sharp text on dense screens. Run it after changing `VERSION` or a
 picture in `images/` or `icons/`. `images/README.md` lists every picture
 and where the window shows it. All but the version are optional: a picture
@@ -206,6 +219,7 @@ product and command names are too. The script stops when
 ```sh
 ppb site add https://example.org
 ppb site add https://example.org --all
+ppb site add https://example.org --key <base64 public key>
 ppb site list
 ppb site remove https://example.org
 ppb site token https://example.org <token>
@@ -319,6 +333,21 @@ works. Then the project that is named for the package (`synapse` for
 end are set aside). Then the one with the most stars. Then one that works
 with your installation before an untested one. Then the one with more
 ratings, interest and installs.
+
+A site can name the home of a package name: the project the package
+belongs to (`homes` in its index, and `home` on each package file). A
+requirement on a name with a home is met only from that home, whatever
+other projects carry a copy, and the log says "Chosen because the site
+names it the package's home". Your own choice, `--provider` or an answer
+kept from before, still comes first. When the home is not in the index
+you have (the whole index is not read, or the home has no release that
+new), the copies are offered in the question above and none is taken by
+itself. A home the site has not reviewed is asked about like any other
+project, with the home as the only choice. Names without a home are
+chosen as described here. `ppb show` and the About page mark a package
+file that is a copy and name its home ("a copy: its home is
+github.com/owner/repo"), and a package name that several projects carry
+finds its home.
 
 An application is offered for a requirement only when no other project
 carries it, and then it is always asked about, reviewed or not, with
@@ -507,6 +536,10 @@ asks about it like any install does. `id`, `tag` and `released` are for people a
 counting installs. Members the program does not know are ignored. The
 releases are installed in the order of the file, so what a package
 requires stands before it.
+
+`show --json` and `search --json` give a package file's `home` (true or
+false, absent when the site names no homes) and `home_key`, and a
+release's `upstream` when the site names one.
 
 ## Withdrawn releases and removed entries
 
@@ -733,6 +766,42 @@ downloaded, and with `--json` the plan lists each one with its kind
 never runs them. The section "What the questions cover" above says what
 else is read and refused.
 
+## Signed indexes
+
+A catalog site signs its index with an Ed25519 key. `site add` asks the
+site for its public key (`/catalog-key.pub`), prints the key's fingerprint
+("SHA256:..." as ssh shows a key) and keeps it with the site's settings.
+Compare the fingerprint with the one the site publishes. `--key <base64>`
+gives the key beforehand, for a site whose key you have from elsewhere;
+nothing is asked of the site then. In the window the Sites dialog shows
+the fingerprint of a site you add and keeps the key when you press OK.
+`site list` shows the fingerprint of each kept key.
+
+Every index the site sends is checked against the kept key: the signature
+comes in the `X-Catalog-Signature` header, or, for a static copy of a
+site, in `catalog-index.json.sig` beside the index. When the signature is
+missing or does not match, the saved index stays in use, `refresh` says
+that the site's signature does not match the key kept for it and exits
+1, and nothing new from that index is installed. The other sites are read
+as usual. Archives are always checked against the SHA-256 in the index
+that was checked, so they can come from anywhere.
+
+An index carries the time it expires. A used index past that time is
+called stale in the log: the site has not signed a newer one, or
+something holds it back. A site added before indexes were signed has its
+key fetched and kept at the next `refresh`, which says so once with the
+fingerprint. A site that serves no key yet is read without a check, with a
+line that says so at every refresh. A key change is not taken by itself:
+remove the site and add it again with the new key.
+
+## Archives from the site or the code host
+
+A site may keep copies of the archives it offers. The index's `zip` is
+then the site's copy and `upstream` the code host's own address. The site's
+copy is fetched first. When it answers 404 or cannot be reached, the
+archive comes from the code host, and the log says so. The size and the
+SHA-256 are checked the same way either way.
+
 ## Reporting a result
 
 Nothing is sent unless you ask. After `--compile` or `--install-ide`
@@ -784,7 +853,11 @@ digits, dot, dash and underscore replaced by a dash. Each release has a
 JSON manifest with its origin, its real name and its recorded users.
 `update` links again only the packages a build was using.
 
-Compiler-only installs write `fpc-units.cfg` under the packages root and
+A compiler-only install is not an FPC package install of the kind fppkg
+and `fpmake.pp` make: it reads the Lazarus package files (`.lpk`) of a
+release and adds their unit and include folders to a configuration file
+of its own. Nothing is compiled by it; the compiler compiles those units
+when a program uses them. Compiler-only installs write `fpc-units.cfg` under the packages root and
 print the `#INCLUDE` line to add to your compiler configuration. Unit paths
 use `-Fu` and include paths use `-Fi`. Target macros map to `$FPCCPU` and
 `$FPCOS`. Paths with unmapped Lazarus macros are reported and omitted.

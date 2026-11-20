@@ -2,8 +2,10 @@ object PcwSitesForm: TPcwSitesForm
   Left = 10
   Top = 10
   Width = 580
-  Height = 630
-  BorderStyle = bsDialog
+  Height = 680
+  Constraints.MinHeight = 680
+  Constraints.MinWidth = 580
+  SessionProperties = 'Height;Width'
   Caption = 'Catalog sites'
   Position = poMainFormCenter
   ShowHint = True
@@ -33,6 +35,7 @@ object PcwSitesForm: TPcwSitesForm
   object SiteList: TListBox
     Left = 16
     Top = 38
+    Anchors = [akTop, akLeft, akRight, akBottom]
     Width = 548
     Height = 112
     ItemHeight = 0
@@ -42,6 +45,7 @@ object PcwSitesForm: TPcwSitesForm
   object AddressEdit: TEdit
     Left = 16
     Top = 162
+    Anchors = [akLeft, akRight, akBottom]
     Width = 340
     Height = 28
     Hint = 'The address of a catalog site, starting with https:// or http://'
@@ -58,7 +62,7 @@ object PcwSitesForm: TPcwSitesForm
     Top = 162
     Width = 96
     Height = 28
-    Anchors = [akTop, akLeft, akBottom]
+    Anchors = [akTop, akRight, akBottom]
     Caption = 'Add'
     OnClick = AddClick
     TabOrder = 2
@@ -71,15 +75,29 @@ object PcwSitesForm: TPcwSitesForm
     Top = 162
     Width = 96
     Height = 28
-    Anchors = [akTop, akLeft, akBottom]
+    Anchors = [akTop, akRight, akBottom]
     Caption = 'Remove'
     Hint = 'Remove the selected site and its token. Installed packages are kept.'
     OnClick = RemoveClick
     TabOrder = 3
   end
+  object KeyLabel: TLabel
+    Left = 16
+    Top = 198
+    Width = 548
+    Height = 36
+    Anchors = [akLeft, akRight, akBottom]
+    AutoSize = False
+    Caption = ''
+    Font.Color = clGrayText
+    Font.Height = -12
+    ParentFont = False
+    WordWrap = True
+  end
   object AllCheck: TCheckBox
     Left = 16
-    Top = 214
+    Top = 264
+    Anchors = [akLeft, akBottom]
     Caption = 'Also list packages not reviewed yet'
     Hint = 'A site looks at a package before it offers it. With this checked you also get the packages the selected site lists and has not looked at yet. On for a new site while few packages are reviewed.'
     OnChange = AllChange
@@ -87,7 +105,8 @@ object PcwSitesForm: TPcwSitesForm
   end
   object AllNote: TLabel
     Left = 40
-    Top = 240
+    Top = 290
+    Anchors = [akLeft, akRight, akBottom]
     Width = 524
     Height = 36
     AutoSize = False
@@ -99,13 +118,15 @@ object PcwSitesForm: TPcwSitesForm
   end
   object TokenLabel: TLabel
     Left = 16
-    Top = 288
+    Top = 338
+    Anchors = [akLeft, akBottom]
     Caption = 'API token for sending build reports'
     FocusControl = TokenEdit
   end
   object TokenEdit: TEdit
     Left = 16
-    Top = 312
+    Top = 362
+    Anchors = [akLeft, akRight, akBottom]
     Width = 548
     Height = 28
     EchoMode = emPassword
@@ -116,7 +137,8 @@ object PcwSitesForm: TPcwSitesForm
   end
   object TokenNote: TLabel
     Left = 16
-    Top = 352
+    Top = 402
+    Anchors = [akLeft, akRight, akBottom]
     Width = 548
     Height = 54
     AutoSize = False
@@ -128,13 +150,15 @@ object PcwSitesForm: TPcwSitesForm
   end
   object CountLabel: TLabel
     Left = 16
-    Top = 418
+    Top = 468
+    Anchors = [akLeft, akBottom]
     Caption = 'Counting installs for a package''s popularity'
     FocusControl = CountCombo
   end
   object CountCombo: TComboBox
     Left = 16
-    Top = 442
+    Top = 492
+    Anchors = [akLeft, akBottom]
     Width = 340
     Height = 32
     ItemHeight = 0
@@ -148,7 +172,8 @@ object PcwSitesForm: TPcwSitesForm
   end
   object CountNote: TLabel
     Left = 16
-    Top = 482
+    Top = 532
+    Anchors = [akLeft, akRight, akBottom]
     Width = 548
     Height = 36
     AutoSize = False
@@ -160,7 +185,8 @@ object PcwSitesForm: TPcwSitesForm
   end
   object OfferLogCheck: TCheckBox
     Left = 16
-    Top = 524
+    Top = 574
+    Anchors = [akLeft, akRight, akBottom]
     Width = 548
     Caption = 'After a step fails, offer to send its log to the site'
     Hint = 'The log is shown to you before anything is sent, and you can cut what you do not want to send.'
@@ -168,7 +194,8 @@ object PcwSitesForm: TPcwSitesForm
   end
   object ErrorLabel: TLabel
     Left = 16
-    Top = 552
+    Top = 602
+    Anchors = [akLeft, akRight, akBottom]
     Width = 548
     Height = 20
     AutoSize = False
@@ -178,7 +205,8 @@ object PcwSitesForm: TPcwSitesForm
   end
   object CheckButton: TButton
     Left = 16
-    Top = 582
+    Top = 632
+    Anchors = [akLeft, akBottom]
     Width = 140
     Height = 32
     Caption = 'Check setup...'
@@ -188,7 +216,8 @@ object PcwSitesForm: TPcwSitesForm
   end
   object OKButton: TButton
     Left = 364
-    Top = 582
+    Top = 632
+    Anchors = [akRight, akBottom]
     Width = 96
     Height = 32
     Caption = 'OK'
@@ -198,12 +227,19 @@ object PcwSitesForm: TPcwSitesForm
   end
   object CancelButton: TButton
     Left = 468
-    Top = 582
+    Top = 632
+    Anchors = [akRight, akBottom]
     Width = 96
     Height = 32
     Cancel = True
     Caption = 'Cancel'
     ModalResult = 2
     TabOrder = 10
+  end
+  object SitesGeometry: TIniPropStorage
+    StoredValues = <>
+    IniSection = 'Sites'
+    Left = 480
+    Top = 40
   end
 end

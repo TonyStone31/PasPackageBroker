@@ -7,12 +7,16 @@ unit pcwSites;
 interface
 
 uses
-  Classes, SysUtils, Forms, Controls, Graphics, StdCtrls, Dialogs, LCLType, LCLIntf, pcCommon, pcIndex, pcEngine, pcwLook;
+  Classes, SysUtils, Forms, Controls, Graphics, StdCtrls, Dialogs, LCLType, LCLIntf, IniPropStorage, pcCommon, pcIndex, pcEngine, pcSign,
+  pcwLook;
 
 type
   TPcwSite = record
     Address, Token: string;
     All: boolean;
+    // The signing key: the one kept, or the one the site sent when it was
+    // added here.  Problem says why there is none.
+    Key, Problem: string;
   end;
 
   TPcwSitesForm = class(TForm)
@@ -21,7 +25,8 @@ type
     AddressEdit, TokenEdit: TEdit;
     AllCheck, OfferLogCheck: TCheckBox;
     SiteList: TListBox;
-    AllNote, AuthorsLink, CountLabel, CountNote, ErrorLabel, SitesLabel, TokenLabel, TokenNote: TLabel;
+    AllNote, AuthorsLink, CountLabel, CountNote, ErrorLabel, KeyLabel, SitesLabel, TokenLabel, TokenNote: TLabel;
+    SitesGeometry: TIniPropStorage;
     procedure AuthorsClick(Sender: TObject);
     procedure FormShow(Sender: TObject);
     procedure AddClick(Sender: TObject);
@@ -38,6 +43,8 @@ type
     FUpdating: boolean;
     procedure LoadAll;
     procedure ShowSelected;
+  protected
+    procedure Loaded; override;
   public
     destructor Destroy; override;
   end;
@@ -84,11 +91,22 @@ begin
       FSites[I].Address := Sites[I];
       FSites[I].All := SiteWantsAll(Sites[I]);
       FSites[I].Token := SiteToken(Sites[I]);
+      FSites[I].Key := SiteKey(Sites[I]);
+      FSites[I].Problem := '';
       SiteList.Items.Add(Sites[I]);
     end;
   finally
     Sites.Free;
   end;
+end;
+
+{ The dialog's size is kept with the window's in the settings folder.  The
+  file is named before the form's creation restores the size. }
+procedure TPcwSitesForm.Loaded;
+begin
+  inherited Loaded;
+  ForceDirectories(ConfigRoot);
+  SitesGeometry.IniFileName := ConfigRoot + PathDelim + 'window.ini';
 end;
 
 procedure TPcwSitesForm.FormShow(Sender: TObject);
@@ -125,6 +143,16 @@ begin
     if N >= 0 then TokenEdit.Text := FSites[N].Token
     else
       TokenEdit.Text := '';
+    if N < 0 then KeyLabel.Caption := ''
+    else if FSites[N].Key = '' then
+      if FSites[N].Problem <> '' then KeyLabel.Caption := FSites[N].Problem + ' The key is asked for again at the next refresh.'
+      else
+        KeyLabel.Caption := 'No signing key is kept for this site yet. It is fetched and kept at the next refresh.'
+    else if SiteKey(FSites[N].Address) = FSites[N].Key then
+      KeyLabel.Caption := 'Signing key: ' + KeyFingerprint(FSites[N].Key) + '. Every index of this site is checked against it.'
+    else
+      KeyLabel.Caption := 'Signing key: ' + KeyFingerprint(FSites[N].Key) +
+        '. Compare it with the one the site publishes. It is kept when you press OK, and every index of this site is checked against it.';
   finally
     FUpdating := False;
   end;
@@ -150,6 +178,7 @@ procedure TPcwSitesForm.AddClick(Sender: TObject);
 var
   Address: string;
   N: integer;
+  Fetcher: THTTPFetcher;
 begin
   try
     Address := NormalizeSite(AddressEdit.Text);
@@ -169,6 +198,20 @@ begin
     FSites[N].Address := Address;
     FSites[N].All := ListUnreviewedByDefault;
     FSites[N].Token := '';
+    FSites[N].Key := SiteKey(Address);
+    FSites[N].Problem := '';
+    // The key is asked for now, so its fingerprint can be compared before it is kept.
+    if FSites[N].Key = '' then
+    begin
+      Fetcher := THTTPFetcher.Create;
+      Screen.BeginWaitCursor;
+      try
+        FSites[N].Key := FetchSiteKey(Address, Fetcher, FSites[N].Problem);
+      finally
+        Screen.EndWaitCursor;
+        Fetcher.Free;
+      end;
+    end;
     SiteList.Items.Add(Address);
   end;
   SiteList.ItemIndex := N;
@@ -273,11 +316,13 @@ begin
           begin
             SetSiteWantsAll(FRemoved[I], False);
             if SiteToken(FRemoved[I]) <> '' then SetSiteToken(FRemoved[I], '');
+            if SiteKey(FRemoved[I]) <> '' then SetSiteKey(FRemoved[I], '');
           end;
         for I := 0 to High(FSites) do
         begin
           if SiteWantsAll(FSites[I].Address) <> FSites[I].All then SetSiteWantsAll(FSites[I].Address, FSites[I].All);
           if SiteToken(FSites[I].Address) <> FSites[I].Token then SetSiteToken(FSites[I].Address, FSites[I].Token);
+          if (FSites[I].Key <> '') and (SiteKey(FSites[I].Address) = '') then SetSiteKey(FSites[I].Address, FSites[I].Key);
         end;
       finally
         UnlockState;

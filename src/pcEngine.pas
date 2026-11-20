@@ -347,6 +347,7 @@ constructor TBroker.Create(const PackagesRoot: string; Fetcher: TFetcher);
 begin
   inherited Create;
   Catalog := TCatalog.Create;
+  Catalog.OnLogKind := @LogAs;
   Store := TPackageStore.Create(PackagesRoot, Fetcher);
   Store.OnLog := @Log;
   Store.OnLogKind := @LogAs;
@@ -432,8 +433,9 @@ end;
 procedure TBroker.Refresh(DryRun: boolean);
 var
   Sites: TStringList;
-  S, Address: string;
+  S, Address, Refused: string;
 begin
+  Refused := '';
   Sites := LoadSites;
   try
     if Sites.Count = 0 then raise EPkgError.Create('No sites configured. Use ' + CommandName + ' site add <url>.');
@@ -445,10 +447,17 @@ begin
       if FileExists(CacheFile(S)) then LogAs(lkCommand, 'GET ' + Address + ' with the ETag of the saved copy')
       else
         LogAs(lkCommand, 'GET ' + Address + ', no saved copy yet');
-      if not DryRun then Catalog.Refresh(S, Store.Fetcher, SiteWantsAll(S));
+      // A site whose index is refused does not keep the others from being read.
+      if not DryRun then
+      try
+        Catalog.Refresh(S, Store.Fetcher, SiteWantsAll(S));
+      except
+        on E: ESignature do Refused := Trim(Refused + LineEnding + E.Message);
+      end;
     end;
     // What is installed is compared with what the sites pulled or no longer offer.
     if not DryRun then WarnAudit;
+    if Refused <> '' then raise ESignature.Create(Refused);
   finally
     Sites.Free;
   end;
@@ -1192,9 +1201,11 @@ begin
       if DirectoryExists(Folder) then Log('Use ' + Trim(Entry.Name + ' ' + Entry.Tag) + ', which is unpacked in ' + Folder)
       else
         Log('Download ' + Entry.ZipURL + ' (' + IntToStr(Entry.Size) + ' bytes), check its SHA-256 ' + Entry.SHA256 + ', unpack it into ' + Folder);
+      if not DirectoryExists(Folder) and (Entry.Upstream <> '') and (Entry.Upstream <> Entry.ZipURL) then
+        Log('  When the site''s copy cannot be had: ' + Entry.Upstream);
       if FPlan <> nil then
         FPlan.Arrays['entries'].Add(TJSONObject.Create(['name', Entry.Name, 'site', Entry.Site, 'key', Entry.Key, 'commit', Entry.Commit,
-          'zip', Entry.ZipURL, 'size', Entry.Size, 'sha256', Entry.SHA256, 'folder', Folder, 'downloaded', DirectoryExists(Folder)]));
+          'zip', Entry.ZipURL, 'upstream', Entry.Upstream, 'size', Entry.Size, 'sha256', Entry.SHA256, 'folder', Folder, 'downloaded', DirectoryExists(Folder)]));
     end;
     if FPlan <> nil then
       for I := 0 to Plan.Packages.Count - 1 do

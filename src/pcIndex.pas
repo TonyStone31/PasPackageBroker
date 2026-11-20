@@ -18,9 +18,17 @@ type
   end;
   TArchiveScans = array of TArchiveScan;
 
+  { Whether the site names a package's entry as the home of its name:
+    unknown when the site does not say, home, or a copy of a package whose
+    home is another entry. }
+  TPackageHome = (phUnknown, phHome, phCopy);
+
   TCatalogPackage = class
   public
     Entry: TCatalogEntry;
+    Home: TPackageHome;
+    // The key of the entry that is the home of this name on the entry's site, '' when none.
+    HomeKey: string;
     Filename, Path, Name, Version, Description, Author, License: string;
     Kind: integer;
     // How many units the site found in the package.
@@ -34,6 +42,9 @@ type
     // The folder the entry's releases are kept in, made from Name.
     Folder: string;
     Tag, Commit, Released, ZipURL, SHA256: string;
+    // The code host's own address of the archive, tried when ZipURL, the
+    // site's copy, cannot be had.  '' when the site names none.
+    Upstream: string;
     ID, Size: int64;
     Moved: boolean;
     // False when the site lists the entry without having reviewed it.
@@ -98,6 +109,12 @@ type
 
   TFetcher = class
   public
+    // The headers of the last answer Fetch received, as name: value lines.
+    Headers: TStringList;
+    constructor Create;
+    destructor Destroy; override;
+    // One header of the last answer, '' when it had none.
+    function Header(const Name: string): string;
     function Fetch(const URL, ETag: string; Dest: TStream; Limit: int64; out NewETag: string): integer; virtual; abstract;
     // Sends a JSON body with a bearer token and returns the status and answer.
     function Post(const URL, Token, Body: string; out Answer: string): integer; virtual; abstract;
@@ -126,6 +143,13 @@ type
     // Whether Search, Installable and the category lists take in
     // applications.  They are left out unless this is set.
     Applications: boolean;
+    // The homes the sites name: lines of site, a tab, the package name in
+    // lower case, a tab and the key of its home entry.
+    Homes: TStringList;
+    // When each site's index expires: site, a tab and the time as the index gives it.
+    Expires: TStringList;
+    // Notes about a refresh: a signing key kept, an index not signed, an index gone stale.
+    OnLogKind: TLogKindEvent;
     { Whether a site pulled this release of an entry.  Commits match when
       one starts with the other. }
     function IsWithdrawn(const Site, Key, Commit: string; out Note, When: string): boolean;
@@ -134,7 +158,16 @@ type
     destructor Destroy; override;
     procedure Parse(const Text, Site: string);
     procedure LoadCache(const Site: string);
+    { Reads the site's index again.  The index must carry the signature of
+      the key kept for the site.  When it does not, the saved copy stays in
+      use and ESignature is raised.  A site without a kept key gets one here. }
     procedure Refresh(const Site: string; Fetcher: TFetcher; AllEntries: boolean = False);
+    { The key of the home entry of a package name, '' when no site names one.
+      The site Prefer is asked first, then the others in the order read.
+      HomeSite is the site that names it. }
+    function HomeOf(const Name, Prefer: string; out HomeSite: string): string;
+    { Whether the index of Site has an expiry time that has passed. }
+    function IsStale(const Site: string): boolean;
     function Search(const Words: string): TFPList;
     { Entries with a package file: what Search finds and can be installed.
       Applications count only when Applications is set. }
@@ -145,7 +178,8 @@ type
     function CategoryList: TStringArray;
     { The entry a name stands for.  A key, or site|key, comes first, then
       an entry's own name, then the name of a package, of an application
-      only when no other entry has it.  Several entries at the same step
+      only when no other entry has it.  Of several that carry a package,
+      the home a site names for it.  Several entries at the same step
       raise EAmbiguous. }
     function FindEntry(const Name: string): TCatalogEntry;
     { Every package named Name at Minimum or newer, one per entry. }
@@ -155,6 +189,9 @@ type
       then the other sites.  Two entries at the same step raise. }
     function FindPackage(const Name, Minimum: string; const Site: string = ''): TCatalogPackage;
   end;
+
+  // The index a site sent does not carry the signature of the key kept for it.
+  ESignature = class(EPkgError);
 
   // README texts read from catalog sites, kept while the program runs.
   TReadmes = class
@@ -204,8 +241,14 @@ function NormalizeSite(const URL: string): string;
 function LoadSites: TStringList;
 procedure SaveSites(Sites: TStrings);
 { Adds a site to the saved list or takes it out, with its settings. }
-procedure AddSite(const Site: string; AllEntries: boolean);
+procedure AddSite(const Site: string; AllEntries: boolean; const Key: string = '');
 procedure RemoveSite(const Site: string);
+{ The signing key kept for a site, base64, '' when none is kept. }
+function SiteKey(const Site: string): string;
+procedure SetSiteKey(const Site, Key: string);
+{ Asks the site for its public key (/catalog-key.pub).  '' when it sends
+  none or a text that is not a key; Problem then says why. }
+function FetchSiteKey(const Site: string; Fetcher: TFetcher; out Problem: string): string;
 { Whether the site's address starts with https. }
 function SiteIsSecure(const Site: string): boolean;
 { Whether the site is this computer or on a private network: localhost,
@@ -227,10 +270,15 @@ function EnvironmentText(Data: TJSONData): string;
 
 implementation
 
-uses fphttpclient,
-  // HTTPS: Windows has its own TLS and certificate store, in a unit that
-  // came with FPC 3.3.1.  Elsewhere, and with an older compiler, OpenSSL.
-  {$if defined(windows) and (FPC_FULLVERSION >= 30301)}schannelsslsockets{$else}opensslsockets{$endif},
+{$if defined(windows) and (FPC_FULLVERSION < 30301)}
+{$error On Windows, build with FPC 3.3.1 or newer: older compilers have no unit for the Windows TLS and would need OpenSSL DLLs beside the program.}
+{$endif}
+
+uses fphttpclient, pcSign,
+  // HTTPS: on Windows the system's own TLS and certificate store, in a
+  // unit that came with FPC 3.3.1, so nothing has to be shipped beside the
+  // program.  Elsewhere the system's OpenSSL.
+  {$ifdef windows}schannelsslsockets{$else}opensslsockets{$endif},
   jsonparser, StrUtils, DateUtils;
 
 type
@@ -269,11 +317,34 @@ begin
   Result := FDest.Seek(Offset, Origin);
 end;
 
+constructor TFetcher.Create;
+begin
+  inherited Create;
+  Headers := TStringList.Create;
+  Headers.NameValueSeparator := ':';
+end;
+
+destructor TFetcher.Destroy;
+begin
+  Headers.Free;
+  inherited Destroy;
+end;
+
+function TFetcher.Header(const Name: string): string;
+var
+  I: integer;
+begin
+  Result := '';
+  for I := 0 to Headers.Count - 1 do
+    if SameText(Trim(Headers.Names[I]), Name) then Exit(Trim(Headers.ValueFromIndex[I]));
+end;
+
 function THTTPFetcher.Fetch(const URL, ETag: string; Dest: TStream; Limit: int64; out NewETag: string): integer;
 var
   Client: TFPHTTPClient;
   Bounded: TLimitedStream;
 begin
+  Headers.Clear;
   if not (AnsiStartsText('https://', URL) or AnsiStartsText('http://', URL)) then
     raise EPkgError.Create('Only HTTP and HTTPS URLs are supported');
   Client := TFPHTTPClient.Create(nil);
@@ -291,6 +362,7 @@ begin
     Client.HTTPMethod('GET', URL, Bounded, []);
     Result := Client.ResponseStatusCode;
     NewETag := Client.GetHeader(Client.ResponseHeaders, 'ETag');
+    Headers.Assign(Client.ResponseHeaders);
   finally
     Bounded.Free;
     Client.Free;
@@ -602,7 +674,7 @@ begin
   end;
 end;
 
-procedure AddSite(const Site: string; AllEntries: boolean);
+procedure AddSite(const Site: string; AllEntries: boolean; const Key: string);
 var
   Sites: TStringList;
 begin
@@ -619,6 +691,7 @@ begin
       Sites.Free;
     end;
     SetSiteWantsAll(Site, AllEntries);
+    if Key <> '' then SetSiteKey(Site, Key);
   finally
     UnlockState;
   end;
@@ -642,8 +715,62 @@ begin
     end;
     SetSiteWantsAll(Site, False);
     if SiteToken(Site) <> '' then SetSiteToken(Site, '');
+    if SiteKey(Site) <> '' then SetSiteKey(Site, '');
   finally
     UnlockState;
+  end;
+end;
+
+function SiteKey(const Site: string): string;
+var
+  D: TJSONData;
+begin
+  Result := '';
+  D := SiteSetting('keys', Site);
+  if D <> nil then
+  try
+    if D.JSONType = jtString then Result := D.AsString;
+  finally
+    D.Free;
+  end;
+end;
+
+procedure SetSiteKey(const Site, Key: string);
+begin
+  if Key = '' then SetSiteSetting('keys', Site, nil)
+  else if not IsSiteKey(Key) then raise EUsage.Create('A signing key is the base64 text of 32 bytes. This is not one: ' + Printable(Key))
+  else
+    SetSiteSetting('keys', Site, TJSONString.Create(CleanKey(Key)));
+end;
+
+function FetchSiteKey(const Site: string; Fetcher: TFetcher; out Problem: string): string;
+var
+  Body: TStringStream;
+  Status: integer;
+  ETag: string;
+begin
+  Result := '';
+  Problem := '';
+  Body := TStringStream.Create('');
+  try
+    try
+      Status := Fetcher.Fetch(Site + '/catalog-key.pub', '', Body, 4096, ETag);
+    except
+      on E: Exception do
+      begin
+        Problem := Trim(E.Message);
+        while (Problem <> '') and (Problem[Length(Problem)] = ':') do SetLength(Problem, Length(Problem) - 1);
+        Problem := Format('%s could not be asked for its signing key: %s', [Site, WithStop(Problem)]);
+        Exit;
+      end;
+    end;
+    if Status = 404 then Problem := Format('%s serves no signing key, so its index cannot be checked.', [Site])
+    else if Status <> 200 then Problem := Format('%s did not send its signing key: HTTP %d.', [Site, Status])
+    else if not IsSiteKey(Body.DataString) then Problem := Format('What %s sends as its signing key is not one.', [Site])
+    else
+      Result := CleanKey(Body.DataString);
+  finally
+    Body.Free;
   end;
 end;
 
@@ -875,6 +1002,7 @@ begin
   if Kind <> '' then Result.Add('kind', Kind);
   L := TJSONObject.Create(['tag', Tag, 'commit', Commit, 'released', Released, 'zip', ZipURL, 'size', Size, 'sha256', SHA256, 'moved', Moved]);
   Result.Add('latest', L);
+  if Upstream <> '' then L.Add('upstream', Upstream);
   if Results <> nil then L.Add('results', Results.Clone);
   // As the site gives them: absent when not scanned or not counted.
   if Scans <> nil then
@@ -898,6 +1026,14 @@ begin
     O := TJSONObject.Create(['file', P.Filename, 'path', P.Path, 'name', P.Name, 'version', P.Version, 'kind', P.Kind, 'description',
       P.Description, 'author', P.Author, 'license', P.License, 'units', P.Units]);
     A.Add(O);
+    // As the site says it: absent when it names no homes.
+    case P.Home of
+      phHome: O.Add('home', True);
+      phCopy: O.Add('home', False);
+      else
+        ;
+    end;
+    if P.HomeKey <> '' then O.Add('home_key', P.HomeKey);
     R := TJSONArray.Create;
     O.Add('requires', R);
     for Q in P.Requires do R.Add(TJSONObject.Create(['name', Q.Name, 'min', Q.Minimum]));
@@ -956,6 +1092,8 @@ begin
   Skipped := TStringList.Create;
   Withdrawn := TJSONArray.Create;
   Removed := TStringList.Create;
+  Homes := TStringList.Create;
+  Expires := TStringList.Create;
 end;
 
 function TCatalog.IsWithdrawn(const Site, Key, Commit: string; out Note, When: string): boolean;
@@ -989,6 +1127,8 @@ end;
 
 destructor TCatalog.Destroy;
 begin
+  Expires.Free;
+  Homes.Free;
   Removed.Free;
   Withdrawn.Free;
   Entries.Free;
@@ -1040,6 +1180,11 @@ begin
     P.Description := Shown(PO, 'description');
     P.Author := Shown(PO, 'author');
     P.License := Shown(PO, 'license');
+    // Absent on sites that do not name homes.
+    if PO.Find('home', jtBoolean) <> nil then
+      if PO.Booleans['home'] then P.Home := phHome
+      else
+        P.Home := phCopy;
     if (P.Name = '') or (P.Filename = '') then raise EPkgError.Create('Package needs name and file');
     if (Pos('/', P.Name) > 0) or (Pos('\', P.Name) > 0) then raise EPkgError.Create('Path separator in a package name');
     SafeRelative(P.Path, True);
@@ -1066,6 +1211,52 @@ begin
   end;
 end;
 
+{ The home key of Name in Lines of site, tab, name, tab, key, '' when none. }
+function HomeIn(Lines: TStrings; const Site, Name: string): string;
+var
+  Line, Start: string;
+begin
+  Result := '';
+  Start := Site + #9 + LowerCase(Name) + #9;
+  for Line in Lines do
+    if Pos(Start, Line) = 1 then Exit(Copy(Line, Length(Start) + 1, MaxInt));
+end;
+
+function TCatalog.HomeOf(const Name, Prefer: string; out HomeSite: string): string;
+var
+  Line: string;
+  Parts: TStringArray;
+begin
+  HomeSite := '';
+  Result := '';
+  if Prefer <> '' then Result := HomeIn(Homes, Prefer, Name);
+  if Result <> '' then
+  begin
+    HomeSite := Prefer;
+    Exit;
+  end;
+  for Line in Homes do
+  begin
+    Parts := Line.Split([#9]);
+    if (Length(Parts) = 3) and (Parts[1] = LowerCase(Name)) then
+    begin
+      HomeSite := Parts[0];
+      Exit(Parts[2]);
+    end;
+  end;
+end;
+
+function TCatalog.IsStale(const Site: string): boolean;
+var
+  Line: string;
+  When: TDateTime;
+begin
+  Result := False;
+  for Line in Expires do
+    if (Pos(Site + #9, Line) = 1) and TryISO8601ToDate(Copy(Line, Length(Site) + 2, MaxInt), When, True) then
+      Exit(When < LocalTimeToUniversal(Now));
+end;
+
 procedure TCatalog.Parse(const Text, Site: string);
 var
   Root: TJSONData;
@@ -1074,9 +1265,12 @@ var
   E: TCatalogEntry;
   I: integer;
   Temp: TObjectList;
-  Left: TStringList;
+  Left, SiteHomes: TStringList;
   Keys, Folders: TFPStringHashTable;
-  Name: string;
+  Name, Here: string;
+  HomeMap: TJSONObject;
+  J: integer;
+  P: TCatalogPackage;
 
 { One entry of the index.  Raises when it cannot be used. }
   procedure ReadEntry(O: TJSONObject);
@@ -1112,6 +1306,7 @@ var
     E.Commit := L.Get('commit', '');
     E.Released := Shown(L, 'released');
     E.ZipURL := Plain(L, 'zip', 'the archive address');
+    E.Upstream := Plain(L, 'upstream', 'the code host''s archive address');
     E.Size := L.Get('size', int64(0));
     E.SHA256 := L.Get('sha256', '');
     E.Moved := L.Get('moved', False);
@@ -1128,8 +1323,10 @@ var
 begin
   if Length(Text) > IndexLimit then raise EPkgError.Create('Index exceeds size cap');
   Root := GetJSON(Text);
+  Here := NormalizeSite(Site);
   Temp := TObjectList.Create(True);
   Left := TStringList.Create;
+  SiteHomes := TStringList.Create;
   // Hash tables: a key or folder is looked up without reading every entry.
   Keys := TFPStringHashTable.Create;
   Folders := TFPStringHashTable.Create;
@@ -1164,6 +1361,36 @@ begin
         end;
       end;
     end;
+    // The homes: the index's map, and a package the index marks as its home.
+    HomeMap := O.Get('homes', TJSONObject(nil));
+    if HomeMap <> nil then
+      for I := 0 to HomeMap.Count - 1 do
+        if (HomeMap.Items[I].JSONType = jtString) and (HomeMap.Items[I].AsString <> '') and not HasControls(HomeMap.Names[I]) and not
+          HasControls(HomeMap.Items[I].AsString) then
+          SiteHomes.Add(Here + #9 + LowerCase(HomeMap.Names[I]) + #9 + HomeMap.Items[I].AsString);
+    for I := 0 to Temp.Count - 1 do
+      for J := 0 to TCatalogEntry(Temp[I]).Packages.Count - 1 do
+      begin
+        P := TCatalogPackage(TCatalogEntry(Temp[I]).Packages[J]);
+        if (P.Home = phHome) and (HomeIn(SiteHomes, Here, P.Name) = '') then
+          SiteHomes.Add(Here + #9 + LowerCase(P.Name) + #9 + P.Entry.Key);
+      end;
+    for I := 0 to Temp.Count - 1 do
+      for J := 0 to TCatalogEntry(Temp[I]).Packages.Count - 1 do
+      begin
+        P := TCatalogPackage(TCatalogEntry(Temp[I]).Packages[J]);
+        P.HomeKey := HomeIn(SiteHomes, Here, P.Name);
+        if (P.Home = phUnknown) and (P.HomeKey <> '') then
+          if P.HomeKey = P.Entry.Key then P.Home := phHome
+          else
+            P.Home := phCopy;
+      end;
+    for I := Homes.Count - 1 downto 0 do
+      if Pos(Here + #9, Homes[I]) = 1 then Homes.Delete(I);
+    Homes.AddStrings(SiteHomes);
+    for I := Expires.Count - 1 downto 0 do
+      if Pos(Here + #9, Expires[I]) = 1 then Expires.Delete(I);
+    if O.Find('expires', jtString) <> nil then Expires.Add(Here + #9 + O.Strings['expires']);
     for I := Entries.Count - 1 downto 0 do
       if TCatalogEntry(Entries[I]).Site = NormalizeSite(Site) then Entries.Delete(I);
     // The entries change owner in one pass.
@@ -1193,6 +1420,7 @@ begin
   finally
     Folders.Free;
     Keys.Free;
+    SiteHomes.Free;
     Left.Free;
     Temp.Free;
     Root.Free;
@@ -1242,10 +1470,11 @@ begin
       if not (List[I] is TJSONObject) then Continue;
       R := TJSONObject(List[I]);
       // A release with a commit that is not one, or control characters in what is typed, is left out.
-      if not IsHex(R.Get('commit', ''), 7, 64) or HasControls(R.Get('tag', '')) or HasControls(R.Get('zip', '')) then Continue;
+      if not IsHex(R.Get('commit', ''), 7, 64) or HasControls(R.Get('tag', '')) or HasControls(R.Get('zip', '')) or HasControls(R.Get('upstream', '')) then Continue;
       Row := TJSONObject.Create(['tag', R.Get('tag', ''), 'commit', LowerCase(R.Get('commit', '')), 'released', Shown(R, 'released'), 'zip',
         R.Get('zip', ''), 'size', R.Get('size', int64(0)), 'sha256', LowerCase(R.Get('sha256', '')), 'moved', R.Get('moved', False),
         'withdrawn', R.Get('withdrawn', False), 'withdrawn_note', Shown(R, 'withdrawn_note')]);
+      if R.Get('upstream', '') <> '' then Row.Add('upstream', R.Get('upstream', ''));
       // The scans and program files, read by ReleaseEntry.
       for Member in ['scans', 'programs', 'program_files'] do
         if R.Find(Member) <> nil then Row.Add(Member, R.Find(Member).Clone);
@@ -1282,6 +1511,7 @@ begin
     Result.Commit := Release.Get('commit', '');
     Result.Released := Release.Get('released', '');
     Result.ZipURL := Release.Get('zip', '');
+    Result.Upstream := Release.Get('upstream', '');
     Result.Size := Release.Get('size', int64(0));
     Result.SHA256 := Release.Get('sha256', '');
     Result.Moved := Release.Get('moved', False);
@@ -1369,34 +1599,103 @@ procedure TCatalog.Refresh(const Site: string; Fetcher: TFetcher; AllEntries: bo
 var
   D: TJSONData;
   O: TJSONObject;
-  OldETag, NewETag, Body, Address: string;
-  S: TStringStream;
+  OldETag, NewETag, SigETag, Body, Address, Query, Signature, Key, Problem, Saved: string;
+  S, SigText: TStringStream;
   Status: integer;
+  Verified: boolean;
+
+  procedure Note(Kind: TLogKind; const Text: string);
+  begin
+    if Assigned(OnLogKind) then OnLogKind(Kind, Text);
+  end;
+
+  procedure SayIfStale;
+  begin
+    if IsStale(NormalizeSite(Site)) then
+      Note(lkWarning, Format('The index of %s is stale: its time ran out. The site has not signed a newer one, or something on the way holds it back.', [Site]));
+  end;
+
+  { The new index cannot be trusted: the saved copy stays, and the reason is raised. }
+  procedure Refuse(const Why: string);
+  begin
+    if Saved <> '' then
+    begin
+      Parse(Saved, Site);
+      SayIfStale;
+      raise ESignature.CreateFmt('%s The saved index is used, and nothing new is installed from that site.', [Why]);
+    end;
+    raise ESignature.CreateFmt('%s Nothing from that site is listed.', [Why]);
+  end;
+
 begin
   OldETag := '';
+  Saved := '';
   D := nil;
+  Key := SiteKey(Site);
   if FileExists(CacheFile(Site)) then
   begin
     D := ReadJSON(CacheFile(Site));
-    if D is TJSONObject then OldETag := TJSONObject(D).Get('etag', '');
+    if D is TJSONObject then
+    begin
+      OldETag := TJSONObject(D).Get('etag', '');
+      Saved := TJSONObject(D).Get('body', '');
+      // A copy saved before the site was checked is asked for in full.
+      if (Key <> '') and (TJSONObject(D).Get('signature', '') = '') then OldETag := '';
+    end;
   end;
   S := TStringStream.Create('');
   try
-    Address := Site + '/catalog-index.json';
+    Query := '';
     // The whole index includes entries the site has not reviewed.
-    if AllEntries then Address := Address + '?scope=all';
+    if AllEntries then Query := '?scope=all';
+    Address := Site + '/catalog-index.json' + Query;
     Status := Fetcher.Fetch(Address, OldETag, S, IndexLimit, NewETag);
     if Status = 304 then
     begin
       if not (D is TJSONObject) then raise EPkgError.Create('Server returned 304 without a cached index');
-      Parse(TJSONObject(D).Get('body', ''), Site);
+      Parse(Saved, Site);
+      SayIfStale;
       Exit;
     end;
     if Status <> 200 then raise EPkgError.CreateFmt('Index request failed: HTTP %d', [Status]);
     Body := S.DataString;
+    // The header first; a static copy of the site has the signature beside the index.
+    Signature := Fetcher.Header('X-Catalog-Signature');
+    if Signature = '' then
+    begin
+      SigText := TStringStream.Create('');
+      try
+        try
+          if Fetcher.Fetch(Site + '/catalog-index.json.sig' + Query, '', SigText, 4096, SigETag) = 200 then Signature := Trim(SigText.DataString);
+        except
+          on Exception do Signature := '';
+        end;
+      finally
+        SigText.Free;
+      end;
+    end;
+    if Key = '' then
+    begin
+      // A site added before indexes were signed: its key is kept now.
+      Key := FetchSiteKey(Site, Fetcher, Problem);
+      if Key = '' then Note(lkWarning, Problem + ' Its index is used without a check.')
+      else if not SignatureMatches(Body, Signature, Key) then
+        Refuse(Format('The index from %s does not carry the signature of the key it serves (%s), so the key is not kept.', [Site, KeyFingerprint(Key)]))
+      else
+      begin
+        SetSiteKey(Site, Key);
+        Note(lkSuccess, Format('Kept the signing key of %s: %s. Every index it sends from now on must be signed with this key.', [Site, KeyFingerprint(Key)]));
+      end;
+    end
+    else if Signature = '' then Refuse(Format('The signature of the index from %s does not match the key kept for it: the site sent no signature.', [Site]))
+    else if not SignatureMatches(Body, Signature, Key) then
+      Refuse(Format('The signature of the index from %s does not match the key kept for it (%s).', [Site, KeyFingerprint(Key)]));
+    Verified := Key <> '';
     Parse(Body, Site);
+    SayIfStale;
     O := TJSONObject.Create(['etag', NewETag, 'body', Body]);
     try
+      if Verified then O.Add('signature', Signature);
       WriteJSON(CacheFile(Site), O);
     finally
       O.Free;
@@ -1504,6 +1803,13 @@ begin
               for J := 0 to E.Packages.Count - 1 do if SameText(Name, TCatalogPackage(E.Packages[J]).Name) then Match := True;
         end;
         if Match then Found.Add(E);
+      end;
+      // Of the projects that carry a package, the one the site names its home.
+      if (Step >= 2) and (Found.Count > 1) then
+      begin
+        Text := HomeOf(Name, '', Review);
+        for I := 0 to Found.Count - 1 do
+          if (TCatalogEntry(Found[I]).Key = Text) and (TCatalogEntry(Found[I]).Site = Review) then Exit(TCatalogEntry(Found[I]));
       end;
       if Found.Count > 0 then Break;
     end;
