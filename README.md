@@ -784,7 +784,9 @@ missing or does not match, the saved index stays in use, `refresh` says
 that the site's signature does not match the key kept for it and exits
 1, and nothing new from that index is installed. The other sites are read
 as usual. Archives are always checked against the SHA-256 in the index
-that was checked, so they can come from anywhere.
+that was checked, so they can come from anywhere. The saved copy keeps its
+signature too: a saved index changed on this computer is not used, and the
+next refresh reads the whole index again.
 
 An index carries the time it expires. A used index past that time is
 called stale in the log: the site has not signed a newer one, or

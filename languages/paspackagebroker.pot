@@ -2249,6 +2249,11 @@ msgstr ""
 msgid "Two sites use the same key here: put the site in front, \"%s\"."
 msgstr ""
 
+#: pcstrings.rssavedindexnotsigned
+#, object-pascal-format
+msgid "The saved index of %s does not carry the signature of the key kept for it, so it is not used. It is read again in full at the next refresh."
+msgstr ""
+
 #: pcstrings.rssavedindexused
 #, object-pascal-format
 msgid "%s The saved index is used, and nothing new is installed from that site."

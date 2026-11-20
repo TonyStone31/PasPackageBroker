@@ -124,6 +124,7 @@ resourcestring
   rsNoArchiveDataForRelease = 'The site has no archive data for release %s of %s, so it cannot be installed from the catalog.';
   rsUnitsNotJSONArray = 'The site sent a units answer that is not a JSON array';
   rsInvalidCache = 'Invalid cache';
+  rsSavedIndexNotSigned = 'The saved index of %s does not carry the signature of the key kept for it, so it is not used. It is read again in full at the next refresh.';
   rsIndexStale = 'The index of %s is stale: its time ran out. The site has not signed a newer one, or something on the way holds it back.';
   rsSavedIndexUsed = '%s The saved index is used, and nothing new is installed from that site.';
   rsNothingListedFromSite = '%s Nothing from that site is listed.';

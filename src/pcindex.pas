@@ -172,6 +172,9 @@ type
     function HomeOf(const Name, Prefer: string; out HomeSite: string): string;
     { Whether the index of Site has an expiry time that has passed. }
     function IsStale(const Site: string): boolean;
+    { Whether a saved index (body and signature) carries the signature of
+      the key kept for Site.  True when no key is kept. }
+    function SavedIsSound(const Site: string; Saved: TJSONObject): boolean;
     function Search(const Words: string): TFPList;
     { Entries with a package file: what Search finds and can be installed.
       Applications count only when Applications is set. }
@@ -1620,10 +1623,24 @@ begin
   try
     if not (D is TJSONObject) then raise EPkgError.Create(rsInvalidCache);
     O := TJSONObject(D);
+    // A saved copy must still carry the signature of the kept key.
+    if not SavedIsSound(Site, O) then
+    begin
+      if Assigned(OnLogKind) then OnLogKind(lkWarning, Format(rsSavedIndexNotSigned, [Site]));
+      Exit;
+    end;
     Parse(O.Get('body', ''), Site);
   finally
     D.Free;
   end;
+end;
+
+function TCatalog.SavedIsSound(const Site: string; Saved: TJSONObject): boolean;
+var
+  Key: string;
+begin
+  Key := SiteKey(Site);
+  Result := (Key = '') or SignatureMatches(Saved.Get('body', ''), Saved.Get('signature', ''), Key);
 end;
 
 procedure TCatalog.Refresh(const Site: string; Fetcher: TFetcher; AllEntries: boolean);
@@ -1670,8 +1687,15 @@ begin
     begin
       OldETag := TJSONObject(D).Get('etag', '');
       Saved := TJSONObject(D).Get('body', '');
-      // A copy saved before the site was checked is asked for in full.
-      if (Key <> '') and (TJSONObject(D).Get('signature', '') = '') then OldETag := '';
+      // A copy saved before the site was checked, or changed since, is not
+      // used: the index is asked for in full.
+      if not SavedIsSound(Site, TJSONObject(D)) then
+      begin
+        if (TJSONObject(D).Get('signature', '') <> '') and Assigned(OnLogKind) then OnLogKind(lkWarning, Format(rsSavedIndexNotSigned, [Site]));
+        OldETag := '';
+        Saved := '';
+        FreeAndNil(D);
+      end;
     end;
   end;
   S := TStringStream.Create('');
