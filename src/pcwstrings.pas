@@ -260,6 +260,7 @@ resourcestring
   rswInstallingAlsoFetches = 'Installing also fetches %s, which is %s. You are asked first.';
   rswPlanReplacesLink = '%s already links %s %s from a folder of your own: %s. An install asks first whether the catalog''s copy takes its place.';
   rswPlanOnlyUnreviewed = '%s is carried only by projects the site has not reviewed (%d). An install asks which one to take, with %s first, and keeps the answer for %s.';
+  rswPlanNoHome = 'The site names no home for %s here, and %d projects carry it. An install asks which one to take, with %s first, and keeps the answer for %s.';
   rswComesFromReviewedChosen = '%s comes from %s, reviewed, as you chose before.';
   rswComesFromReviewedNamed = '%s comes from %s, reviewed, as you named it.';
   rswComesFromReviewedBecause = '%s comes from %s, reviewed, because %s.';

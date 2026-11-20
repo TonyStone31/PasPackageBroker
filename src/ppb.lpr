@@ -180,7 +180,18 @@ type
         Args.Add(Token);
       Inc(I);
     end;
-    if Args.Count = 0 then raise EUsage.Create(rsCommandRequired);
+    // No command, or "help", shows what there is.
+    if (Args.Count = 0) or (Args[0] = 'help') then
+    begin
+      if Args.Count > 0 then
+      begin
+        PrintHelp;
+        Halt(0);
+      end;
+      WriteLn(StdErr, rsCommandRequired);
+      PrintHelp;
+      Halt(2);
+    end;
     Command := Args[0];
     if Pos(' ' + Command + ' ', ' site refresh search show builds list install outdated update remove report audit versions hold unhold rollback ' +
       'portfolio which clean doctor config providers ') = 0 then raise EUsage.CreateFmt(rsUnknownCommand, [Command]);

@@ -23,8 +23,8 @@ const
   // The catalog site offered on first start.
   DefaultSite = 'https://pascal.chat';
   // Whether a site added in the window also lists packages it has not
-  // reviewed yet, and whether the list shows them.  On while few are reviewed.
-  ListUnreviewedByDefault = True;
+  // reviewed yet, and whether the list shows them.
+  ListUnreviewedByDefault = False;
   StateName = CommandName;
   ManifestName = '.' + StateName + '.json';
   // The site recorded for a package that came from no catalog.

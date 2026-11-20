@@ -244,7 +244,8 @@ var
       Why := rsWhyWorksHere;
       Exit(A.Tested < B.Tested);
     end;
-    for K := 0 to 3 do
+    // the stars, Liked[3], were compared above
+    for K := 0 to 2 do
       if A.Liked[K] <> B.Liked[K] then
       begin
         Why := rsWhyMostUsed;

@@ -6,6 +6,9 @@ lazbuild. It has a window for exploring a catalog, `PasPackageBroker`, and
 a command line that does the same work, `ppb`. The
 engine under both is plain FPC with no GUI dependencies.
 
+Want to fix or add something? [CONTRIBUTING.md](CONTRIBUTING.md) is a short
+map of the code.
+
 Build with Free Pascal and its RTL and FCL packages, and three libraries
 by Ugochukwu Mmaduekwe that check the signature of a catalog site's
 index: [CryptoLib4Pascal](https://github.com/Xor-el/CryptoLib4Pascal),
@@ -42,10 +45,10 @@ The product and command names are defined in `src/pccommon.pas`.
 ## The window
 
 On the first start the window offers "Add the pascal.chat catalog", which
-adds https://pascal.chat, and "Add another site...". A new site also lists
-the packages it has not reviewed yet, because few are reviewed so far.
-"Show packages not reviewed yet" under the list and "Also list packages not
-reviewed yet" in the Sites dialog are the same choice.
+adds https://pascal.chat, and "Add another site...". A new site lists the
+packages it has reviewed. "Show packages not reviewed yet" under the list
+and "Also list packages not reviewed yet" in the Sites dialog are the same
+choice, and bring in the rest.
 
 The window is a package explorer. The list shows each package with its
 version, summary and rating, and badges that say whether it was reported to

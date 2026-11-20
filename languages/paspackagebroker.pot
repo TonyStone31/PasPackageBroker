@@ -4472,6 +4472,11 @@ msgctxt "pcwstrings.rswpillworkswithyours"
 msgid "works with yours"
 msgstr ""
 
+#: pcwstrings.rswplannohome
+#, object-pascal-format
+msgid "The site names no home for %s here, and %d projects carry it. An install asks which one to take, with %s first, and keeps the answer for %s."
+msgstr ""
+
 #: pcwstrings.rswplanonlyunreviewed
 #, object-pascal-format
 msgid "%s is carried only by projects the site has not reviewed (%d). An install asks which one to take, with %s first, and keeps the answer for %s."
@@ -5919,11 +5924,11 @@ msgid "Also list packages not reviewed yet"
 msgstr ""
 
 #: tpcwsitesform.allcheck.hint
-msgid "A site looks at a package before it offers it. With this checked you also get the packages the selected site lists and has not looked at yet. On for a new site while few packages are reviewed."
+msgid "A site looks at a package before it offers it. With this checked you also get the packages the selected site lists and has not looked at yet."
 msgstr ""
 
 #: tpcwsitesform.allnote.caption
-msgid "The site has looked at the packages it offers. Most packages are not reviewed yet, so a new site lists them too."
+msgid "The site has looked at the packages it offers. The others are listed as the code host has them, and nobody at the site has checked them."
 msgstr ""
 
 #: tpcwsitesform.authorslink.caption

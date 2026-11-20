@@ -3391,9 +3391,12 @@ begin
       O := FPlan.Arrays['provider_choices'].Objects[I];
       if O.Get('ask', False) then
       begin
-        // Only copies the site has not looked at carry it: the install asks which.
+        // No home is named for it, or only copies the site has not looked at carry it: the install asks which.
         Put(M, Y, WarnMark, Mix(clWindowText, AmberBase, 0.8));
-        Words := Format(rswPlanOnlyUnreviewed, [Printable(O.Get('package', '')), O.Get('others', 0) + 1, Printable(O.Get('name', '')), TargetText(B)]);
+        if O.Get('question', 'unreviewed') = 'unreviewed' then Words := rswPlanOnlyUnreviewed
+        else
+          Words := rswPlanNoHome;
+        Words := Format(Words, [Printable(O.Get('package', '')), O.Get('others', 0) + 1, Printable(O.Get('name', '')), TargetText(B)]);
         Inc(Y, Wrapped(M + Scale96ToFont(22), Y, W - 2 * M - Scale96ToFont(22), 3, Words, Fore));
         Continue;
       end;

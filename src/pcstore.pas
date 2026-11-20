@@ -1163,8 +1163,12 @@ begin
     end;
     for S in Notes do Log(S);
     WriteText(Root + PathDelim + 'fpc-units.cfg', Lines.Text);
-    Log(rsAddToFpcCfg);
-    Log('#INCLUDE ' + Root + PathDelim + 'fpc-units.cfg');
+    // The line is of use only while a package is chosen for the compiler alone.
+    if Lines.Count > 0 then
+    begin
+      Log(rsAddToFpcCfg);
+      Log('#INCLUDE ' + Root + PathDelim + 'fpc-units.cfg');
+    end;
   finally
     Notes.Free;
     Lines.Free;

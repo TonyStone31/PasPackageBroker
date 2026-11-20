@@ -2,6 +2,7 @@
 !/.gitignore
 !/LICENSE
 !/README.md
+!/CONTRIBUTING.md
 !/VERSION
 !/build.sh
 !/build-window.sh

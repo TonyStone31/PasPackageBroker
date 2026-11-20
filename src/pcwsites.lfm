@@ -121,18 +121,21 @@ object PcwSitesForm: TPcwSitesForm
     Top = 320
     Anchors = [akLeft, akBottom]
     Caption = 'Also list packages not reviewed yet'
-    Hint = 'A site looks at a package before it offers it. With this checked you also get the packages the selected site lists and has not looked at yet. On for a new site while few packages are reviewed.'
+    Hint = 'A site looks at a package before it offers it. With this checked you also get the packages the selected site lists and has not looked at yet.'
     OnChange = AllChange
     TabOrder = 6
   end
   object AllNote: TLabel
+    AnchorSideTop.Control = AllCheck
+    AnchorSideTop.Side = asrBottom
     Left = 40
     Top = 346
-    Anchors = [akLeft, akRight, akBottom]
+    Anchors = [akTop, akLeft, akRight]
+    BorderSpacing.Top = 2
     Width = 524
     Height = 36
     AutoSize = False
-    Caption = 'The site has looked at the packages it offers. Most packages are not reviewed yet, so a new site lists them too.'
+    Caption = 'The site has looked at the packages it offers. The others are listed as the code host has them, and nobody at the site has checked them.'
     Font.Color = clGrayText
     Font.Height = -12
     ParentFont = False
@@ -206,9 +209,12 @@ object PcwSitesForm: TPcwSitesForm
     WordWrap = True
   end
   object OfferLogCheck: TCheckBox
+    AnchorSideTop.Control = CountNote
+    AnchorSideTop.Side = asrBottom
     Left = 16
     Top = 630
-    Anchors = [akLeft, akRight, akBottom]
+    Anchors = [akTop, akLeft, akRight]
+    BorderSpacing.Top = 6
     Width = 548
     Caption = 'After a step fails, offer to send its log to the site'
     Hint = 'The log is shown to you before anything is sent, and you can cut what you do not want to send.'
