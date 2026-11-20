@@ -1,3 +1,7 @@
+{ PasPackageBroker
+  Copyright (C) 2026 Tony Stone
+  SPDX-License-Identifier: 0BSD (the text is in the file LICENSE) }
+
 unit pcBuilds;
 {$mode objfpc}{$H+}
 interface

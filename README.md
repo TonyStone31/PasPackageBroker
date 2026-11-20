@@ -36,7 +36,7 @@ FPC=/path/to/fpc ./build.sh
 # Copy bin/ppb to a folder on PATH
 ```
 
-The product and command names are defined in `src/pcCommon.pas`.
+The product and command names are defined in `src/pccommon.pas`.
 
 ## The window
 
@@ -210,7 +210,7 @@ and where the window shows it. All but the version are optional: a picture
 that is missing leaves its place empty. `icons/ppb.ico` is the icon Windows
 shows for the program file, and `icons/ppb.png` is the icon of the window
 and of the macOS bundle. The
-window's file name is `WindowName` in `src/pcCommon.pas`, where the
+window's file name is `WindowName` in `src/pccommon.pas`, where the
 product and command names are too. The script stops when
 `paspackagebroker.lpi` names another target.
 

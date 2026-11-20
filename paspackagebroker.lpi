@@ -28,24 +28,24 @@
     </RequiredPackages>
     <Units>
       <Unit><Filename Value="paspackagebroker.lpr"/><IsPartOfProject Value="True"/></Unit>
-      <Unit><Filename Value="src/pcwMain.pas"/><IsPartOfProject Value="True"/><ComponentName Value="PcwMainForm"/><HasResources Value="True"/><ResourceBaseClass Value="Form"/></Unit>
-      <Unit><Filename Value="src/pcwSites.pas"/><IsPartOfProject Value="True"/><ComponentName Value="PcwSitesForm"/><HasResources Value="True"/><ResourceBaseClass Value="Form"/></Unit>
-      <Unit><Filename Value="src/pcwBuilds.pas"/><IsPartOfProject Value="True"/><ComponentName Value="PcwBuildsForm"/><HasResources Value="True"/><ResourceBaseClass Value="Form"/></Unit>
-      <Unit><Filename Value="src/pcwReport.pas"/><IsPartOfProject Value="True"/><ComponentName Value="PcwReportForm"/><HasResources Value="True"/><ResourceBaseClass Value="Form"/></Unit>
-      <Unit><Filename Value="src/pcwPortfolio.pas"/><IsPartOfProject Value="True"/><ComponentName Value="PcwPortfolioForm"/><HasResources Value="True"/><ResourceBaseClass Value="Form"/></Unit>
-      <Unit><Filename Value="src/pcwLook.pas"/><IsPartOfProject Value="True"/></Unit>
-      <Unit><Filename Value="src/pcwAbout.pas"/><IsPartOfProject Value="True"/><ComponentName Value="PcwAboutForm"/><HasResources Value="True"/><ResourceBaseClass Value="Form"/></Unit>
-      <Unit><Filename Value="src/pcwFrom.pas"/><IsPartOfProject Value="True"/><ComponentName Value="PcwFromForm"/><HasResources Value="True"/><ResourceBaseClass Value="Form"/></Unit>
-      <Unit><Filename Value="src/pcwSendLog.pas"/><IsPartOfProject Value="True"/><ComponentName Value="PcwSendLogForm"/><HasResources Value="True"/><ResourceBaseClass Value="Form"/></Unit>
-      <Unit><Filename Value="src/pcwAddBuild.pas"/><IsPartOfProject Value="True"/><ComponentName Value="PcwAddBuildForm"/><HasResources Value="True"/><ResourceBaseClass Value="Form"/></Unit>
-      <Unit><Filename Value="src/pcwWorker.pas"/><IsPartOfProject Value="True"/></Unit>
-      <Unit><Filename Value="src/pcCommon.pas"/><IsPartOfProject Value="True"/></Unit>
-      <Unit><Filename Value="src/pcIndex.pas"/><IsPartOfProject Value="True"/></Unit>
-      <Unit><Filename Value="src/pcBuilds.pas"/><IsPartOfProject Value="True"/></Unit>
-      <Unit><Filename Value="src/pcResolve.pas"/><IsPartOfProject Value="True"/></Unit>
-      <Unit><Filename Value="src/pcStore.pas"/><IsPartOfProject Value="True"/></Unit>
-      <Unit><Filename Value="src/pcReport.pas"/><IsPartOfProject Value="True"/></Unit>
-      <Unit><Filename Value="src/pcEngine.pas"/><IsPartOfProject Value="True"/></Unit>
+      <Unit><Filename Value="src/pcwmain.pas"/><IsPartOfProject Value="True"/><ComponentName Value="PcwMainForm"/><HasResources Value="True"/><ResourceBaseClass Value="Form"/></Unit>
+      <Unit><Filename Value="src/pcwsites.pas"/><IsPartOfProject Value="True"/><ComponentName Value="PcwSitesForm"/><HasResources Value="True"/><ResourceBaseClass Value="Form"/></Unit>
+      <Unit><Filename Value="src/pcwbuilds.pas"/><IsPartOfProject Value="True"/><ComponentName Value="PcwBuildsForm"/><HasResources Value="True"/><ResourceBaseClass Value="Form"/></Unit>
+      <Unit><Filename Value="src/pcwreport.pas"/><IsPartOfProject Value="True"/><ComponentName Value="PcwReportForm"/><HasResources Value="True"/><ResourceBaseClass Value="Form"/></Unit>
+      <Unit><Filename Value="src/pcwportfolio.pas"/><IsPartOfProject Value="True"/><ComponentName Value="PcwPortfolioForm"/><HasResources Value="True"/><ResourceBaseClass Value="Form"/></Unit>
+      <Unit><Filename Value="src/pcwlook.pas"/><IsPartOfProject Value="True"/></Unit>
+      <Unit><Filename Value="src/pcwabout.pas"/><IsPartOfProject Value="True"/><ComponentName Value="PcwAboutForm"/><HasResources Value="True"/><ResourceBaseClass Value="Form"/></Unit>
+      <Unit><Filename Value="src/pcwfrom.pas"/><IsPartOfProject Value="True"/><ComponentName Value="PcwFromForm"/><HasResources Value="True"/><ResourceBaseClass Value="Form"/></Unit>
+      <Unit><Filename Value="src/pcwsendlog.pas"/><IsPartOfProject Value="True"/><ComponentName Value="PcwSendLogForm"/><HasResources Value="True"/><ResourceBaseClass Value="Form"/></Unit>
+      <Unit><Filename Value="src/pcwaddbuild.pas"/><IsPartOfProject Value="True"/><ComponentName Value="PcwAddBuildForm"/><HasResources Value="True"/><ResourceBaseClass Value="Form"/></Unit>
+      <Unit><Filename Value="src/pcwworker.pas"/><IsPartOfProject Value="True"/></Unit>
+      <Unit><Filename Value="src/pccommon.pas"/><IsPartOfProject Value="True"/></Unit>
+      <Unit><Filename Value="src/pcindex.pas"/><IsPartOfProject Value="True"/></Unit>
+      <Unit><Filename Value="src/pcbuilds.pas"/><IsPartOfProject Value="True"/></Unit>
+      <Unit><Filename Value="src/pcresolve.pas"/><IsPartOfProject Value="True"/></Unit>
+      <Unit><Filename Value="src/pcstore.pas"/><IsPartOfProject Value="True"/></Unit>
+      <Unit><Filename Value="src/pcreport.pas"/><IsPartOfProject Value="True"/></Unit>
+      <Unit><Filename Value="src/pcengine.pas"/><IsPartOfProject Value="True"/></Unit>
       <Unit><Filename Value="src/pcsign.pas"/><IsPartOfProject Value="True"/><UnitName Value="pcSign"/></Unit>
     </Units>
   </ProjectOptions>

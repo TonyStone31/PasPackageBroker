@@ -1,3 +1,7 @@
+{ PasPackageBroker
+  Copyright (C) 2026 Tony Stone
+  SPDX-License-Identifier: 0BSD (the text is in the file LICENSE) }
+
 unit pcResolve;
 {$mode objfpc}{$H+}
 interface
@@ -632,8 +636,8 @@ var
           // Only copies the site has not looked at, or applications, carry it,
           // or the home the site names is not here: the user picks one of
           // those whose own requirements can be met.
-          if (How = 'ranking') and (not Dep.Entry.Offered or Dep.Entry.IsApplication or (HomeState(Catalog, R.Name, R.Minimum,
-            Wanted.Site, HomeKey, HomeSite, Home) = hsMissing)) then
+          if (How = 'ranking') and (not Dep.Entry.Offered or Dep.Entry.IsApplication or (HomeState(Catalog, R.Name, R.Minimum, Wanted.Site,
+            HomeKey, HomeSite, Home) = hsMissing)) then
           begin
             Candidates := TFPList.Create;
             Unusable := TJSONArray.Create;

@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
+# PasPackageBroker.  Copyright (C) 2026 Tony Stone.  SPDX-License-Identifier: 0BSD
 # Builds the window program. The command line program is built by build.sh.
 set -euo pipefail
 cd "$(dirname "$0")"
 LAZBUILD=${LAZBUILD:-lazbuild}
-name=$(sed -n "s/^  WindowName = '\([^']*\)';/\1/p" src/pcCommon.pas)
+name=$(sed -n "s/^  WindowName = '\([^']*\)';/\1/p" src/pccommon.pas)
 [[ -n "$name" ]]
 if ! grep -q "<Target><Filename Value=\"bin/$name\"/></Target>" paspackagebroker.lpi; then
-  echo "src/pcCommon.pas names the program $name, but the target in paspackagebroker.lpi differs." >&2
+  echo "src/pccommon.pas names the program $name, but the target in paspackagebroker.lpi differs." >&2
   exit 1
 fi
 

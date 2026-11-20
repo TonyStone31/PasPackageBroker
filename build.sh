@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
+# PasPackageBroker.  Copyright (C) 2026 Tony Stone.  SPDX-License-Identifier: 0BSD
 set -euo pipefail
 cd "$(dirname "$0")"
 compiler=${FPC:-fpc}
-command_name=$(sed -n "s/^  CommandName = '\([^']*\)';/\1/p" src/pcCommon.pas)
+command_name=$(sed -n "s/^  CommandName = '\([^']*\)';/\1/p" src/pccommon.pas)
 [[ -n "$command_name" ]]
 mkdir -p bin lib
 # The index signature check uses CryptoLib4Pascal, which needs HashLib4Pascal

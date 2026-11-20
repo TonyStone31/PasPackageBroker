@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# PasPackageBroker.  Copyright (C) 2026 Tony Stone.  SPDX-License-Identifier: 0BSD
 # Builds the window for macOS and puts it into an application bundle,
 # "dist/<product name>.app".  Options are passed on to lazbuild.
 #
@@ -7,8 +8,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 LAZARUS_DIR=${LAZARUS_DIR:-$HOME/Developer/lazarus}
 export LAZBUILD=${LAZBUILD:-$LAZARUS_DIR/lazbuild}
-product=$(sed -n "s/^  ProductName = '\([^']*\)';/\1/p" src/pcCommon.pas)
-name=$(sed -n "s/^  WindowName = '\([^']*\)';/\1/p" src/pcCommon.pas)
+product=$(sed -n "s/^  ProductName = '\([^']*\)';/\1/p" src/pccommon.pas)
+name=$(sed -n "s/^  WindowName = '\([^']*\)';/\1/p" src/pccommon.pas)
 [[ -n "$product" && -n "$name" ]]
 version=$(tr -d '[:space:]' < VERSION)
 # The oldest macOS the program will start on.  Only 15 has been run.  A
