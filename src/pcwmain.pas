@@ -131,6 +131,7 @@ type
     procedure DetailPaintPaint(Sender: TObject);
     procedure DetailTimerTimer(Sender: TObject);
     procedure NoticeTimerTimer(Sender: TObject);
+    procedure NoticeBarChange(Sender: TObject);
     procedure SearchKeyDown(Sender: TObject; var Key: word; Shift: TShiftState);
     procedure DetailBoxResize(Sender: TObject);
     procedure PageLinkClick(Sender: TObject);
@@ -265,7 +266,6 @@ type
     procedure HideNotice(const Key: string);
     function Waiting(Bar: TInfoBar): boolean;
     procedure FocusAnswer(Data: PtrInt);
-    function StripsHeight(Panel: TPanel): integer;
     function HasDesign(E: TCatalogEntry): boolean;
     function InIDE(const Package: string): boolean;
     procedure LogToEnd(Data: PtrInt);
@@ -1065,41 +1065,12 @@ begin
     Result := Bar.Has('remove') or Bar.Has('rollback') or Bar.Has('provider');
 end;
 
-{ The first answer of the newest question in the bar gets the keys. }
+{ The first answer of the newest question in the bar gets the keys.  The
+  panel may be shown only later, when the strip has its height: the bar's
+  OnChange tries again then. }
 procedure TPcwMainForm.FocusAnswer(Data: PtrInt);
-var
-  Bar: TInfoBar;
-  Host: TWinControl;
-  I, J: integer;
-  Strip: TWinControl;
 begin
-  Bar := TInfoBar(Data);
-  // The panel may be shown only later, when the strip has its height: then it is tried again.
-  if (Bar = nil) or (Bar <> FFocusWanted) or (Bar.Control = nil) or (Bar.Control.Parent = nil) then Exit;
-  Host := Bar.Control.Parent;
-  for I := Host.ControlCount - 1 downto 0 do
-    if (Host.Controls[I].ClassName = 'TInfoBarStrip') and Host.Controls[I].Visible then
-    begin
-      Strip := TWinControl(Host.Controls[I]);
-      for J := 0 to Strip.ControlCount - 1 do
-        if (Strip.Controls[J] is TButton) and TButton(Strip.Controls[J]).CanFocus then
-        begin
-          TButton(Strip.Controls[J]).SetFocus;
-          FFocusWanted := nil;
-          Exit;
-        end;
-    end;
-end;
-
-{ The height the strips in a panel take, with a small gap under them. }
-function TPcwMainForm.StripsHeight(Panel: TPanel): integer;
-var
-  I: integer;
-begin
-  Result := 0;
-  for I := 0 to Panel.ControlCount - 1 do
-    if Panel.Controls[I].Visible and (Panel.Controls[I].ClassName = 'TInfoBarStrip') then Inc(Result, Panel.Controls[I].Height);
-  if Result > 0 then Inc(Result, Scale96ToFont(4));
+  if (FFocusWanted <> nil) and (TInfoBar(Data) = FFocusWanted) and FFocusWanted.FocusAnswer then FFocusWanted := nil;
 end;
 
 procedure TPcwMainForm.QueueNoticeChanged;
@@ -1109,8 +1080,12 @@ begin
   Application.QueueAsyncCall(@NoticeChanged, 0);
 end;
 
-{ The strips of the notice bar come and go a moment after they are asked
-  for or answered, so their height is also looked at on a timer. }
+{ A bar's strips came, went or changed their height, and are in place. }
+procedure TPcwMainForm.NoticeBarChange(Sender: TObject);
+begin
+  NoticeChanged(0);
+end;
+
 procedure TPcwMainForm.NoticeTimerTimer(Sender: TObject);
 begin
   // With timing on: how many list rows were drawn in the last burst, and how long it took.
@@ -1119,7 +1094,6 @@ begin
     AddLog('Timing: ' + IntToStr(FDrawCount) + ' rows drawn within ' + IntToStr(FDrawLast - FDrawFirst) + ' ms');
     FDrawCount := 0;
   end;
-  NoticeChanged(0);
 end;
 
 { The notices are placed in NoticePanel, over NoticeSpace: the panel is
@@ -1127,16 +1101,9 @@ end;
 procedure TPcwMainForm.NoticeChanged(Data: PtrInt);
 var
   I, Total: integer;
-  C: TControl;
 begin
   FNoticeQueued := False;
-  Total := 0;
-  if NoticeBar.Count > 0 then
-    for I := 0 to NoticePanel.ControlCount - 1 do
-    begin
-      C := NoticePanel.Controls[I];
-      if C.Visible and (C.ClassName = 'TInfoBarStrip') then Inc(Total, C.Height);
-    end;
+  Total := NoticeBar.StripsHeight;
   if Total > 0 then Inc(Total, Scale96ToFont(8));
   // never more than the notices can need
   Total := Min(Total, ContentPanel.ClientHeight div 2);
@@ -1150,8 +1117,9 @@ begin
     NoticePanel.Visible := True;
   end;
   // A question about a row of buttons stands in that row's place.
-  Total := 0;
-  if DetailBar.Count > 0 then Total := StripsHeight(DetailAsk);
+  // with a small gap under the strips
+  Total := DetailBar.StripsHeight;
+  if Total > 0 then Inc(Total, Scale96ToFont(4));
   if (Total <> FAskHeight) or ((Total > 0) <> DetailAsk.Visible) then
   begin
     FAskHeight := Total;
@@ -1160,8 +1128,8 @@ begin
     LayoutDetail;
     if Total > 0 then Application.QueueAsyncCall(@FocusAnswer, PtrInt(DetailBar));
   end;
-  Total := 0;
-  if InstalledBar.Count > 0 then Total := StripsHeight(InstalledAsk);
+  Total := InstalledBar.StripsHeight;
+  if Total > 0 then Inc(Total, Scale96ToFont(4));
   if (Total <> FInstalledAskHeight) or ((Total > 0) <> InstalledAsk.Visible) then
   begin
     FInstalledAskHeight := Total;

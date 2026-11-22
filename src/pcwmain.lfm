@@ -1307,6 +1307,7 @@ object PcwMainForm: TPcwMainForm
     Control = NoticeSpace
     MaxVisible = 2
     OnAnswer = NoticeAnswer
+    OnChange = NoticeBarChange
     Left = 368
     Top = 64
   end
@@ -1314,6 +1315,7 @@ object PcwMainForm: TPcwMainForm
     Control = DetailAskSpace
     MaxVisible = 2
     OnAnswer = NoticeAnswer
+    OnChange = NoticeBarChange
     Left = 528
     Top = 64
   end
@@ -1321,6 +1323,7 @@ object PcwMainForm: TPcwMainForm
     Control = InstalledAskSpace
     MaxVisible = 2
     OnAnswer = NoticeAnswer
+    OnChange = NoticeBarChange
     Left = 608
     Top = 64
   end
