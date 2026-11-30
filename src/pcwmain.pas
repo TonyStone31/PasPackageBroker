@@ -174,6 +174,8 @@ type
     FLinksBelow, FWheelKept, FDetailWheelKept, FIncludeTold: boolean;
     FMatches: array of boolean;
     FPending, FUnsent, FSiteCount, FToldUpdates: integer;
+    // A saved index was past its time when the window read it.
+    FSavedStale: boolean;
     FWantedBuild: string;
     // light, dark or the system's colors
     FLook: TLookChoice;
@@ -713,8 +715,8 @@ begin
   BuildMenu;
   AddLog(rswLookingForBuilds);
   Start(NewJob(jkRescan));
-  // A site whose catalog was never read, or whose copy is gone, is read now.
-  if (FSiteCount > 0) and (FCatalog.Entries.Count = 0) then
+  // A site whose catalog was never read, whose copy is gone or past its time, is read now.
+  if (FSiteCount > 0) and ((FCatalog.Entries.Count = 0) or FSavedStale) then
   begin
     AddLogAs(lkStep, rswStepReadCatalog);
     Start(NewJob(jkRefresh));
@@ -1924,9 +1926,11 @@ begin
   Sites := LoadSites;
   try
     FSiteCount := Sites.Count;
+    FSavedStale := False;
     for S in Sites do
     try
       FCatalog.LoadCache(S);
+      if FCatalog.IsStale(NormalizeSite(S)) then FSavedStale := True;
     except
       on E: Exception do AddLogAs(lkError, Format(rswErrorOfSite, [S, E.Message]));
     end;

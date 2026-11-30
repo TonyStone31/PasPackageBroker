@@ -189,6 +189,8 @@ type
         Halt(0);
       end;
       WriteLn(StdErr, rsCommandRequired);
+      // The message stays ahead of the help when both go to one file.
+      Flush(StdErr);
       PrintHelp;
       Halt(2);
     end;

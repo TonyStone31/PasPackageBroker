@@ -126,6 +126,7 @@ resourcestring
   rsInvalidCache = 'Invalid cache';
   rsSavedIndexNotSigned = 'The saved index of %s does not carry the signature of the key kept for it, so it is not used. It is read again in full at the next refresh.';
   rsIndexStale = 'The index of %s is stale: its time ran out. The site has not signed a newer one, or something on the way holds it back.';
+  rsSavedIndexStale = 'The index of %s is stale: the saved copy is past its time. A refresh reads a new one.';
   rsSavedIndexUsed = '%s The new index was refused. The saved index, checked when it was saved, stays in use for installs.';
   rsSavedIndexLeftOut = 'The saved index is not used.';
   rsIndexWithoutExpiry = 'The index from %s has no valid expiry time ("expires"), so it is refused.';

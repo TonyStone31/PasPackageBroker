@@ -824,7 +824,10 @@ not used, and the next refresh reads the whole index again.
 An index carries the time it expires, and a signed index without a valid
 one is refused. An index past that time is called stale in the log when it
 is read or loaded, and it is still shown, but nothing new is installed
-from it until a fresh one is read: the site has not signed a newer one, or
+from it until a fresh one is read. A saved copy goes stale when the program
+was not used for a while: the window then reads a new index when it starts,
+and `ppb refresh` does it on the command line. An index that is still stale
+right after a refresh means the site has not signed a newer one, or
 something holds it back. `--allow-expired` (install, update, portfolio
 install) goes on knowingly with a warning; `site add <url>
 --allow-expired`, or "Install from its index after it has expired" in the

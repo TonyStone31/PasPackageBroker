@@ -1861,7 +1861,7 @@ begin
         Exit;
       end;
     end;
-    if IsStale(NormalizeSite(Site)) and Assigned(OnLogKind) then OnLogKind(lkWarning, Format(rsIndexStale, [Site]));
+    if IsStale(NormalizeSite(Site)) and Assigned(OnLogKind) then OnLogKind(lkWarning, Format(rsSavedIndexStale, [Site]));
   finally
     D.Free;
   end;

@@ -2354,6 +2354,11 @@ msgstr ""
 msgid "The saved index of %s does not carry the signature of the key kept for it, so it is not used. It is read again in full at the next refresh."
 msgstr ""
 
+#: pcstrings.rssavedindexstale
+#, object-pascal-format
+msgid "The index of %s is stale: the saved copy is past its time. A refresh reads a new one."
+msgstr ""
+
 #: pcstrings.rssavedindexused
 #, object-pascal-format
 msgid "%s The new index was refused. The saved index, checked when it was saved, stays in use for installs."
