@@ -60,8 +60,8 @@ units use no LCL, so `ppb` builds with the compiler alone.
 
 ## Building
 
-`./build.sh` builds `ppb`. `./build-window.sh` builds the window. The
-README says what each one needs.
+`./build.sh` builds `ppb`. `./build-window.sh` builds the window.
+MANUAL.md says what each one needs.
 
 ## Code style
 
@@ -72,7 +72,7 @@ Lazarus. Small changes are easier to take than big ones.
 ## Good first changes
 
 - A clearer message. They are all in the two string units.
-- A translation. See "Translations" in the README.
+- A translation. See "Translations" in MANUAL.md.
 - A Lazarus or FPC layout the program does not find yet (`src/pcbuilds.pas`).
 - Anything in the detail pane that reads badly at your screen size.
 

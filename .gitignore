@@ -2,6 +2,7 @@
 !/.gitignore
 !/LICENSE
 !/README.md
+!/MANUAL.md
 !/CONTRIBUTING.md
 !/VERSION
 !/build.sh
@@ -24,6 +25,7 @@
 !/icons/*.ico
 !/images/
 !/images/*.png
+!/images/*.webp
 !/images/README.md
 !/languages/
 !/languages/*.pot

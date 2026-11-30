@@ -50,3 +50,13 @@ has a `2` at its end: `images/offer-144.png` is `PCWOFFER`,
 The notice that slides in after an install is text only: the component
 that shows it takes no picture. That is why the courier stands on the
 Installed tab.
+
+## The clips
+
+| Files | What it shows | Where it is used |
+| --- | --- | --- |
+| `demo-browse-linux.webp` | Adding the catalog, a search, a README and the build reports | README.md |
+| `demo-install-linux.webp`, `demo-install-macos.webp` | Choosing a Lazarus, an install and a removal | README.md |
+
+They were recorded in a home folder made for the purpose, with stand-in
+Lazarus builds.
